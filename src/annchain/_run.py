@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import shutil
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -94,6 +95,8 @@ def call(decl: Declaration, objects: Mapping[str, Any]) -> tuple[dict[str, dict[
     added: dict[str, dict[Field, Any]] = {}
     for name, elements in given.items():
         obj, before, writes = inputs[name], objects[name], decl.writes.get(name, [])
+        if removed := sorted(show(f) for f in elements if f not in fields_of(obj)):
+            raise ValueError(f"{decl.name} removed {removed} of {name!r}, which it read; a step only adds fields")
         extra, absent = fields_of(obj) - set(elements) - set(writes), set(writes) - fields_of(obj)
         if extra or absent:
             raise ValueError(
@@ -111,6 +114,8 @@ def call(decl: Declaration, objects: Mapping[str, Any]) -> tuple[dict[str, dict[
                 raise TypeError(f"{decl.name} wrote {lazy} as lazy or on-disk arrays; written elements are in memory")
 
     names = list(decl.new)
+    if not names and result is not None:
+        raise ValueError(f"{decl.name} returned a {type(result).__name__}; it declares no new outputs")
     new = {} if not names else ({names[0]: result} if len(names) == 1 else dict(result or {}))
     if undeclared := sorted(set(new) - set(names)):
         raise ValueError(f"{decl.name} returned undeclared outputs {undeclared}; its new outputs are {names}")
@@ -120,6 +125,10 @@ def call(decl: Declaration, objects: Mapping[str, Any]) -> tuple[dict[str, dict[
             raise TypeError(f"{decl.name}: output {name!r} is a {kind}, got {type(obj).__name__}")
         want = fields_of(objects[fields.name]) if isinstance(fields, same_as) else set(fields)
         have = columns_of(obj) if kind == "dataframe" else fields_of(obj)
+        if kind == "anndata" and (lazy := sorted(show(f) for f in have if _lazy(get(obj, f)))):
+            raise TypeError(
+                f"{decl.name}: output {name!r} holds {lazy} lazy or on disk; written elements are in memory"
+            )
         if have != want:
             raise ValueError(
                 f"{decl.name}: output {name!r} has {sorted(map(show, have - want))} undeclared, "
@@ -184,8 +193,17 @@ def run_step(
             "*" if reads == ALL else reads, backed="dask" if getattr(d, "backed", False) else False
         )
     added, new = call(decl, objects)
-    for name, fields in added.items():
-        view = views[name]
-        write_store(outputs[name], view.obs_names, view.var_names, fields, base=view.hash, step=decl.to_json())
-    for name, obj in new.items():
-        write_dataframe(outputs[name], obj) if isinstance(obj, pd.DataFrame) else write_base(outputs[name], obj)
+    step, written = decl.to_json(), []
+    try:  # none of the outputs existed (checked above): on failure, remove those written
+        for name, fields in added.items():
+            view = views[name]
+            write_store(outputs[name], view.obs_names, view.var_names, fields, base=view.hash, step=step)
+            written.append(outputs[name])
+        for name, obj in new.items():
+            write = write_dataframe if isinstance(obj, pd.DataFrame) else write_base
+            write(outputs[name], obj, step=step)
+            written.append(outputs[name])
+    except BaseException:
+        for path in written:
+            shutil.rmtree(path, ignore_errors=True)
+        raise
