@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 
 from annchain._fields import Field, get, put
@@ -12,7 +14,9 @@ def add_normalized(adata, *, use: Field, out: Field, target_sum: float = 1e4, lo
     import anndata as ad
     import scanpy as sc
 
-    y = sc.pp.normalize_total(ad.AnnData(get(adata, use)), target_sum=target_sum, inplace=False)["X"]
+    tmp = ad.AnnData(get(adata, use).copy())  # scanpy works in place, on this copy
+    sc.pp.normalize_total(tmp, target_sum=target_sum)
     if log1p:
-        y = sc.pp.log1p(y)
+        sc.pp.log1p(tmp)
+    y: Any = tmp.X
     put(adata, out, y.astype(np.float32))
