@@ -1,39 +1,63 @@
 # API
 
-## Preprocessing
+## Steps
 
 ```{eval-rst}
-.. module:: annchain.pp
+.. module:: annchain.steps
 .. currentmodule:: annchain
 
 .. autosummary::
     :toctree: generated
 
-    pp.basic_preproc
-    pp.elaborate_example
+    steps.add_split_labels
+    steps.add_mask
+    steps.add_normalized
+    steps.add_pca
+    steps.add_zscore
+    steps.add_whitening
+    steps.select
+    steps.materialize
 ```
 
-## Tools
+## Declaring steps
 
 ```{eval-rst}
-.. module:: annchain.tl
 .. currentmodule:: annchain
 
 .. autosummary::
     :toctree: generated
 
-    tl.basic_tool
+    step
+    anndata
+    dataframe
+    same_as
+    declare
+    Declaration
+    get_step
 ```
 
-## Plotting
+## Chains
 
 ```{eval-rst}
-.. module:: annchain.pl
 .. currentmodule:: annchain
 
 .. autosummary::
     :toctree: generated
 
-    pl.basic_plot
-    pl.BasicClass
+    Plan
+    PlanStep
+    PlanError
+```
+
+## Stores
+
+```{eval-rst}
+.. currentmodule:: annchain
+
+.. autosummary::
+    :toctree: generated
+
+    View
+    open_view
+    run_step
 ```

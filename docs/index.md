@@ -8,6 +8,7 @@
 
 installation.md
 quickstart.md
+design.md
 ```
 
 ```{toctree}

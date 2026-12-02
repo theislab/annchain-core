@@ -1,0 +1,191 @@
+"""Read and write field-addressable stores.
+
+Stores on disk. An AnnData input is a *view*: a base (zarr or ``.h5ad``, only read) plus the output stores steps wrote
+for it. A DataFrame is a zarr group in anndata's dataframe encoding. Fields are listed from metadata, never by reading
+data.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import anndata as ad
+import pandas as pd
+import zarr
+
+from annchain._fields import Field, X, afield, put, show
+
+_read: Callable[..., Any] = ad.io.read_elem  # typed loosely: what it returns depends on the element
+
+ATTR = "annchain"
+"""Attrs key of an output store: ``{fields, base, step}``."""
+H5 = (".h5ad", ".h5")
+
+
+def open_group(path):
+    """The root group of a store: zarr, or an h5py file for ``.h5ad`` (the caller closes it)."""
+    if Path(path).suffix in H5:
+        import h5py
+
+        return h5py.File(path, "r")
+    return zarr.open_group(path, mode="r")
+
+
+def kind_of(path) -> str:
+    """``"anndata"`` or ``"dataframe"``, from a store's encoding."""
+    if Path(path).suffix in H5:
+        return "anndata"
+    enc = zarr.open_group(path, mode="r").attrs.get("encoding-type")
+    if enc not in ("anndata", "dataframe"):
+        raise ValueError(f"{path} is neither an AnnData nor a DataFrame store (encoding-type {enc!r})")
+    return enc
+
+
+def _columns(g, df: str) -> list[str]:
+    return list(g[df].attrs.get("column-order", [])) if df in g else []
+
+
+def stored_fields(g) -> set[Field]:
+    out: set[Field] = {X} if "X" in g else set()
+    out |= {(df, c) for df in ("obs", "var") for c in _columns(g, df)}
+    for slot in ("obsm", "varm", "obsp", "varp", "layers", "uns"):
+        if slot in g:
+            out |= {(slot, k) for k in g[slot].keys()}
+    return out
+
+
+def _names(g, df: str) -> pd.Index:
+    group = g[df]
+    return pd.Index(_read(group[str(group.attrs["_index"])])).astype(str)
+
+
+def base_hash(obs_names: pd.Index, var_names: pd.Index) -> str:
+    """Output stores only combine with the base whose obs and var names they were written for."""
+    h = hashlib.sha256()
+    for n in (obs_names, var_names):
+        h.update("\0".join(n).encode() + b"\1")
+    return h.hexdigest()[:16]
+
+
+class View:
+    """A base store and its output stores, read as one AnnData.
+
+    Parameters
+    ----------
+    base
+        A zarr AnnData store or ``.h5ad`` file; only read.
+    stores
+        Output stores of earlier steps, each written for this base.
+    """
+
+    def __init__(self, base: str | Path, stores: Iterable[str | Path] = ()) -> None:
+        self.base, self.stores = Path(base), [Path(s) for s in stores]
+        g = open_group(self.base)
+        try:
+            self.obs_names, self.var_names = _names(g, "obs"), _names(g, "var")
+            self.where = dict.fromkeys(stored_fields(g), self.base)
+        finally:
+            if self.base.suffix in H5:
+                g.close()
+        self.hash = base_hash(self.obs_names, self.var_names)
+        for s in self.stores:
+            meta: Any = zarr.open_group(s, mode="r").attrs[ATTR]
+            if meta["base"] != self.hash:
+                raise ValueError(f"{s} was written for another base than {self.base} (its obs or var names differ)")
+            for f in map(afield, meta["fields"]):
+                if f in self.where:
+                    raise ValueError(f"{show(f)} is in both {self.where[f]} and {s}")
+                self.where[f] = s
+
+    @property
+    def fields(self) -> set[Field]:
+        return set(self.where)
+
+    def __repr__(self) -> str:
+        return f"View({str(self.base)!r}, stores={[str(s) for s in self.stores]})"
+
+    def read(self, fields: Iterable | str = "*", *, backed: bool = False) -> ad.AnnData:
+        """An AnnData with the obs and var names and only ``fields`` (``"*"``: all of them).
+
+        With ``backed``, arrays of zarr stores stay on disk (a zarr array, or a backed sparse dataset) for a loader to
+        stream; data frames and ``uns`` are read. ``.h5ad`` contents are always read.
+        """
+        fields = sorted(self.fields, key=show) if fields == "*" else [afield(f) for f in fields]
+        if missing := [show(f) for f in fields if f not in self.where]:
+            raise KeyError(f"{self} lacks {missing}")
+        adata = ad.AnnData(obs=pd.DataFrame(index=self.obs_names), var=pd.DataFrame(index=self.var_names))
+        by_store: dict[Path, list[Field]] = {}
+        for f in fields:
+            by_store.setdefault(self.where[f], []).append(f)
+        for path, fs in by_store.items():
+            g = open_group(path)
+            try:
+                for f in fs:
+                    elem = g["X"] if f == X else g[f[0]][f[1]]
+                    lazy = backed and path.suffix not in H5 and f[0] not in ("obs", "var", "uns")
+                    put(
+                        adata,
+                        f,
+                        (elem if hasattr(elem, "shape") else ad.io.sparse_dataset(elem)) if lazy else _read(elem),
+                    )
+            finally:
+                if path.suffix in H5:
+                    g.close()
+        return adata
+
+
+def open_view(
+    base: str | Path, stores: Sequence[str | Path] = (), *refs, uns_keys: Sequence[str] = (), backed: bool = True
+) -> ad.AnnData:
+    """``refs`` (:mod:`anndata.acc` references or JSON fields) and ``uns_keys`` of a base and its output stores.
+
+    For training code: the same call as ``boundannbatch.open_adata(path, *refs, uns_keys=...)``, reading across a
+    base and its output stores, with arrays left on disk.
+    """
+    return View(base, stores).read([*refs, *(("uns", k) for k in uns_keys)], backed=backed)
+
+
+def write_store(
+    path: str | Path, obs_names: pd.Index, var_names: pd.Index, fields: Mapping[Field, Any], *, base: str, step: dict
+) -> None:
+    """Write a store containing the declared output fields.
+
+    An output store: the obs and var names, ``fields`` (field -> value), and attrs naming the fields, the base they
+    belong to and what wrote them.
+    """
+    o = ad.AnnData(obs=pd.DataFrame(index=obs_names), var=pd.DataFrame(index=var_names))
+    for f, value in fields.items():
+        put(o, f, value)
+    o.write_zarr(_new(path))
+    zarr.open_group(path, mode="r+").attrs[ATTR] = {"fields": [list(f) for f in fields], "base": base, "step": step}
+
+
+def write_dataframe(path: str | Path, df: pd.DataFrame) -> None:
+    ad.io.write_elem(zarr.open_group(_new(path), mode="w"), "/", df)
+
+
+def write_base(path: str | Path, adata: ad.AnnData) -> None:
+    """A new AnnData written whole, as a new base."""
+    adata.write_zarr(_new(path))
+
+
+def read_dataframe(path: str | Path, columns: Iterable[str] | None = None) -> pd.DataFrame:
+    g = zarr.open_group(path, mode="r")
+    if columns is None:
+        return _read(g)
+    index = pd.Index(_read(g[str(g.attrs["_index"])]))
+    return pd.DataFrame({c: _read(g[c]) for c in columns}, index=index)
+
+
+def dataframe_columns(path: str | Path) -> set[Field]:
+    order: Any = zarr.open_group(path, mode="r").attrs.get("column-order", [])
+    return {(c,) for c in order}
+
+
+def _new(path) -> Path:
+    if Path(path).exists():
+        raise FileExistsError(f"{path} exists")
+    return Path(path)

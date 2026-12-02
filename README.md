@@ -6,7 +6,23 @@
 [badge-tests]: https://img.shields.io/github/actions/workflow/status/theislab/annchain/test.yaml?branch=main
 [badge-docs]: https://app.readthedocs.org/projects/annchain/badge/
 
-Chained steps on AnnData that declare the fields they read and write, and write only those
+Chained steps on AnnData that declare the fields they read and write, and write only those.
+
+- A step gets only the fields it declares and may add only the fields it declares; it never writes into its input.
+  On disk, what it adds goes to a small *output store* next to the untouched data.
+- Fields are `anndata.acc` JSON lists everywhere: `["obsm", "pca"]`, `["layers", null]` for X.
+- A chain is checked as a whole before anything runs: every read provided, nothing overwritten, no unknown
+  parameter.
+- The same step runs in Python (in memory, like scanpy), from the `annchain` command, or as a workflow task.
+
+```bash
+annchain chain --input hid=data/hid.zarr --write hid=prep.zarr \
+  then add_split_labels adata=hid group_by='[drug]' out='[obs, split]' \
+  then add_mask adata=hid use='[obs, split]' values='[train]' out='[obs, is_fit]' \
+  then add_pca adata=hid use='[layers, null]' mask_obs='[obs, is_fit]' out='[obsm, pca]'
+```
+
+See the [quickstart][] and the [design][].
 
 ## Getting started
 
@@ -33,6 +49,8 @@ If you found a bug, please use the [issue tracker][].
 
 > t.b.a
 
+[quickstart]: https://github.com/theislab/annchain/blob/main/docs/quickstart.md
+[design]: https://github.com/theislab/annchain/blob/main/docs/design.md
 [scverse discourse]: https://discourse.scverse.org/
 [issue tracker]: https://github.com/theislab/annchain/issues
 [tests]: https://github.com/theislab/annchain/actions/workflows/test.yaml

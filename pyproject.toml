@@ -25,13 +25,20 @@ classifiers = [
 ]
 dependencies = [
   "anndata>=0.13",
+  "h5py",
+  "numpy",
+  "pandas",
+  "pyyaml",
+  "scipy",
   # for debug logging (referenced from the issue template)
   "session-info2",
+  "zarr>=3",
 ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://annchain.readthedocs.io/"
 urls.Homepage = "https://github.com/theislab/annchain"
 urls.Source = "https://github.com/theislab/annchain"
+scripts.annchain = "annchain._cli:main"
 
 [dependency-groups]
 dev = [
@@ -53,6 +60,8 @@ doc = [
 typecheck = [
   "mypy",
   "pandas-stubs",
+  "scipy-stubs",
+  "types-pyyaml",
 ]
 
 [tool.hatch]
@@ -124,10 +133,16 @@ lint.pydocstyle.convention = "numpy"
 
 [tool.mypy]
 files = [ "src", "tests" ]
+overrides = [ { module = [ "h5py" ], ignore_missing_imports = true } ]
 
 [tool.pytest]
 addopts = [
   "--import-mode=importlib", # allow using test files with same name
+]
+filterwarnings = [
+  "error",
+  "ignore::pandas.errors.Pandas4Warning",                                           # anndata sets a deprecated pandas option
+  "ignore:Consolidated metadata is currently not part:zarr.errors.ZarrUserWarning", # zarr's v3 spec note
 ]
 strict = true
 testpaths = [ "tests" ]
