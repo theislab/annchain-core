@@ -326,3 +326,27 @@ def test_cli_chain_input_can_be_a_view(base, tmp_path):
         ]
     )
     assert View(base, [tmp_path / "prep.zarr", tmp_path / "z.zarr"]).read([["obsm", "z"]]).obsm["z"].shape == (220, 3)
+
+
+@pytest.mark.parametrize("suffix", [".zarr", ".h5ad"])
+def test_materialize_refuses_raw(adata, tmp_path, suffix):
+    from annchain import run_step
+    from annchain.steps import materialize
+
+    adata.raw = adata.copy()
+    with pytest.raises(ValueError, match=r"AnnData\.raw"):
+        materialize(adata)
+
+    base = tmp_path / f"base{suffix}"
+    if suffix == ".zarr":
+        adata.write_zarr(base)
+    else:
+        adata.write_h5ad(base)
+    output = tmp_path / "materialized.zarr"
+    step_spec = PlanStep("materialize", inputs={"adata": "cells"})
+    for source in (adata, base):
+        with pytest.raises(PlanError, match=r"AnnData\.raw"):
+            Plan({"cells": source}, [step_spec], write={"materialized": output}).check()
+    with pytest.raises(ValueError, match=r"AnnData\.raw"):
+        run_step("materialize", {"adata": base}, {"materialized": output}, {})
+    assert not output.exists()

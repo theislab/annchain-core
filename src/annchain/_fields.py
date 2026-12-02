@@ -55,6 +55,9 @@ def put(adata, f: Field, value) -> None:
         getattr(adata, f[0])[f[1]] = value
 
 
+RAW_ERROR = "Whole-object reads do not support AnnData.raw. Explicitly remove .raw from a copy to continue."
+
+
 def fields_of(adata) -> set[Field]:
     """The fields an in-memory AnnData holds."""
     out = {X} if adata.X is not None else set()

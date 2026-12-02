@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from annchain._fields import Field, columns_of, fields_of, get, put, show
+from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
 from annchain._io import View, read_dataframe, write_base, write_dataframe, write_store
 from annchain._step import ALL, Declaration, declare, get_step, same_as
 
@@ -33,6 +33,8 @@ def _read_only(value) -> Any:
 def _restrict(obj, reads) -> Any:
     """``obj`` holding only ``reads``, its arrays shared read-only (a whole-object read is a copy)."""
     if reads == ALL:
+        if isinstance(obj, ad.AnnData) and obj.raw is not None:
+            raise ValueError(RAW_ERROR)
         return obj.copy()
     if isinstance(obj, pd.DataFrame):
         return obj[[c for (c,) in reads]].copy()

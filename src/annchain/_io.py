@@ -16,7 +16,7 @@ import anndata as ad
 import pandas as pd
 import zarr
 
-from annchain._fields import Field, X, afield, put, show
+from annchain._fields import RAW_ERROR, Field, X, afield, put, show
 
 _read: Callable[..., Any] = ad.io.read_elem  # typed loosely: what it returns depends on the element
 
@@ -85,6 +85,7 @@ class View:
         self.base, self.stores = Path(base), [Path(s) for s in stores]
         g = open_group(self.base)
         try:
+            self.has_raw = "raw" in g and g["raw"].attrs.get("encoding-type") != "null"
             self.obs_names, self.var_names = _names(g, "obs"), _names(g, "var")
             self.where = dict.fromkeys(stored_fields(g), self.base)
         finally:
@@ -113,6 +114,8 @@ class View:
         With ``backed``, arrays of zarr stores stay on disk (a zarr array, or a backed sparse dataset) for a loader to
         stream; data frames and ``uns`` are read. ``.h5ad`` contents are always read.
         """
+        if fields == "*" and self.has_raw:
+            raise ValueError(RAW_ERROR)
         fields = sorted(self.fields, key=show) if fields == "*" else [afield(f) for f in fields]
         if missing := [show(f) for f in fields if f not in self.where]:
             raise KeyError(f"{self} lacks {missing}")

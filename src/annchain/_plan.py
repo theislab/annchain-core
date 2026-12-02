@@ -12,7 +12,7 @@ import anndata as ad
 import pandas as pd
 import yaml
 
-from annchain._fields import Field, columns_of, fields_of, get, put, show
+from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
 from annchain._io import View, dataframe_columns, kind_of, read_dataframe, write_base, write_dataframe, write_store
 from annchain._run import call
 from annchain._step import ALL, Declaration, declare, get_step, same_as, spec_of
@@ -72,6 +72,7 @@ def _plain(v: Any) -> Any:
 class _Obj:
     kind: str
     fields: set[Field]
+    has_raw: bool = False
 
 
 class Plan:
@@ -127,13 +128,14 @@ class Plan:
 
     def _meta(self, src) -> _Obj:
         if isinstance(src, ad.AnnData):
-            return _Obj("anndata", fields_of(src))
+            return _Obj("anndata", fields_of(src), src.raw is not None)
         if isinstance(src, pd.DataFrame):
             return _Obj("dataframe", columns_of(src))
         base, *stores = src if isinstance(src, list) else [src]
         if kind_of(base) == "dataframe":
             return _Obj("dataframe", dataframe_columns(base))
-        return _Obj("anndata", View(base, stores).fields)
+        view = View(base, stores)
+        return _Obj("anndata", view.fields, view.has_raw)
 
     def check(self) -> list[Declaration]:
         """Validate the chain using metadata and declarations.
@@ -185,6 +187,8 @@ class Plan:
                 errors.append(f"input {inp!r}: {name!r} is a {objs[name].kind}, the step takes a {d.kind}")
             else:
                 bound[inp] = objs[name]
+                if decl.reads[inp] == ALL and objs[name].has_raw:
+                    errors.append(RAW_ERROR)
                 reads = decl.requires.get(inp, ()) if decl.reads[inp] == ALL else decl.reads[inp]
                 if missing := [show(f) for f in reads if f not in objs[name].fields]:
                     errors.append(f"reads {missing} of {name!r}, which no input or earlier step provides")
