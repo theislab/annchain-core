@@ -140,7 +140,9 @@ def run_step(
         view = views[name] = src if isinstance(src, View) else View(src)
         if clash := [show(f) for f in decl.writes.get(name, ()) if f in view.fields]:
             raise ValueError(f"{decl.name} would overwrite {clash} of {view}")
-        objects[name] = view.read("*" if reads == ALL else reads, backed=getattr(d, "backed", False))
+        objects[name] = view.read(
+            "*" if reads == ALL else reads, backed="dask" if getattr(d, "backed", False) else False
+        )
     added, new = call(decl, objects)
     for name, fields in added.items():
         view = views[name]

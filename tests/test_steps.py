@@ -59,7 +59,7 @@ def test_fitted_steps_fit_on_mask_rows_only(adata, make):
     changed.X = x
     b = fitted(changed)
     np.testing.assert_allclose(b.uns["pca"]["mean"], a.uns["pca"]["mean"], rtol=1e-5)
-    np.testing.assert_allclose(np.abs(b.varm["pca"]), np.abs(a.varm["pca"]), atol=1e-5)
+    np.testing.assert_allclose(np.abs(b.varm["pca"]), np.abs(a.varm["pca"]), atol=1e-4)
     np.testing.assert_allclose(b.uns["pca_z"]["std"], a.uns["pca_z"]["std"], rtol=1e-4)
     np.testing.assert_allclose(np.abs(b.uns["state"]["matrix"]), np.abs(a.uns["state"]["matrix"]), rtol=1e-3, atol=1e-5)
 

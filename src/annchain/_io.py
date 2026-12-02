@@ -16,6 +16,7 @@ from typing import Any
 import anndata as ad
 import pandas as pd
 import zarr
+from anndata.experimental import read_elem_lazy
 
 from annchain._fields import RAW_ERROR, Field, X, afield, put, show
 
@@ -114,16 +115,17 @@ class View:
     def __repr__(self) -> str:
         return f"View({str(self.base)!r}, stores={[str(s) for s in self.stores]})"
 
-    def read(self, fields: Iterable | str = "*", *, backed: bool = False) -> ad.AnnData:
+    def read(self, fields: Iterable | str = "*", *, backed: bool | str = False) -> ad.AnnData:
         """An AnnData with the obs and var names and only ``fields`` (``"*"``: all of them).
 
-        With ``backed``, arrays of zarr stores stay on disk (a zarr array, or a backed sparse dataset) for a loader to
-        stream; data frames and ``uns`` are read. ``.h5ad`` contents are always read.
+        With ``backed``, arrays of zarr stores stay on disk for a loader to stream: a zarr array or a backed sparse
+        dataset, or with ``backed="dask"`` a dask array from anndata's lazy reader (what steps get). Data frames and
+        ``uns`` are read. ``.h5ad`` contents are always read.
         """
         with reading():
             return self._read(fields, backed=backed)
 
-    def _read(self, fields, *, backed: bool) -> ad.AnnData:
+    def _read(self, fields, *, backed: bool | str) -> ad.AnnData:
         if fields == "*" and self.has_raw:
             raise ValueError(RAW_ERROR)
         fields = sorted(self.fields, key=show) if fields == "*" else [afield(f) for f in fields]
@@ -147,12 +149,18 @@ class View:
                     put(
                         adata,
                         f,
-                        (elem if hasattr(elem, "shape") else ad.io.sparse_dataset(elem)) if lazy else _read(elem),
+                        _lazy(elem, backed) if lazy else _read(elem),
                     )
             finally:
                 if path.suffix in H5:
                     g.close()
         return adata
+
+
+def _lazy(elem, backed: bool | str) -> Any:
+    if backed == "dask":
+        return read_elem_lazy(elem)
+    return elem if hasattr(elem, "shape") else ad.io.sparse_dataset(elem)
 
 
 def open_view(

@@ -3,6 +3,8 @@
 import tracemalloc
 
 import anndata as ad
+import dask
+import dask.array as da
 import numpy as np
 import pytest
 import scipy.sparse as sp
@@ -13,22 +15,27 @@ from annchain.steps import add_mask, add_pca
 
 
 @pytest.mark.parametrize("sparse", [False, True])
-def test_streamed_pca_is_the_exact_pca(adata, base, tmp_path, sparse):
+def test_pca_in_memory_and_on_disk_is_the_exact_pca(adata, base, tmp_path, sparse):
     if not sparse:
         dense = ad.read_zarr(base)
         dense.X = dense.X.toarray()
         dense.write_zarr(base := tmp_path / "dense.zarr")
     a = ad.read_zarr(base)
     add_mask(a, use=["obs", "drug"], values=[f"d{i}" for i in range(6)], out=["obs", "fit"])
-    a.write_zarr(both := tmp_path / "both.zarr")
+    a.write_zarr(both := tmp_path / "both.zarr", chunks=(7, a.n_vars) if not sparse else None)
     params = {"use": X, "mask_var": ["var", "shared"], "mask_obs": ["obs", "fit"], "out": ["obsm", "pca"], "n_comps": 3}
-    add_pca(exact := ad.read_zarr(both), **params)  # in memory
-    run_step("add_pca", {"adata": both}, {"adata": tmp_path / "s.zarr"}, {**params, "chunk_size": 7})  # on disk
-    streamed = View(both, [tmp_path / "s.zarr"]).read([["obsm", "pca"], ["varm", "pca"], ["uns", "pca"]])
-    np.testing.assert_allclose(np.abs(streamed.varm["pca"]), np.abs(exact.varm["pca"]), atol=1e-6)
-    np.testing.assert_allclose(np.abs(streamed.obsm["pca"]), np.abs(exact.obsm["pca"]), atol=1e-4)
-    np.testing.assert_allclose(streamed.uns["pca"]["variance_ratio"], exact.uns["pca"]["variance_ratio"], rtol=1e-6)
-    np.testing.assert_allclose(streamed.uns["pca"]["mean"], exact.uns["pca"]["mean"], rtol=1e-6)
+    add_pca(memory := ad.read_zarr(both), **params)
+    run_step("add_pca", {"adata": both}, {"adata": tmp_path / "s.zarr"}, params)  # on disk: a dask array
+    disk = View(both, [tmp_path / "s.zarr"]).read([["obsm", "pca"], ["varm", "pca"], ["uns", "pca"]])
+    x = (a.X.toarray() if sp.issparse(a.X) else np.asarray(a.X)).astype(np.float64)
+    cols, rows = a.var["shared"].to_numpy(), a.obs["fit"].to_numpy()
+    mean = x[rows][:, cols].mean(0)
+    _, s, vt = np.linalg.svd(x[rows][:, cols] - mean, full_matrices=False)  # the exact PCA
+    for got in (memory, disk):  # scanpy works in the data's dtype, float32 here: float32 accuracy
+        np.testing.assert_allclose(np.abs(got.varm["pca"][cols]), np.abs(vt[:3].T), atol=1e-4)
+        np.testing.assert_allclose(np.abs(got.obsm["pca"]), np.abs((x[:, cols] - mean) @ vt[:3].T), atol=1e-3)
+        np.testing.assert_allclose(got.uns["pca"]["variance_ratio"], s[:3] ** 2 / (s**2).sum(), rtol=1e-4)
+        np.testing.assert_allclose(got.uns["pca"]["mean"][cols], mean, rtol=1e-5)
 
 
 seen: list[str] = []
@@ -40,7 +47,7 @@ seen: list[str] = []
     outputs={"adata": anndata(writes=["out"])},
 )
 def peek_x(adata, *, out):
-    seen.append("on disk" if isinstance(adata.X, ad.abc.CSRDataset) else type(adata.X).__name__)
+    seen.append("on disk" if isinstance(adata.X, da.Array) else type(adata.X).__name__)
     adata.obs[out[1]] = 1
 
 
@@ -56,7 +63,7 @@ def test_a_field_only_backed_steps_read_stays_on_disk(base, tmp_path, monkeypatc
     )
     seen.clear()
     Plan({"a": str(base)}, [PlanStep("peek_x", inputs={"adata": "a"}, out=["obs", "p"])]).run()
-    assert reads == [([], False), ([("layers", None)], True)]  # nothing loaded; X opened on disk
+    assert reads == [([], False), ([("layers", None)], "dask")]  # nothing loaded; X opened on disk, as dask
     assert seen == ["on disk"]
 
 
@@ -85,9 +92,10 @@ def test_streamed_pca_memory_is_bounded_by_the_chunk_not_the_data(tmp_path):
     x = zarr.open_group(base, mode="r")["X"]
     assert x.chunks[0] == 1_000
     tracemalloc.start()
-    run_step(
-        "add_pca", {"adata": base}, {"adata": tmp_path / "p.zarr"}, {"use": X, "out": ["obsm", "pca"], "n_comps": 2}
-    )
+    with dask.config.set(scheduler="threads", num_workers=2):  # memory: a chunk per worker
+        run_step(
+            "add_pca", {"adata": base}, {"adata": tmp_path / "p.zarr"}, {"use": X, "out": ["obsm", "pca"], "n_comps": 2}
+        )
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     assert peak < x.nbytes / 3, f"peak {peak / 1e6:.1f} MB for {x.nbytes / 1e6:.1f} MB of X"
