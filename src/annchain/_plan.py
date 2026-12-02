@@ -11,6 +11,7 @@ earlier plan's object by that same name.
 from __future__ import annotations
 
 import os
+import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -137,7 +138,8 @@ def _fingerprint(path: str) -> Any:
     if (recorded := _recorded(path)) is not None:
         return recorded
     if kind_of(path) == "dataframe":
-        return {"columns": sorted(c for (c,) in dataframe_columns(path))}
+        index = read_dataframe(path, columns=[]).index
+        return {"index": base_hash(index, pd.Index([])), "columns": sorted(c for (c,) in dataframe_columns(path))}
     return {"base": View(path).hash}
 
 
@@ -310,6 +312,9 @@ class Plan:
             errors.append(f"has no inputs {sorted(extra)}; its inputs are {list(spec.inputs)}")
         if extra := set(s.outputs) - set(decl.new):
             errors.append(f"has no new outputs {sorted(extra)}; they are {list(decl.new)}")
+        bound_names = [s.inputs[i] for i in spec.inputs if i in s.inputs]
+        if len(set(bound_names)) != len(bound_names):
+            errors.append("binds one object to two of its inputs")
         targets = [s.outputs.get(name, name) for name in decl.new]
         if len(set(targets)) != len(targets):
             errors.append("multiple outputs bind to the same object")
@@ -345,7 +350,7 @@ class Plan:
 
     def _check_write(self, objs: dict[str, _Obj]) -> list[str]:
         errors: list[str] = []
-        paths = [t.path for ts in self.write.values() for t in ts]
+        paths = [str(Path(t.path).resolve()) for ts in self.write.values() for t in ts]
         if repeated := sorted({p for p in paths if paths.count(p) > 1}):
             errors.append(f"write: {repeated} are targets more than once")
         for name, targets in self.write.items():
@@ -415,21 +420,26 @@ class Plan:
                 name = s.outputs.get(out, out)
                 state[name], added[name] = obj, set()
         step = self._provenance()
-        for name, targets in self.write.items():
-            obj = state[name]
-            if isinstance(obj, pd.DataFrame):
-                write_dataframe(targets[0].path, obj, step=step)
-            elif name in bases or (name in self.inputs and any(t.fields is not None for t in targets)):
-                # an input: its new fields, as output stores
-                base = bases[name].hash if name in bases else base_hash(obj.obs_names, obj.var_names)
-                named = {f for t in targets for f in t.fields or ()}
-                for t in targets:
-                    fields = t.fields if t.fields is not None else sorted(added[name] - named, key=show)
-                    write_store(
-                        t.path, obj.obs_names, obj.var_names, {f: get(obj, f) for f in fields}, base=base, step=step
-                    )
-            else:  # a new object, or an in-memory input given one path: whole
-                write_base(targets[0].path, obj, step=step)
+        try:
+            for name, targets in self.write.items():
+                obj = state[name]
+                if isinstance(obj, pd.DataFrame):
+                    write_dataframe(targets[0].path, obj, step=step)
+                elif name in bases or (name in self.inputs and any(t.fields is not None for t in targets)):
+                    # an input: its new fields, as output stores
+                    base = bases[name].hash if name in bases else base_hash(obj.obs_names, obj.var_names)
+                    named = {f for t in targets for f in t.fields or ()}
+                    for t in targets:
+                        fields = t.fields if t.fields is not None else sorted(added[name] - named, key=show)
+                        write_store(
+                            t.path, obj.obs_names, obj.var_names, {f: get(obj, f) for f in fields}, base=base, step=step
+                        )
+                else:  # a new object, or an in-memory input given one path: whole
+                    write_base(targets[0].path, obj, step=step)
+        except BaseException:  # leave nothing behind: none of the targets existed before (check)
+            for t in (t for ts in self.write.values() for t in ts):
+                shutil.rmtree(t.path, ignore_errors=True)
+            raise
         return state
 
     def written(self, name: str) -> str | list[str]:
@@ -557,7 +567,7 @@ class Chain:
         written: dict[str, str] = {}  # target path -> the plan writing it
         order = list(self.plans)
         for name, plan in self.plans.items():
-            for path in (t.path for ts in plan.write.values() for t in ts):
+            for path in (str(Path(t.path).resolve()) for ts in plan.write.values() for t in ts):
                 if path in written and written[path] != name:
                     errors.append(f"plan {name!r}: write: {path} is also plan {written[path]!r}'s target")
                 written.setdefault(path, name)
@@ -613,13 +623,13 @@ class Chain:
         except PlanError as e:
             raise PlanError("\n".join(f"plan {name!r}: {line}" for line in str(e).splitlines())) from None
 
-    def run(self, only: str | None = None) -> dict[str, dict[str, Any]]:
+    def run(self, only: str | None = None) -> list[str]:
         """Check the chain (or only plan ``only``), then run each plan in order, skipping plans already done.
 
-        Returns each plan's objects.
+        Returns the plans that ran. A plan's objects are released when it ends, so each plan frees its memory.
         """
         self.check(only)
-        return {name: self.resolved(name).run() for name in self.plans if only in (None, name)}
+        return [name for name in self.plans if only in (None, name) and self.resolved(name).run()]
 
 
 def _written_meta(plan: Plan, obj: _Obj, name: str) -> _Obj:

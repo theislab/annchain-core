@@ -8,6 +8,8 @@ data.
 from __future__ import annotations
 
 import hashlib
+import os
+import shutil
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -204,27 +206,36 @@ def write_store(
     o = ad.AnnData(obs=pd.DataFrame(index=obs_names), var=pd.DataFrame(index=var_names))
     for f, value in fields.items():
         put(o, f, value)
-    write_base(path, o)
-    zarr.open_group(path, mode="r+").attrs[ATTR] = {"fields": [list(f) for f in fields], "base": base, "step": step}
+    with _atomic(path) as tmp, _write_settings():
+        o.write_zarr(tmp)
+        zarr.open_group(tmp, mode="r+").attrs[ATTR] = {"fields": [list(f) for f in fields], "base": base, "step": step}
 
 
 def write_dataframe(path: str | Path, df: pd.DataFrame, *, step: dict | None = None) -> None:
     """A DataFrame as a zarr store; ``step`` records what wrote it."""
-    with _write_settings():
-        ad.io.write_elem(zarr.open_group(_new(path), mode="w", zarr_format=3), "/", df)
-    _stamp(path, step)
+    with _atomic(path) as tmp, _write_settings():
+        ad.io.write_elem(zarr.open_group(tmp, mode="w", zarr_format=3), "/", df)
+        zarr.open_group(tmp, mode="r+").attrs[ATTR] = {"step": step}
 
 
 def write_base(path: str | Path, adata: ad.AnnData, *, step: dict | None = None) -> None:
     """A new AnnData written whole, as a new base; ``step`` records what wrote it."""
-    with _write_settings():
-        adata.write_zarr(_new(path))
-    _stamp(path, step)
+    with _atomic(path) as tmp, _write_settings():
+        adata.write_zarr(tmp)
+        zarr.open_group(tmp, mode="r+").attrs[ATTR] = {"step": step}
 
 
-def _stamp(path: str | Path, step: dict | None) -> None:
-    if step is not None:
-        zarr.open_group(path, mode="r+").attrs[ATTR] = {"step": step}
+@contextmanager
+def _atomic(path: str | Path):
+    """A temporary path next to ``path``, renamed to it once written: ``path`` holds nothing or a complete store."""
+    final = _new(path)
+    tmp = final.with_name(f".{final.name}.partial-{os.getpid()}")
+    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        yield tmp
+        tmp.rename(final)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def read_dataframe(path: str | Path, columns: Iterable[str] | None = None) -> pd.DataFrame:

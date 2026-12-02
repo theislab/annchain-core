@@ -1,0 +1,146 @@
+"""The step contract and the write path, as docs/spec.md states them: what a step is given, what it may do with it,
+and that a target path holds either nothing or a complete store."""
+
+import shutil
+
+import dask.array as da
+import numpy as np
+import pandas as pd
+import pytest
+import scipy.sparse as sp
+import zarr
+
+import annchain._plan as plan_module
+from annchain import Plan, PlanError, PlanStep, X, anndata, dataframe, run_step, step
+from annchain._io import write_dataframe
+from annchain._plan import _fingerprint
+
+given: dict = {}
+
+
+@step(
+    "keep_what_it_gets",
+    inputs={"adata": anndata(reads=[["layers", None], ["uns", "lst"], ["obsm", "df"]])},
+    outputs={"adata": anndata(writes=["out"])},
+)
+def keep_what_it_gets(adata, *, out):
+    given.update(x=adata.X, lst=adata.uns["lst"], df=adata.obsm["df"])
+    adata.uns["lst"].append(99)  # copies: lost, not refused
+    adata.obsm["df"].iloc[0, 0] = 99.0
+    adata.obs[out[1]] = 1
+
+
+def test_a_step_gets_arrays_shared_read_only_and_everything_else_as_a_copy(adata):
+    x = sp.csr_matrix(adata.X)
+    x.indices, x.indptr = x.indices.astype(np.int64), x.indptr.astype(np.int64)
+    adata.X, adata.uns["lst"] = x, [1, 2]
+    adata.obsm["df"] = pd.DataFrame({"a": np.zeros(adata.n_obs)}, index=adata.obs_names)
+    keep_what_it_gets(adata, out=["obs", "k"])
+    assert given["x"].indices.dtype == np.int64 and not given["x"].indices.flags.writeable  # dtype kept, read-only
+    assert np.shares_memory(given["x"].data, x.data)  # shared, not copied
+    assert adata.uns["lst"] == [1, 2] and adata.obsm["df"].iloc[0, 0] == 0.0
+
+
+@step("replace_x", inputs={"adata": anndata(reads=[["layers", None]])}, outputs={"adata": anndata(writes=["out"])})
+def replace_x(adata, *, out):
+    adata.X = adata.X.copy()
+    adata.obs[out[1]] = 1
+
+
+@step("touch_other", inputs={"a": anndata(reads=[]), "b": anndata(reads=[])}, outputs={"a": anndata(writes=["out"])})
+def touch_other(a, b, *, out):
+    a.obs[out[1]] = 1
+    b.obs["sneaky"] = 1  # b is not written to
+
+
+@step(
+    "two_frames",
+    inputs={"adata": anndata(reads=[])},
+    outputs={"d": dataframe(columns=[["v"]]), "e": dataframe(columns=[["v"]])},
+)
+def two_frames(adata):
+    frame = pd.DataFrame({"v": [1]})
+    return {"d": frame, "e": frame, "extra": frame}
+
+
+@step(
+    "lazy_out",
+    inputs={"adata": anndata(reads=[["layers", None]], backed=True)},
+    outputs={"adata": anndata(writes=["out"])},
+)
+def lazy_out(adata, *, out):
+    adata.layers[out[1]] = adata.X  # lazy from disk: must be refused
+
+
+def test_the_engine_refuses_what_breaks_the_contract(adata, base, tmp_path):
+    with pytest.raises(ValueError, match="replaced"):
+        replace_x(adata, out=["obs", "r"])
+    with pytest.raises(ValueError, match=r"undeclared \[.\[\"obs\", \"sneaky\"\]"):
+        touch_other(adata.copy(), adata.copy(), out=["obs", "t"])
+    with pytest.raises(ValueError, match=r"undeclared outputs \['extra'\]"):
+        two_frames(adata)
+    with pytest.raises(TypeError, match="lazy or on-disk"):
+        run_step("lazy_out", {"adata": base}, {"adata": tmp_path / "o.zarr"}, {"out": ["layers", "copy"]})
+    assert not (tmp_path / "o.zarr").exists()
+
+
+@step("needs_memory", inputs={"adata": anndata(reads=[["layers", None]])}, outputs={"adata": anndata(writes=["out"])})
+def needs_memory(adata, *, out):
+    given["x"] = adata.X
+    adata.obs[out[1]] = 1
+
+
+def test_a_step_without_backed_gets_lazy_elements_loaded(adata):
+    adata.X = da.from_array(adata.X.toarray(), chunks=(50, -1))
+    needs_memory(adata, out=["obs", "m"])
+    assert isinstance(given["x"], np.ndarray)
+
+
+def test_one_object_bound_to_two_inputs_is_refused(base):
+    plan = Plan({"a": str(base)}, [PlanStep("touch_other", inputs={"a": "a", "b": "a"}, out=["obs", "t"])])
+    with pytest.raises(PlanError, match="binds one object to two of its inputs"):
+        plan.check()
+
+
+def test_a_target_path_holds_nothing_or_a_complete_store(base, tmp_path):
+    a, b = tmp_path / "t.zarr", tmp_path / "." / "t.zarr"  # the same path, written differently
+    norm = [PlanStep("add_normalized", inputs={"adata": "a"}, use=X, out=["layers", "n"])]
+    with pytest.raises(PlanError, match="targets more than once"):
+        Plan({"a": str(base)}, norm, {"a": [{"path": str(a), "fields": []}, str(b)]}).check()
+    steps = [*norm, PlanStep("add_mask", inputs={"adata": "a"}, use=["obs", "drug"], values=["d1"], out=["obs", "m"])]
+    plan = Plan({"a": str(base)}, steps, {"a": str(tmp_path / "ok.zarr")})
+    plan.run()
+    assert zarr.open_group(tmp_path / "ok.zarr").attrs["annchain"]["fields"]  # complete, attrs included
+    assert not list(tmp_path.glob(".*partial*"))  # no temporary store left
+    run_step("select", {"adata": base}, {"selected": tmp_path / "sel.zarr"}, {"axis": "var", "names": ["m0", "m1"]})
+    assert "step" in zarr.open_group(tmp_path / "sel.zarr").attrs["annchain"]  # a new object records what wrote it
+
+
+def test_a_failed_write_leaves_no_targets(base, tmp_path, monkeypatch):
+    writes = []
+    original = plan_module.write_store
+
+    def failing(path, *a, **k):
+        writes.append(path)
+        if len(writes) == 2:
+            raise OSError("disk full")
+        return original(path, *a, **k)
+
+    monkeypatch.setattr(plan_module, "write_store", failing)
+    steps = [
+        PlanStep("add_normalized", inputs={"adata": "a"}, use=X, out=["layers", "n"]),
+        PlanStep("add_mask", inputs={"adata": "a"}, use=["obs", "drug"], values=["d1"], out=["obs", "m"]),
+    ]
+    targets = [{"path": str(tmp_path / "n.zarr"), "fields": [["layers", "n"]]}, str(tmp_path / "m.zarr")]
+    with pytest.raises(OSError, match="disk full"):
+        Plan({"a": str(base)}, steps, {"a": targets}).run()
+    assert not (tmp_path / "n.zarr").exists() and not (tmp_path / "m.zarr").exists()
+
+
+def test_resume_notices_a_dataframe_with_other_rows(tmp_path):
+    df = tmp_path / "table.zarr"
+    write_dataframe(df, pd.DataFrame({"v": [1.0, 2.0]}, index=["a", "b"]))
+    before = _fingerprint(str(df))
+    shutil.rmtree(df)
+    write_dataframe(df, pd.DataFrame({"v": [1.0, 2.0]}, index=["a", "c"]))
+    assert _fingerprint(str(df)) != before
