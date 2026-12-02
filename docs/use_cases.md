@@ -133,4 +133,7 @@ plates, and about 8x on twelve (95 task-minutes against 12 minutes).
   | 1,000,000 | 11.5 s, 955 MB       | 23.8 s, 1.7 GB      |
 
 Here streaming is faster in one process too, because dask reads and sums chunks on several threads; it makes many more
-file requests (26,770 reads against 444 at a million cells). Raw results: annchain-bench’s `results/`.
+file requests: at a million cells about 26,800 opens and 26,800 reads (a file open per chunk read) against about 470
+and 440 for the plan that loads X once; at 20,000 cells, 1,300 opens against 460. A rerun on another node with open
+counts (job 44194721) is slower throughout (28 s streaming against 40 s in memory at a million cells): compare forms
+within one job, not across nodes. Raw results: annchain-bench’s `results/`.
