@@ -8,7 +8,6 @@ import dask.array as da
 import numpy as np
 import pytest
 import scipy.sparse as sp
-import zarr
 
 from annchain import Plan, PlanStep, View, X, anndata, run_step, step
 from annchain.steps import add_mask, add_pca
@@ -84,19 +83,24 @@ def test_a_single_backed_step_is_handed_the_array_on_disk(base, tmp_path):
 
 
 def test_streamed_pca_memory_is_bounded_by_the_chunk_not_the_data(tmp_path):
-    rng = np.random.default_rng(0)
-    n, k = 20_000, 256
-    a = ad.AnnData(rng.standard_normal((n, k)))  # 41 MB of float64; the names, which any AnnData holds, are ~2 MB
-    a.obs_names, a.var_names = [f"c{i}" for i in range(n)], [f"g{i}" for i in range(k)]
-    a.write_zarr(base := tmp_path / "big.zarr", chunks=(1_000, k))  # small row chunks: what a streamed store has
-    x = zarr.open_group(base, mode="r")["X"]
-    assert x.chunks[0] == 1_000
-    tracemalloc.start()
-    with dask.config.set(scheduler="threads", num_workers=2):  # memory: a chunk per worker
-        run_step(
-            "add_pca", {"adata": base}, {"adata": tmp_path / "p.zarr"}, {"use": X, "out": ["obsm", "pca"], "n_comps": 2}
-        )
-    _, peak = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
-    assert peak < x.nbytes / 3, f"peak {peak / 1e6:.1f} MB for {x.nbytes / 1e6:.1f} MB of X"
-    assert not sp.issparse(View(base, [tmp_path / "p.zarr"]).read([["obsm", "pca"]]).obsm["pca"])
+    def peak(n: int) -> int:  # peak memory of a PCA of n rows on disk, in chunks of 1,000 rows
+        a = ad.AnnData(np.random.default_rng(0).standard_normal((n, 256)))
+        a.obs_names, a.var_names = [f"c{i}" for i in range(n)], [f"g{i}" for i in range(256)]
+        a.write_zarr(base := tmp_path / f"{n}.zarr", chunks=(1_000, 256))
+        tracemalloc.start()
+        with dask.config.set(scheduler="threads", num_workers=2):  # memory: a chunk per worker
+            run_step(
+                "add_pca",
+                {"adata": base},
+                {"adata": tmp_path / f"{n}.p.zarr"},
+                {"use": X, "out": ["obsm", "pca"], "n_comps": 2},
+            )
+        _, top = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        return top
+
+    small, large = peak(10_000), peak(40_000)  # 20 MB and 82 MB of X
+    # what grows with the rows is their names and the projection, not X: far less than the data added
+    assert large - small < 30_000 * 256 * 8 / 4, f"{small / 1e6:.1f} MB for 10,000 rows, {large / 1e6:.1f} for 40,000"
+    base = tmp_path / "40000.zarr"
+    assert not sp.issparse(View(base, [tmp_path / "40000.p.zarr"]).read([["obsm", "pca"]]).obsm["pca"])
