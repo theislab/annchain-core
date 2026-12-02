@@ -1,19 +1,38 @@
-"""Chains: steps over named objects, checked as a whole before anything runs, then run in memory in one process."""
+"""Plans and chains.
+
+A :class:`Plan` is steps over named objects, checked as a whole before anything runs, then run in memory in one
+process; its ``write`` is where data leaves memory, field by field. A :class:`Chain` is plans in order: a later plan
+reads what an earlier one wrote, so data passes between steps in memory and between plans through stores.
+
+A name means one object throughout: a step's new output takes a name no object has yet, and a later plan refers to an
+earlier plan's object by that same name.
+"""
 
 from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import anndata as ad
 import pandas as pd
 import yaml
+import zarr
 
-from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
-from annchain._io import View, dataframe_columns, kind_of, read_dataframe, write_base, write_dataframe, write_store
+from annchain._fields import RAW_ERROR, Field, afield, columns_of, fields_of, get, put, show
+from annchain._io import (
+    ATTR,
+    View,
+    base_hash,
+    dataframe_columns,
+    kind_of,
+    read_dataframe,
+    write_base,
+    write_dataframe,
+    write_store,
+)
 from annchain._run import call
 from annchain._step import ALL, Declaration, declare, get_step, same_as, spec_of
 
@@ -25,8 +44,8 @@ class PlanError(ValueError):
 class PlanStep:
     """Bind a step to named inputs and outputs.
 
-    One step of a chain: which step, which objects it takes (``inputs``: step input -> object name), what its new
-    outputs are called (``outputs``, default their own names), and its parameters.
+    One step of a plan: which step, which objects it takes (``inputs``: step input -> object name), what its new
+    outputs are called (``outputs``, default their own names; names no object has yet), and its parameters.
     """
 
     def __init__(self, step, *, inputs: Mapping[str, str], outputs: Mapping[str, str] | None = None, **params):
@@ -50,6 +69,35 @@ class PlanStep:
         return cls(d.pop("step"), inputs=d.pop("inputs"), outputs=d.pop("outputs", None), **d)
 
 
+@dataclass(frozen=True)
+class Target:
+    """Where an object goes: ``path``, holding ``fields`` (``None``: every field the plan added, or the whole object)."""
+
+    path: str
+    fields: tuple[Field, ...] | None = None
+
+
+def _targets(spec: Any) -> list[Target]:
+    """``write`` values: a path, ``{path, fields}``, or a list of either."""
+    out = []
+    for t in spec if isinstance(spec, list) else [spec]:
+        if isinstance(t, str | Path):
+            out.append(Target(str(t)))
+        elif isinstance(t, Target):
+            out.append(t)
+        elif isinstance(t, Mapping) and "path" in t and set(t) <= {"path", "fields"}:
+            fields = t.get("fields")
+            out.append(Target(str(t["path"]), None if fields is None else tuple(afield(f) for f in fields)))
+        else:
+            raise ValueError(f"a write target is a path or {{path, fields}}, got {t!r}")
+    return out
+
+
+def _is_ref(src: Any) -> bool:
+    """An input that is the object of the same name an earlier plan of the chain writes: ``{plan: prep}``."""
+    return isinstance(src, Mapping)
+
+
 def _plain(v: Any) -> Any:
     """A parameter as YAML can hold it: tuples as lists, :mod:`anndata.acc` references as their JSON lists."""
     if isinstance(v, list | tuple):
@@ -65,65 +113,122 @@ def _plain(v: Any) -> Any:
     return A.to_json(v)
 
 
+def _recorded(path: str | Path) -> Any:
+    """What a store records wrote it (a plan and what it read, or a step), if anything."""
+    try:
+        attrs: Any = zarr.open_group(path, mode="r").attrs.get(ATTR, {})
+        return attrs.get("step")
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _paths(src: Any) -> list[str]:
+    return [str(p) for p in src] if isinstance(src, list) else [str(src)]
+
+
+def _fingerprint(path: str) -> Any:
+    """What resume knows of a store a plan read.
+
+    What an annchain store records wrote it, else (a base) its obs and var names. A base is never rewritten in place
+    (design §3); one with other names is another base.
+    """
+    if not Path(path).exists():
+        return {"missing": str(Path(path).resolve())}
+    if (recorded := _recorded(path)) is not None:
+        return recorded
+    if kind_of(path) == "dataframe":
+        return {"columns": sorted(c for (c,) in dataframe_columns(path))}
+    return {"base": View(path).hash}
+
+
 @dataclass
 class _Obj:
+    """What the planner knows of an object: its kind and fields, and where it lives."""
+
     kind: str
     fields: set[Field]
     has_raw: bool = False
+    added: set[Field] = field(default_factory=set)
 
 
 class Plan:
-    """A chain.
+    """Steps over named objects, run in memory in one process.
 
     Parameters
     ----------
     inputs
-        Object name -> a store path (AnnData base or DataFrame), ``[base, *output stores]``, or an in-memory AnnData
-        or DataFrame.
+        Object name -> a store path (AnnData base or DataFrame), ``[base, *output stores]``, an in-memory AnnData or
+        DataFrame, or, in a :class:`Chain`, ``{plan: <name>}``: the object of the same name an earlier plan writes.
     steps
         :class:`PlanStep` objects, or their dicts as in ``chain.yml``.
     write
-        Object name -> where it goes. An AnnData input on disk gets one output store with the fields the chain added;
-        a new AnnData or an in-memory one is written whole; a DataFrame as a zarr DataFrame.
+        Object name -> a path, ``{path, fields}``, or a list of them. An AnnData input on disk gets output stores:
+        each target holds its ``fields`` (fields the plan added), or every added field no other target names; added
+        fields no target takes are intermediates, never written. A new AnnData or a DataFrame is written whole.
+        A plan whose targets all exist, recording this same plan and the same inputs, is done: running it again
+        does nothing.
     """
 
-    def __init__(self, inputs: Mapping[str, Any], steps, write: Mapping[str, str | Path] | None = None) -> None:
+    def __init__(self, inputs: Mapping[str, Any], steps, write: Mapping[str, Any] | None = None) -> None:
         self.inputs = dict(inputs)
         self.steps = [s if isinstance(s, PlanStep) else PlanStep.from_dict(s) for s in steps]
-        self.write = dict(write or {})
+        self.write = {name: _targets(spec) for name, spec in (write or {}).items()}
+
+    @classmethod
+    def from_dict(cls, d: Mapping, folder: str | Path | None = None) -> Plan:
+        """A plan from its dict; relative paths are relative to ``folder``."""
+        if extra := set(d) - {"inputs", "steps", "write"}:
+            raise ValueError(f"a plan has inputs, steps and write, not {sorted(extra)}")
+
+        def rel(p):
+            return str(p) if folder is None or Path(p).is_absolute() else str(Path(folder) / p)
+
+        def src(v):
+            return dict(v) if _is_ref(v) else [rel(p) for p in v] if isinstance(v, list) else rel(v)
+
+        write = {k: [Target(rel(t.path), t.fields) for t in _targets(v)] for k, v in (d.get("write") or {}).items()}
+        return cls({k: src(v) for k, v in d["inputs"].items()}, d["steps"], write)
 
     @classmethod
     def load(cls, path: str | Path) -> Plan:
-        """A chain from YAML; relative paths are relative to the file."""
-        path = Path(path)
-        d = yaml.safe_load(path.read_text())
-        rel = lambda p: str(p) if Path(p).is_absolute() else str(path.parent / p)
-        inputs = {k: [rel(p) for p in v] if isinstance(v, list) else rel(v) for k, v in d["inputs"].items()}
-        return cls(inputs, d["steps"], {k: rel(v) for k, v in (d.get("write") or {}).items()})
+        """A plan from YAML; relative paths are relative to the file. A file of several plans is a :class:`Chain`."""
+        d = yaml.safe_load(Path(path).read_text())
+        if "plans" in d:
+            raise ValueError(f"{path} holds several plans; load it with annchain.Chain.load")
+        return cls.from_dict(d, Path(path).parent)
 
     def to_dict(self, relative_to: str | Path | None = None) -> dict:
-        """Serialize the chain as plain data.
+        """Serialize the plan as plain data.
 
-        The chain as plain data; paths absolute, or relative to ``relative_to`` (what :meth:`load` expects of a
-        file in that folder).
+        Paths are absolute, or relative to ``relative_to`` (what :meth:`load` expects of a file in that folder).
         """
         for name, src in self.inputs.items():
-            if not isinstance(src, str | Path | list):
+            if not (isinstance(src, str | Path | list) or _is_ref(src)):
                 raise ValueError(f"input {name!r} is an in-memory {type(src).__name__}; write it to a store first")
 
         def where(p) -> str:
             p = Path(p).resolve()
             return str(p) if relative_to is None else os.path.relpath(p, Path(relative_to).resolve())
 
-        inputs = {k: [where(p) for p in v] if isinstance(v, list) else where(v) for k, v in self.inputs.items()}
-        out = {"inputs": inputs, "steps": [s.to_dict() for s in self.steps]}
-        return out | ({"write": {k: where(v) for k, v in self.write.items()}} if self.write else {})
+        def place(v):
+            return dict(v) if _is_ref(v) else [where(p) for p in v] if isinstance(v, list) else where(v)
+
+        def target(t: Target):
+            return where(t.path) if t.fields is None else {"path": where(t.path), "fields": [list(f) for f in t.fields]}
+
+        out = {"inputs": {k: place(v) for k, v in self.inputs.items()}, "steps": [s.to_dict() for s in self.steps]}
+        write = {k: target(ts[0]) if len(ts) == 1 else [target(t) for t in ts] for k, ts in self.write.items()}
+        return out | ({"write": write} if write else {})
 
     def to_yaml(self, path: str | Path) -> None:
-        """Write the chain to ``path``, its paths relative to the file, so :meth:`load` reads it back as it was."""
+        """Write the plan to ``path``, its paths relative to the file, so :meth:`load` reads it back as it was."""
         Path(path).write_text(yaml.safe_dump(self.to_dict(relative_to=Path(path).parent), sort_keys=False))
 
-    def _meta(self, src) -> _Obj:
+    @staticmethod
+    def _meta(src) -> _Obj:
+        """What the planner sees of an input."""
+        if _is_ref(src):
+            raise ValueError(f"is plan {src.get('plan')!r}'s; run this plan within an annchain.Chain")
         if isinstance(src, ad.AnnData):
             return _Obj("anndata", fields_of(src), src.raw is not None)
         if isinstance(src, pd.DataFrame):
@@ -134,17 +239,55 @@ class Plan:
         view = View(base, stores)
         return _Obj("anndata", view.fields, view.has_raw)
 
-    def check(self) -> list[Declaration]:
-        """Validate the chain using metadata and declarations.
+    def done(self) -> bool:
+        """Whether every target exists and records this plan, run on the same inputs.
 
-        Check the whole chain from metadata and declarations; no data is read. Raises :class:`PlanError` listing
-        every problem, else returns the resolved steps.
+        Raises :class:`PlanError` if only some exist, or some were written by something else, or by this plan from
+        inputs that have changed since: outputs are written once.
+        """
+        paths = [t.path for ts in self.write.values() for t in ts]
+        existing = [p for p in paths if Path(p).exists()]
+        if not existing:
+            return False
+        record = self._provenance()
+        recorded = {p: _recorded(p) for p in existing}
+        if record is not None and all(r == record for r in recorded.values()):
+            if len(existing) == len(paths):
+                return True
+            raise PlanError(f"write: only {existing} of this plan's targets exist; remove them to run it again")
+        problems = []
+        for p, r in recorded.items():
+            if record is not None and isinstance(r, dict) and r.get("plan") == record["plan"]:
+                problems.append(
+                    f"write: {p} was written by this plan from inputs that changed since; remove it to rerun"
+                )
+            else:
+                problems.append(f"write: {p} exists; outputs are written once")
+        raise PlanError("\n".join(problems))
+
+    def check(self) -> list[Declaration]:
+        """Check the whole plan from metadata and declarations; no data is read.
+
+        Raises :class:`PlanError` listing every problem, else returns the resolved steps.
+        """
+        decls, errors, _ = self._simulate()
+        if errors:
+            raise PlanError("\n".join(errors))
+        return decls
+
+    def _simulate(
+        self, metas: Mapping[str, _Obj] | None = None
+    ) -> tuple[list[Declaration], list[str], dict[str, _Obj]]:
+        """Walk the plan on what is known of its inputs.
+
+        ``metas`` stand in for looking some up. Returns the resolved steps, every problem, and the objects as the plan
+        leaves them.
         """
         errors: list[str] = []
         objs: dict[str, _Obj] = {}
         for name, src in self.inputs.items():
             try:
-                objs[name] = self._meta(src)
+                objs[name] = metas[name] if metas and name in metas else self._meta(src)
             except (OSError, ValueError, KeyError) as e:
                 errors.append(f"input {name!r}: {e}")
         decls = []
@@ -157,11 +300,8 @@ class Plan:
                 continue
             decls.append(decl)
             errors += [f"{where}: {e}" for e in self._check_step(s, decl, objs)]
-        errors += [f"write: no object {n!r}" for n in self.write if n not in objs]
-        errors += [f"write: {p} exists; outputs are written once" for p in self.write.values() if Path(p).exists()]
-        if errors:
-            raise PlanError("\n".join(errors))
-        return decls
+        errors += self._check_write(objs)
+        return decls, errors, objs
 
     @staticmethod
     def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj]) -> list[str]:
@@ -173,6 +313,8 @@ class Plan:
         targets = [s.outputs.get(name, name) for name in decl.new]
         if len(set(targets)) != len(targets):
             errors.append("multiple outputs bind to the same object")
+        if taken := sorted(set(targets) & set(objs)):
+            errors.append(f"new objects {taken} would take names in use; a name means one object, give it another")
         bound: dict[str, _Obj] = {}
         for inp, d in spec.inputs.items():
             name = s.inputs.get(inp)
@@ -194,19 +336,56 @@ class Plan:
                 if clash := [show(f) for f in writes if f in bound[inp].fields]:
                     errors.append(f"would overwrite {clash} of {s.inputs[inp]!r}")
                 bound[inp].fields |= set(writes)
+                bound[inp].added |= set(writes)
         for out, (kind, fields) in decl.new.items():
             if isinstance(fields, same_as):
                 fields = bound[fields.name].fields if fields.name in bound else set()
-            objs[s.outputs.get(out, out)] = _Obj(kind, set(fields))
+            objs.setdefault(s.outputs.get(out, out), _Obj(kind, set(fields)))
+        return errors
+
+    def _check_write(self, objs: dict[str, _Obj]) -> list[str]:
+        errors: list[str] = []
+        paths = [t.path for ts in self.write.values() for t in ts]
+        if repeated := sorted({p for p in paths if paths.count(p) > 1}):
+            errors.append(f"write: {repeated} are targets more than once")
+        for name, targets in self.write.items():
+            if name not in objs:
+                errors.append(f"write: no object {name!r}")
+                continue
+            obj = objs[name]
+            named = [t for t in targets if t.fields is not None]
+            if obj.kind == "dataframe" and name in self.inputs:
+                errors.append(
+                    f"write: {name!r} is a DataFrame input; steps add nothing to it, there is nothing to write"
+                )
+                continue
+            if name not in self.inputs and (named or len(targets) > 1):
+                errors.append(f"write: {name!r} is a new object, written whole to one path without fields")
+                continue
+            if len(targets) - len(named) > 1:
+                errors.append(f"write: only one target of {name!r} may take every added field")
+            listed = [f for t in named for f in t.fields or ()]
+            if repeated_fields := sorted({show(f) for f in listed if listed.count(f) > 1}):
+                errors.append(f"write: {repeated_fields} of {name!r} go to more than one target")
+            if not_added := sorted({show(f) for f in listed if f not in obj.added}):
+                errors.append(f"write: {not_added} of {name!r} are not made by this plan")
+        try:
+            self.done()
+        except PlanError as e:
+            errors += str(e).splitlines()
         return errors
 
     def run(self) -> dict[str, Any]:
-        """Check, then run every step in memory in one process; write ``write``. Returns the objects by name.
+        """Check, then run every step in memory in one process, and write ``write``.
+
+        Returns the objects by name (none when the plan is done already).
 
         In-memory inputs are written into, as a step called directly writes into its AnnData; pass copies to keep the
         originals.
         """
         decls = self.check()
+        if self.done():
+            return {}
         needed = self._needed(decls)
         state: dict[str, Any] = {}
         bases: dict[str, View] = {}
@@ -231,34 +410,209 @@ class Plan:
             for out, obj in new.items():
                 name = s.outputs.get(out, out)
                 state[name], added[name] = obj, set()
-                bases.pop(name, None)
-        chain = self._provenance()
-        for name, path in self.write.items():
+        step = self._provenance()
+        for name, targets in self.write.items():
             obj = state[name]
             if isinstance(obj, pd.DataFrame):
-                write_dataframe(path, obj)
-            elif name in bases:
-                values = {f: get(obj, f) for f in sorted(added[name], key=show)}
-                write_store(path, obj.obs_names, obj.var_names, values, base=bases[name].hash, step={"chain": chain})
-            else:
-                write_base(path, obj)
+                write_dataframe(targets[0].path, obj, step=step)
+            elif name in bases or (name in self.inputs and any(t.fields is not None for t in targets)):
+                # an input: its new fields, as output stores
+                base = bases[name].hash if name in bases else base_hash(obj.obs_names, obj.var_names)
+                named = {f for t in targets for f in t.fields or ()}
+                for t in targets:
+                    fields = t.fields if t.fields is not None else sorted(added[name] - named, key=show)
+                    write_store(
+                        t.path, obj.obs_names, obj.var_names, {f: get(obj, f) for f in fields}, base=base, step=step
+                    )
+            else:  # a new object, or an in-memory input given one path: whole
+                write_base(targets[0].path, obj, step=step)
         return state
 
+    def written(self, name: str) -> str | list[str]:
+        """Where object ``name`` is once the plan has run, from the plan alone; nothing is read.
+
+        ``[base, *stores]`` for an input on disk (its stores plus this plan's), or the one path a new object is written
+        whole to.
+        """
+        targets = self.write.get(name)
+        if not targets:
+            raise ValueError(f"the plan does not write {name!r}")
+        src = self.inputs.get(name)
+        if isinstance(src, str | Path | list):
+            return [*(src if isinstance(src, list) else [src]), *(t.path for t in targets)]
+        if name in self.inputs and any(t.fields is not None for t in targets):
+            raise ValueError(f"{name!r} came from memory and is written as stores without a base on disk")
+        return targets[0].path
+
     def _needed(self, decls: list[Declaration]) -> dict[str, list[Field] | str]:
-        """Per AnnData input on disk: the fields steps read before anything replaces it (``"*"`` for all)."""
+        """Per input: the fields steps read from it that it has (``"*"`` for all)."""
         needed: dict[str, Any] = {n: set() for n in self.inputs}
-        replaced: set[str] = set()
         for s, decl in zip(self.steps, decls, strict=True):
             for inp, name in s.inputs.items():
-                if name in replaced or name not in needed or needed[name] == ALL:
-                    continue
-                reads = decl.reads[inp]
-                needed[name] = ALL if reads == ALL else needed[name] | set(reads)  # type: ignore[operator]
-            replaced |= {s.outputs.get(o, o) for o in decl.new}
+                if name in needed and needed[name] != ALL:
+                    reads = decl.reads[inp]
+                    needed[name] = ALL if reads == ALL else needed[name] | set(reads)
         return {n: "*" if v == ALL else sorted(v, key=show) for n, v in needed.items()}
 
     def _provenance(self) -> dict | None:
+        """What wrote a plan's targets: the plan, and what it read (see :func:`_fingerprint`)."""
         try:
-            return self.to_dict()
+            plan = self.to_dict()
         except (ValueError, TypeError):  # in-memory inputs, __main__ steps, unwritable parameters: nothing to record
             return None
+        return {"plan": plan, "read": {k: [_fingerprint(p) for p in _paths(v)] for k, v in self.inputs.items()}}
+
+
+class Chain:
+    """Plans in order, passing data between them through the stores they write.
+
+    A plan's input ``{plan: prep}`` is the object of that same name plan ``prep`` writes: its base and stores, or the
+    store it is written whole to. Steps pass data in memory within a plan; plans pass it through
+    those stores, so each plan can be its own process.
+
+    Parameters
+    ----------
+    plans
+        Plan name -> :class:`Plan` or its dict, in the order they run.
+    """
+
+    def __init__(self, plans: Mapping[str, Plan | Mapping]) -> None:
+        self.plans = {k: p if isinstance(p, Plan) else Plan.from_dict(p) for k, p in plans.items()}
+        self.staged: dict[tuple[str, str], Any] = {}
+        """``(plan, input) -> path or [base, *stores]``: where a reference is found instead, e.g. the copies a
+        workflow engine staged; the reference still says whose object it is."""
+
+    @classmethod
+    def load(cls, path: str | Path) -> Chain:
+        """Load a chain from YAML.
+
+        ``plans: {name: {inputs, steps, write}, ...}``, or one plan's ``inputs, steps, write`` (a chain of that one
+        plan, named ``main``). Relative paths are relative to the file.
+        """
+        d = yaml.safe_load(Path(path).read_text())
+        folder = Path(path).parent
+        if "plans" not in d:
+            return cls({"main": Plan.from_dict(d, folder)})
+        if extra := set(d) - {"plans"}:
+            raise ValueError(f"a chain of several plans has only 'plans', not {sorted(extra)}")
+        return cls({k: Plan.from_dict(p, folder) for k, p in d["plans"].items()})
+
+    def to_yaml(self, path: str | Path) -> None:
+        """Write the chain to ``path``, its paths relative to the file."""
+        folder = Path(path).parent
+        plans = {k: p.to_dict(relative_to=folder) for k, p in self.plans.items()}
+        Path(path).write_text(yaml.safe_dump({"plans": plans}, sort_keys=False))
+
+    def resolved(self, name: str) -> Plan:
+        """Plan ``name`` with its references replaced by the paths the earlier plans write."""
+        plan, order = self.plans[name], list(self.plans)
+        inputs = {}
+        for key, src in plan.inputs.items():
+            if _is_ref(src):
+                other = self._earlier(name, key, src, order)
+                src = self.staged.get((name, key)) or self.resolved(other).written(key)
+            inputs[key] = src
+        return Plan(inputs, plan.steps, {k: list(ts) for k, ts in plan.write.items()})
+
+    def _earlier(self, name: str, key: str, src: Mapping, order: list[str]) -> str:
+        if set(src) != {"plan"}:
+            raise PlanError(f"plan {name!r}: input {key!r} is {{plan: <name>}}, the object of the same name; got {src}")
+        other = src["plan"]
+        if other not in self.plans or order.index(other) >= order.index(name):
+            raise PlanError(f"plan {name!r}: input {key!r} refers to {other!r}, which is not an earlier plan")
+        if key not in self.plans[other].write:
+            raise PlanError(f"plan {name!r}: input {key!r}: plan {other!r} does not write {key!r}")
+        return other
+
+    def check(self, only: str | None = None) -> dict[str, list[Declaration]]:
+        """Check every plan before anything runs, or only plan ``only``.
+
+        For the whole chain, references are checked against what the earlier plans will write, from their
+        declarations, not from stores that may not exist yet; a plan depending on one with problems is not checked
+        further. For one plan, its references must already be written (or staged), and are read like any input.
+        """
+        if only is not None:
+            return {only: self._check_alone(only)}
+        errors: list[str] = []
+        out: dict[str, list[Declaration]] = {}
+        after: dict[str, dict[str, _Obj]] = {}  # per plan: its objects as it leaves them
+        defined: dict[str, str] = {}  # object name -> the plan that defines it
+        broken: set[str] = set()  # plans with problems: what they leave is unknown
+        written: dict[str, str] = {}  # target path -> the plan writing it
+        order = list(self.plans)
+        for name, plan in self.plans.items():
+            for path in (t.path for ts in plan.write.values() for t in ts):
+                if path in written and written[path] != name:
+                    errors.append(f"plan {name!r}: write: {path} is also plan {written[path]!r}'s target")
+                written.setdefault(path, name)
+            metas: dict[str, _Obj] = {}
+            for key, src in plan.inputs.items():
+                if not _is_ref(src):
+                    continue
+                try:
+                    other = self._earlier(name, key, src, order)
+                except PlanError as e:
+                    errors.append(str(e))
+                    broken.add(name)
+                    continue
+                if other in broken:
+                    broken.add(name)  # its problems are reported; this plan can't be checked on top of them
+                    continue
+                try:
+                    metas[key] = _written_meta(self.resolved(other), after[other][key], key)
+                except ValueError as e:
+                    errors.append(f"plan {name!r}: input {key!r}: {e}")
+                    broken.add(name)
+            if name in broken:
+                continue
+            decls, problems, objs = self.resolved(name)._simulate(metas)
+            errors += [f"plan {name!r}: {e}" for e in problems]
+            for obj in objs:
+                if obj in defined and not _is_ref(plan.inputs.get(obj)):
+                    errors.append(
+                        f"plan {name!r}: {obj!r} is plan {defined[obj]!r}'s object; refer to it as "
+                        f"{{plan: {defined[obj]}}}, a later plan can't make its own"
+                    )
+                defined.setdefault(obj, name)
+            if problems:
+                broken.add(name)
+            out[name], after[name] = decls, objs
+        if errors:
+            raise PlanError("\n".join(errors))
+        return out
+
+    def _check_alone(self, name: str) -> list[Declaration]:
+        """Check plan ``name`` on its own, its references read from where the earlier plans wrote them (or staged)."""
+        if name not in self.plans:
+            raise PlanError(f"no plan {name!r}; the plans are {list(self.plans)}")
+        plan = self.resolved(name)
+        for key, src in self.plans[name].inputs.items():
+            if _is_ref(src) and (name, key) not in self.staged:
+                if missing := [p for p in _paths(plan.inputs[key]) if not Path(p).exists()]:
+                    raise PlanError(
+                        f"plan {name!r}: input {key!r} is plan {src['plan']!r}'s, which has not run: {missing} missing"
+                    )
+        try:
+            return plan.check()
+        except PlanError as e:
+            raise PlanError("\n".join(f"plan {name!r}: {line}" for line in str(e).splitlines())) from None
+
+    def run(self, only: str | None = None) -> dict[str, dict[str, Any]]:
+        """Check the chain (or only plan ``only``), then run each plan in order, skipping plans already done.
+
+        Returns each plan's objects.
+        """
+        self.check(only)
+        return {name: self.resolved(name).run() for name in self.plans if only in (None, name)}
+
+
+def _written_meta(plan: Plan, obj: _Obj, name: str) -> _Obj:
+    """What a later plan sees of object ``name`` once ``plan`` has written it."""
+    src = plan.inputs.get(name)
+    if obj.kind == "dataframe" or not isinstance(src, str | Path | list):
+        plan.written(name)  # raises for an in-memory input written as stores: no base on disk to read them with
+        return _Obj(obj.kind, set(obj.fields), obj.has_raw)  # written whole: a new base
+    targets = plan.write[name]
+    named = {f for t in targets for f in t.fields or ()}
+    rest = obj.added - named if any(t.fields is None for t in targets) else set()
+    return _Obj("anndata", (obj.fields - obj.added) | named | rest, obj.has_raw)

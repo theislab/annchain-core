@@ -53,7 +53,7 @@ def test_chain_writes_only_new_fields_next_to_an_untouched_base(base, tmp_path):
         ["uns", "pca"],
         ["varm", "pca"],
     ]
-    assert meta["step"]["chain"]["steps"][0]["step"] == "add_split_labels"  # the chain that made it
+    assert meta["step"]["plan"]["steps"][0]["step"] == "add_split_labels"  # the chain that made it
     view = View(base, [tmp_path / "hid.prep.zarr"])
     assert view.read([["obsm", "pca"]]).obsm["pca"].shape == (220, 3)
     assert ("layers", None) in view.fields and view.where[("layers", None)] == base
@@ -283,7 +283,7 @@ def test_numpy_parameters_and_up_front_write_checks(base, tmp_path):
     with pytest.raises(PlanError, match="taken.zarr exists"):
         Plan({"hid": str(base)}, steps, write={"hid": tmp_path / "taken.zarr"}).run()
     Plan({"hid": str(base)}, steps, write={"hid": tmp_path / "out.zarr"}).run()
-    assert zarr.open_group(tmp_path / "out.zarr").attrs["annchain"]["step"]["chain"]["steps"][0]["n_comps"] == 2
+    assert zarr.open_group(tmp_path / "out.zarr").attrs["annchain"]["step"]["plan"]["steps"][0]["n_comps"] == 2
     with pytest.raises(FileExistsError, match="written once"):
         from annchain import run_step
 

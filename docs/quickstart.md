@@ -31,6 +31,31 @@ annchain chain -f chain.yml
 annchain fields data/hid.zarr prep/hid.prep.zarr   # where each field is
 ```
 
+Write only what you need, and split work into plans that pass data through their stores. Each plan runs in memory;
+the whole file is checked before any plan runs, and a plan whose outputs already exist is skipped:
+
+```yaml
+plans:
+  prep:
+    inputs: {hid: data/hid.zarr}
+    steps:
+      - {step: add_split_labels, inputs: {adata: hid}, group_by: [drug], out: [obs, split]}
+      - {step: add_mask, inputs: {adata: hid}, use: [obs, split], values: [train], out: [obs, is_fit]}
+      - {step: add_pca, inputs: {adata: hid}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca]}
+    write:  # obs/is_fit is an intermediate: used, never written
+      hid: {path: prep/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
+  scaled:
+    inputs: {hid: {plan: prep}}  # = [data/hid.zarr, prep/pca.zarr]
+    steps:
+      - {step: add_zscore, inputs: {adata: hid}, use: [obsm, pca], out: [obsm, pca_z]}
+    write: {hid: prep/scaled.zarr}
+```
+
+```bash
+annchain chain -f chain.yml                 # both plans
+annchain chain -f chain.yml --plan scaled   # one plan, e.g. as one workflow task
+```
+
 Training code reads the base and its output stores as one AnnData, arrays left on disk:
 `annchain.open_view("data/hid.zarr", ["prep/hid.prep.zarr"], A.X, A.obsm["pca"], A.obs["split"])`.
 
