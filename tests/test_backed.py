@@ -13,15 +13,18 @@ from annchain import Plan, PlanStep, View, X, anndata, run_step, step
 from annchain.steps import add_mask, add_pca
 
 
-@pytest.mark.parametrize("sparse", [False, True])
-def test_pca_in_memory_and_on_disk_is_the_exact_pca(adata, base, tmp_path, sparse):
-    if not sparse:
-        dense = ad.read_zarr(base)
-        dense.X = dense.X.toarray()
-        dense.write_zarr(base := tmp_path / "dense.zarr")
+@pytest.mark.parametrize("layout", ["csr", "csc", "dense_rows", "dense_tiles"])
+def test_pca_in_memory_and_on_disk_is_the_exact_pca(base, tmp_path, layout):
     a = ad.read_zarr(base)
     add_mask(a, use=["obs", "drug"], values=[f"d{i}" for i in range(6)], out=["obs", "fit"])
-    a.write_zarr(both := tmp_path / "both.zarr", chunks=(7, a.n_vars) if not sparse else None)
+    if layout == "csc":
+        a.X = sp.csc_matrix(a.X)
+    elif layout.startswith("dense"):
+        a.X = a.X.toarray()
+    a.write_zarr(
+        both := tmp_path / "both.zarr",
+        chunks=(7, a.n_vars) if layout == "dense_rows" else (50, 3) if layout == "dense_tiles" else None,
+    )
     params = {"use": X, "mask_var": ["var", "shared"], "mask_obs": ["obs", "fit"], "out": ["obsm", "pca"], "n_comps": 3}
     add_pca(memory := ad.read_zarr(both), **params)
     run_step("add_pca", {"adata": both}, {"adata": tmp_path / "s.zarr"}, params)  # on disk: a dask array
@@ -30,11 +33,13 @@ def test_pca_in_memory_and_on_disk_is_the_exact_pca(adata, base, tmp_path, spars
     cols, rows = a.var["shared"].to_numpy(), a.obs["fit"].to_numpy()
     mean = x[rows][:, cols].mean(0)
     _, s, vt = np.linalg.svd(x[rows][:, cols] - mean, full_matrices=False)  # the exact PCA
-    for got in (memory, disk):  # scanpy works in the data's dtype, float32 here: float32 accuracy
-        np.testing.assert_allclose(np.abs(got.varm["pca"][cols]), np.abs(vt[:3].T), atol=1e-4)
-        np.testing.assert_allclose(np.abs(got.obsm["pca"]), np.abs((x[:, cols] - mean) @ vt[:3].T), atol=1e-3)
-        np.testing.assert_allclose(got.uns["pca"]["variance_ratio"], s[:3] ** 2 / (s**2).sum(), rtol=1e-4)
-        np.testing.assert_allclose(got.uns["pca"]["mean"][cols], mean, rtol=1e-5)
+    for got in (memory, disk):
+        np.testing.assert_allclose(np.abs(got.varm["pca"][cols]), np.abs(vt[:3].T), atol=1e-8)
+        np.testing.assert_allclose(
+            np.abs(got.obsm["pca"]), np.abs((x[:, cols] - mean) @ vt[:3].T), rtol=1e-5, atol=1e-5
+        )
+        np.testing.assert_allclose(got.uns["pca"]["variance_ratio"], s[:3] ** 2 / (s**2).sum(), rtol=1e-8)
+        np.testing.assert_allclose(got.uns["pca"]["mean"][cols], mean, rtol=1e-8)
 
 
 seen: list[str] = []

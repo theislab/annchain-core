@@ -3,6 +3,7 @@ and that a target path holds either nothing or a complete store."""
 
 import shutil
 
+import anndata as ad
 import dask.array as da
 import numpy as np
 import pandas as pd
@@ -113,7 +114,7 @@ def test_a_target_path_holds_nothing_or_a_complete_store(base, tmp_path):
     assert zarr.open_group(tmp_path / "ok.zarr").attrs["annchain"]["fields"]  # complete, attrs included
     assert not list(tmp_path.glob(".*partial*"))  # no temporary store left
     run_step("select", {"adata": base}, {"selected": tmp_path / "sel.zarr"}, {"axis": "var", "names": ["m0", "m1"]})
-    assert "step" in zarr.open_group(tmp_path / "sel.zarr").attrs["annchain"]  # a new object records what wrote it
+    assert zarr.open_group(tmp_path / "sel.zarr").attrs["annchain"]["step"]["step"] == "select"  # what wrote it
 
 
 def test_a_failed_write_leaves_no_targets(base, tmp_path, monkeypatch):
@@ -144,3 +145,52 @@ def test_resume_notices_a_dataframe_with_other_rows(tmp_path):
     shutil.rmtree(df)
     write_dataframe(df, pd.DataFrame({"v": [1.0, 2.0]}, index=["a", "c"]))
     assert _fingerprint(str(df)) != before
+
+
+@step(
+    "lazy_new",
+    inputs={"adata": anndata(reads=[["layers", None]], backed=True)},
+    outputs={"made": anndata(fields=[["layers", None]])},
+)
+def lazy_new(adata):
+    return ad.AnnData(adata.X)  # lazy from disk: must be refused
+
+
+@step("drop_read", inputs={"adata": anndata(reads=[["obs", "drug"]])}, outputs={"adata": anndata(writes=["out"])})
+def drop_read(adata, *, out):
+    del adata.obs["drug"]
+    adata.obs[out[1]] = 1
+
+
+@step("stray_return", inputs={"adata": anndata(reads=[])}, outputs={"adata": anndata(writes=["out"])})
+def stray_return(adata, *, out):
+    adata.obs[out[1]] = 1
+    return adata
+
+
+@step(
+    "store_then_bad_frame",
+    inputs={"adata": anndata(reads=[])},
+    outputs={"adata": anndata(writes=["out"]), "table": dataframe(columns=[["v"]])},
+)
+def store_then_bad_frame(adata, *, out):
+    adata.obs[out[1]] = 1
+    return pd.DataFrame({"v": [1]}, index=pd.Index(["v"], name="v"))  # an index named like a column: unwritable
+
+
+def test_outputs_and_failures_of_a_single_step(adata, base, tmp_path):
+    with pytest.raises(TypeError, match="lazy or on disk"):
+        run_step("lazy_new", {"adata": base}, {"made": tmp_path / "m.zarr"}, {})
+    with pytest.raises(ValueError, match="removed"):
+        drop_read(adata, out=["obs", "d"])
+    with pytest.raises(ValueError, match="declares no new outputs"):
+        stray_return(adata, out=["obs", "s"])
+    outputs = {"adata": tmp_path / "s.zarr", "table": tmp_path / "t.zarr"}
+    with pytest.raises(ValueError):
+        run_step("store_then_bad_frame", {"adata": base}, outputs, {"out": ["obs", "o"]})
+    assert not any(p.exists() for p in outputs.values())  # the store written first was removed
+
+
+def test_a_dataframe_with_a_numeric_index_has_a_fingerprint(tmp_path):
+    write_dataframe(tmp_path / "t.zarr", pd.DataFrame({"v": [1.0, 2.0]}))
+    assert _fingerprint(str(tmp_path / "t.zarr"))["index"]

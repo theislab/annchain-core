@@ -7,6 +7,7 @@ their ``out`` key: what applying them to new rows, or mapping back, needs.
 from __future__ import annotations
 
 import numpy as np
+import scipy.sparse as sp
 
 from annchain._fields import Field, get, mask, put
 from annchain._step import anndata, step
@@ -44,8 +45,9 @@ def add_pca(
 
     scanpy's PCA (``svd_solver="covariance_eigh"``) of ``use`` over the ``mask_var`` columns, fitted on the
     ``mask_obs`` rows; every row is projected. Writes the projection to ``out`` (an obsm field), the loadings to
-    ``varm`` (zero outside ``mask_var``) and the mean and explained variance ratio to ``uns``. A sparse ``use`` stays
-    sparse; one on disk arrives as a dask array and is read chunk by chunk.
+    ``varm`` (zero outside ``mask_var``) and the mean and explained variance ratio to ``uns``. Computes in float64 (a
+    float64 copy of ``use`` in memory). A sparse ``use`` stays sparse; one on disk arrives as a dask array and is read
+    in blocks of whole rows (CSC blocks become CSR).
     """
     import scanpy as sc
     from fast_array_utils.stats import mean as col_mean
@@ -53,6 +55,13 @@ def add_pca(
     x, rows = get(adata, use), _rows(adata, mask_obs)
     cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     x = x[:, cols]
+    if hasattr(x, "map_blocks"):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
+        if isinstance(x._meta, sp.csc_matrix | sp.csc_array):  # stored in blocks of columns, each spanning every row
+            x = x.map_blocks(sp.csr_matrix, dtype=x.dtype, meta=sp.csr_matrix((0, 0), dtype=x.dtype))
+            x = x.rechunk({0: "auto", 1: -1})
+        else:  # the stored row blocks, whole rows each
+            x = x.rechunk({1: -1})
+    x = x.astype(np.float64)  # scanpy computes in the data's dtype; float32 loses digits in the covariance
     fit = x if rows.all() else x[rows]
     _, components, ratio, _ = sc.pp.pca(
         fit, n_comps=min(n_comps, *fit.shape), svd_solver="covariance_eigh", return_info=True, dtype="float64"
@@ -63,10 +72,10 @@ def add_pca(
     def project(block):  # (x - mean) @ C, without densifying a sparse x
         return np.asarray(block @ ct) - mean @ ct
 
-    if hasattr(x, "map_blocks"):  # dask, from disk: block by block
-        x = x.rechunk({1: -1})
-        x = x.map_blocks(project, dtype=np.float64, chunks=(x.chunks[0], (ct.shape[1],)), meta=np.empty((0, 0)))
-        projection = x.compute()
+    if hasattr(x, "map_blocks"):
+        projection = x.map_blocks(
+            project, dtype=np.float64, chunks=(x.chunks[0], (ct.shape[1],)), meta=np.empty((0, 0))
+        ).compute()
     else:
         projection = project(x)
     loadings = np.zeros((cols.size, len(components)))

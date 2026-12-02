@@ -138,7 +138,7 @@ def _fingerprint(path: str) -> Any:
     if (recorded := _recorded(path)) is not None:
         return recorded
     if kind_of(path) == "dataframe":
-        index = read_dataframe(path, columns=[]).index
+        index = read_dataframe(path, columns=[]).index.astype(str)
         return {"index": base_hash(index, pd.Index([])), "columns": sorted(c for (c,) in dataframe_columns(path))}
     return {"base": View(path).hash}
 
@@ -419,12 +419,13 @@ class Plan:
             for out, obj in new.items():
                 name = s.outputs.get(out, out)
                 state[name], added[name] = obj, set()
-        step = self._provenance()
+        step, written = self._provenance(), []
         try:
             for name, targets in self.write.items():
                 obj = state[name]
                 if isinstance(obj, pd.DataFrame):
                     write_dataframe(targets[0].path, obj, step=step)
+                    written.append(targets[0].path)
                 elif name in bases or (name in self.inputs and any(t.fields is not None for t in targets)):
                     # an input: its new fields, as output stores
                     base = bases[name].hash if name in bases else base_hash(obj.obs_names, obj.var_names)
@@ -434,11 +435,13 @@ class Plan:
                         write_store(
                             t.path, obj.obs_names, obj.var_names, {f: get(obj, f) for f in fields}, base=base, step=step
                         )
+                        written.append(t.path)
                 else:  # a new object, or an in-memory input given one path: whole
                     write_base(targets[0].path, obj, step=step)
-        except BaseException:  # leave nothing behind: none of the targets existed before (check)
-            for t in (t for ts in self.write.values() for t in ts):
-                shutil.rmtree(t.path, ignore_errors=True)
+                    written.append(targets[0].path)
+        except BaseException:  # leave nothing of this run behind
+            for path in written:
+                shutil.rmtree(path, ignore_errors=True)
             raise
         return state
 
