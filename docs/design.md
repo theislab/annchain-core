@@ -64,6 +64,13 @@ def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
   a step changing what it reads in place fails), and afterwards refuses undeclared
   writes, missing writes, changed obs or var names and overwrites of existing fields.
 - **Calling a step directly** on an in-memory AnnData works like scanpy (writes into the object), with the same checks.
+- **Streaming steps** declare `anndata(reads=..., backed=True)`: they may be handed arrays still on disk (a zarr
+  array, a backed sparse dataset) and read them chunk by chunk. A single step (`annchain run`) is handed its reads on
+  disk; in a plan, a field that only backed steps read is never loaded, and one any other step reads is loaded as
+  usual. Memory is then bounded by what the step keeps plus one stored chunk: zarr decodes whole inner chunks, so a
+  store meant to be streamed is written in small row chunks. Reads go through zarrs' codec pipeline, which reads only
+  the chunks a slice needs (zarr's own reads a whole shard). `add_pca` streams: two passes through the covariance of
+  the `mask_var` columns, the same components as its exact in-memory SVD.
 - **Names are flat and say what kind of step it is**:
   - `add_*` only adds fields: `add_split_labels`, `add_mask`, `add_pca`, `add_zscore`, `add_whitening`,
     `add_normalized`;
@@ -334,8 +341,9 @@ Embedding cells with a trained encoder returns to annchain as `add_embedding` (Â
 - **Value checks before running**: e.g. `add_mask` values among a column's categories. A step's `check` hook already
   validates parameters without data; checking values needs the categories, read from the store.
 - **Column-level reads** (`["layers", null, null, "CD3"]`): the field lists already carry them; nothing uses them yet.
-- **Out of core**: steps read their declared fields into memory. Streaming steps (a chunked PCA, as cf-train's
-  `pca.py`) are needed for Tahoe-sized data.
+- **Out of core writes**: a streaming step reads on disk, but what it adds is still held in memory until written
+  (fine for a projection or per-group sums, not for a reordered copy of X). Writing large outputs chunk by chunk, e.g.
+  a `sort` that writes an ordered copy out of core, needs the engine to hand the step a target to write into.
 - **Virtual composition** (a base plus output stores as one kerchunk reference, from anndata-virtual-steps) is an
   optional reader on top of this engine, not part of it.
 - **Several inputs in one Nextflow task**: views joined by key before a multi-input plan.

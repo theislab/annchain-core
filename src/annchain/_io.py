@@ -8,7 +8,7 @@ data.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -19,7 +19,12 @@ import zarr
 
 from annchain._fields import RAW_ERROR, Field, X, afield, put, show
 
-_read: Callable[..., Any] = ad.io.read_elem  # typed loosely: what it returns depends on the element
+
+def _read(elem) -> Any:
+    """``read_elem`` through zarrs (see :func:`reading`); typed loosely, as what it returns depends on the element."""
+    with reading():
+        return ad.io.read_elem(elem)
+
 
 ATTR = "annchain"
 """Attrs key of an output store: ``{fields, base, step}``."""
@@ -115,6 +120,10 @@ class View:
         With ``backed``, arrays of zarr stores stay on disk (a zarr array, or a backed sparse dataset) for a loader to
         stream; data frames and ``uns`` are read. ``.h5ad`` contents are always read.
         """
+        with reading():
+            return self._read(fields, backed=backed)
+
+    def _read(self, fields, *, backed: bool) -> ad.AnnData:
         if fields == "*" and self.has_raw:
             raise ValueError(RAW_ERROR)
         fields = sorted(self.fields, key=show) if fields == "*" else [afield(f) for f in fields]
@@ -159,10 +168,14 @@ def open_view(
 
 @contextmanager
 def _write_settings():
-    with (
-        zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}),
-        ad.settings.override(auto_shard_zarr_v3=True),
-    ):
+    with reading(), ad.settings.override(auto_shard_zarr_v3=True):
+        yield
+
+
+@contextmanager
+def reading():
+    """Zarrs' codec pipeline: a slice of a sharded array reads only the chunks it needs (zarr's own reads the shard)."""
+    with zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}):
         yield
 
 

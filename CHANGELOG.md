@@ -22,3 +22,5 @@ and this project adheres to [Semantic Versioning][].
 - Resume: a plan whose outputs exist and record that plan, run on the same inputs, is skipped
 - `annchain chain --plan` runs one plan; `--input` / `--write` replace that plan's, references staying references
 - A name means one object: a step's new output takes a name no object has yet
+- Streaming steps: `anndata(reads=..., backed=True)` hands a step arrays still on disk; a field only such steps read
+  is never loaded. `add_pca` streams through the covariance in the stored row chunks. Reads use zarrs' codec pipeline

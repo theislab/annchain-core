@@ -44,11 +44,16 @@ class same_as:
 
 @dataclass(frozen=True)
 class anndata:
-    """An AnnData input (``reads``) or output (``writes`` into an input, or ``fields`` of a new object)."""
+    """An AnnData input (``reads``) or output (``writes`` into an input, or ``fields`` of a new object).
+
+    ``backed=True`` on an input says the step streams what it reads: it may be handed arrays still on disk (a zarr
+    array, a backed sparse dataset) and reads them chunk by chunk. A field read only by backed steps is not loaded.
+    """
 
     reads: Any = ()
     writes: Any = ()
     fields: Any = ()
+    backed: bool = False
     kind: str = field(default="anndata", init=False)
 
 
