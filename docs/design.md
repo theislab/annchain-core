@@ -70,7 +70,7 @@ def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
   usual. Memory is then bounded by what the step keeps plus one stored chunk: zarr decodes whole inner chunks, so a
   store meant to be streamed is written in small row chunks. Reads go through zarrs' codec pipeline, which reads only
   the chunks a slice needs (zarr's own reads a whole shard). `add_pca` streams: two passes through the covariance of
-  the `mask_var` columns, the same components as its exact in-memory SVD.
+  the `mask_var` columns, in memory too (10,000 rows at a time), the same components as an exact SVD.
 - **Names are flat and say what kind of step it is**:
   - `add_*` only adds fields: `add_split_labels`, `add_mask`, `add_pca`, `add_zscore`, `add_whitening`,
     `add_normalized`;

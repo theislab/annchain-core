@@ -45,24 +45,17 @@ def add_pca(
 
     PCA of ``use`` over the ``mask_var`` columns, fitted on the ``mask_obs`` rows. Writes the projection to ``out``
     (an obsm field), the loadings to ``varm`` (zero outside ``mask_var``) and the mean and explained variance ratio to
-    ``uns``. In memory it is an exact SVD; on disk (a backed read) it streams rows through the covariance of the
-    ``mask_var`` columns, ``chunk_size`` at a time (default: the array's own row chunks), so memory is bounded by
-    their number squared and one chunk, not by the rows. A chunk is what zarr decodes at once: a store meant to be
-    streamed is written in small row chunks. Both give the same components, up to sign.
+    ``uns``. Rows stream through the covariance of the ``mask_var`` columns, ``chunk_size`` at a time (default: the
+    array's own row chunks on disk, 10,000 rows in memory), so memory is bounded by their number squared and one
+    chunk, not by the rows, in memory or on disk alike; a sparse X is never densified whole. A chunk is what zarr
+    decodes at once: a store meant to be streamed is written in small row chunks. The components are the exact SVD's,
+    up to sign.
     """
     x, rows = get(adata, use), _rows(adata, mask_obs)
     cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
-    if isinstance(x, np.ndarray) or hasattr(x, "toarray"):  # in memory: exact SVD
-        x = _dense(adata, use)[:, cols]
-        mean = x[rows].mean(0)
-        _, s, vt = np.linalg.svd(x[rows] - mean, full_matrices=False)
-        n = min(n_comps, len(s))
-        components, variance = vt[:n].T, s**2
-        projection = (x - mean) @ components
-    else:  # on disk: stream
-        step = chunk_size or (x.chunks[0] if hasattr(x, "chunks") else 10_000)
-        components, mean, variance, projection = _streamed_pca(x, rows, cols, n_comps, step)
-        n = components.shape[1]
+    step = chunk_size or (x.chunks[0] if hasattr(x, "chunks") else 10_000)
+    components, mean, variance, projection = _streamed_pca(x, rows, cols, n_comps, step)
+    n = components.shape[1]
     loadings = np.zeros((cols.size, n))
     loadings[cols] = components
     full_mean = np.zeros(cols.size)

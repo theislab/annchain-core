@@ -23,4 +23,5 @@ and this project adheres to [Semantic Versioning][].
 - `annchain chain --plan` runs one plan; `--input` / `--write` replace that plan's, references staying references
 - A name means one object: a step's new output takes a name no object has yet
 - Streaming steps: `anndata(reads=..., backed=True)` hands a step arrays still on disk; a field only such steps read
-  is never loaded. `add_pca` streams through the covariance in the stored row chunks. Reads use zarrs' codec pipeline
+  is never loaded. `add_pca` streams through the covariance, in the stored row chunks on disk and 10,000 rows in
+  memory, so a sparse X is never densified whole. Reads use zarrs' codec pipeline
