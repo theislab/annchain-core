@@ -298,8 +298,6 @@ These rules bind any mechanism for registering a second implementation of a step
 
 ## Appendix A. Where the current implementation does not conform
 
-- §8.1: `declare` stops at the first problem in one step's parameters (allowed), and `annchain check --plan` at the
-  first missing reference.
 - §9.1: each step has one implementation; there is no `impl:` choice.
 
 ## Appendix B. Choices this draft makes

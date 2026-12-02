@@ -357,3 +357,22 @@ def test_loading_and_targets_are_validated(base, tmp_path, adata):
     )
     with pytest.raises(PlanError, match="came from memory"):
         memory.check()
+
+
+def test_one_plan_alone_reports_every_reference_that_has_not_run(base, tmp_path):
+    chain = Chain(
+        {
+            "prep": Plan(
+                {"a": str(base), "b": str(base)},
+                [
+                    PlanStep("add_normalized", inputs={"adata": o}, use=["layers", None], out=["layers", "n"])
+                    for o in "ab"
+                ],
+                {"a": str(tmp_path / "a.zarr"), "b": str(tmp_path / "b.zarr")},
+            ),
+            "z": Plan({"a": {"plan": "prep"}, "b": {"plan": "prep"}}, []),
+        }
+    )
+    with pytest.raises(PlanError) as e:
+        chain.check(only="z")
+    assert "input 'a'" in str(e.value) and "input 'b'" in str(e.value)

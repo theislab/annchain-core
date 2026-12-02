@@ -612,12 +612,15 @@ class Chain:
         if name not in self.plans:
             raise PlanError(f"no plan {name!r}; the plans are {list(self.plans)}")
         plan = self.resolved(name)
-        for key, src in self.plans[name].inputs.items():
-            if _is_ref(src) and (name, key) not in self.staged:
-                if missing := [p for p in _paths(plan.inputs[key]) if not Path(p).exists()]:
-                    raise PlanError(
-                        f"plan {name!r}: input {key!r} is plan {src['plan']!r}'s, which has not run: {missing} missing"
-                    )
+        errors = [
+            f"plan {name!r}: input {key!r} is plan {src['plan']!r}'s, which has not run: {missing} missing"
+            for key, src in self.plans[name].inputs.items()
+            if _is_ref(src)
+            and (name, key) not in self.staged
+            and (missing := [p for p in _paths(plan.inputs[key]) if not Path(p).exists()])
+        ]
+        if errors:
+            raise PlanError("\n".join(errors))
         try:
             return plan.check()
         except PlanError as e:
