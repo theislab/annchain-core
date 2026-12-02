@@ -3,6 +3,9 @@
 Status: agreed in discussion, December 2026. Implemented here: §2–§7 and §9 (plans, chains of plans, single steps on stores);
 not yet: `concat`, shape checks, the Nextflow modules (§8, see the demo repository).
 
+What must hold (data passing, forms, conversions, implementations) is in the [specification](spec.md); this
+document explains the design.
+
 ## 1. What it is
 
 Steps on single-cell data that **declare what they read and write, and write only that, never into their inputs**,

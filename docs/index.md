@@ -26,6 +26,7 @@ notebooks/example
 :maxdepth: 1
 
 api.md
+spec.md
 ```
 
 ```{toctree}
