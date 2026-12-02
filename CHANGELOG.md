@@ -26,3 +26,4 @@ and this project adheres to [Semantic Versioning][].
   lazy reader; a field only such steps read is never loaded. Reads use zarrs' codec pipeline.
 - `add_pca` and `add_normalized` are scanpy's (`pca` with `covariance_eigh`, `normalize_total`, `log1p`), in memory
   and on dask alike; annchain depends on scanpy and dask.
+- `add_zscore` is scikit-learn's `StandardScaler` (no `epsilon`; a constant column keeps a scale of 1).
