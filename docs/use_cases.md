@@ -106,8 +106,31 @@ When the two-plan form is faster, and when it is not:
 - **Faster** when pass 1 runs as several tasks at once, each over a range of rows or one plate (pass 2 is tiny); when
   the in-memory version would page or run out of memory; when only pass 2 changes (a different grouping of the same
   partials, a different normalisation of the sums), because pass 1 is done and resumes.
-- **Not faster** in one process with data that fits: streaming reads X once per pass, the in-memory version once.
-- Running pass 1 as several tasks needs list inputs for the merge (as in use case 1).
+- **Not faster** in one process: there the file boundary only adds a write and a read of the (small) partial sums.
+- Running pass 1 as several tasks needs list inputs for the merge (as in use case 1); until then the merge is a small
+  script over the partial stores (annchain-bench's `tahoe.py merge`).
 
-The measurements (file requests, peak memory, wall time, at 20,000, 200,000 and 1,000,000 cells) are in
-annchain-bench’s `results/`.
+**Measured on Tahoe-100M** (annchain-bench, `slurm/tahoe.sbatch`, December 2026; per-drug means, 8 CPUs per task,
+plates on Lustre). Twelve of the fourteen plates, 87.9 million cells x 62,710 genes; plates 3 and 10 are left out
+because reads of their stores hung on two Lustre storage targets.
+
+  | form                                                       | wall time                                                 | peak memory per task |
+  | ---------------------------------------------------------- | --------------------------------------------------------- | -------------------- |
+  | pass 1, one task per plate, partial sums written (12)      | 4.8 to 12.0 min per plate, 12 min in all, 95 task-minutes | 4.0 to 5.1 GB        |
+  | pass 2, the 12 partial stores merged                       | 10.6 s                                                    | 2.5 GB               |
+  | plates 1, 2, 4: two passes, in parallel                    | 9.2 min (the slowest plate) + 4.3 s                       | 4.6 GB               |
+  | plates 1, 2, 4: one process, nothing written but the means | 20.7 min                                                  | 4.6 GB               |
+
+The two forms give the same means (same checksum). Memory per process is the same, a few GB for plates of 5 to 7
+million cells (X alone would be about 50 GB in memory); the time difference is the parallel pass 1: 2.2x on three
+plates, and about 8x on twelve (95 task-minutes against 12 minutes).
+
+**Synthetic data** (1,000 genes, 5% non-zero, 50 groups, with a PCA; median of 3 warm runs on one node):
+
+  | cells     | two plans, streaming | one plan, in memory |
+  | --------- | -------------------- | ------------------- |
+  | 200,000   | 4.6 s, 628 MB        | 6.1 s, 650 MB       |
+  | 1,000,000 | 11.5 s, 955 MB       | 23.8 s, 1.7 GB      |
+
+Here streaming is faster in one process too, because dask reads and sums chunks on several threads; it makes many more
+file requests (26,770 reads against 444 at a million cells). Raw results: annchain-bench’s `results/`.
