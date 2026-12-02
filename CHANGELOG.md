@@ -22,5 +22,7 @@ and this project adheres to [Semantic Versioning][].
 - Resume: a plan whose outputs exist and record that plan, run on the same inputs, is skipped
 - `annchain chain --plan` runs one plan; `--input` / `--write` replace that plan's, references staying references
 - A name means one object: a step's new output takes a name no object has yet
-- Streaming steps: `anndata(reads=..., backed=True)` hands a step arrays still on disk; a field only such steps read
-  is never loaded. `add_pca` streams through the covariance in the stored row chunks. Reads use zarrs' codec pipeline
+- Streaming steps: `anndata(reads=..., backed=True)` hands a step arrays still on disk, as dask arrays from anndata's
+  lazy reader; a field only such steps read is never loaded. Reads use zarrs' codec pipeline.
+- `add_pca` and `add_normalized` are scanpy's (`pca` with `covariance_eigh`, `normalize_total`, `log1p`), in memory
+  and on dask alike; annchain depends on scanpy and dask.

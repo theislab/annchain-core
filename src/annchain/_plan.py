@@ -401,7 +401,7 @@ class Plan:
                 want = needed.get(name, [])  # what steps read, minus what earlier steps make
                 state[name] = view.read(want if want == "*" else [f for f in want if f in view.fields])
                 if on_disk := sorted((f for f in lazy[name] if f in view.fields), key=show):  # only backed steps read
-                    backed = view.read(on_disk, backed=True)
+                    backed = view.read(on_disk, backed="dask")
                     for f in on_disk:
                         put(state[name], f, get(backed, f))
         added: dict[str, set[Field]] = {n: set() for n in state}

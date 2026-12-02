@@ -64,13 +64,13 @@ def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
   a step changing what it reads in place fails), and afterwards refuses undeclared
   writes, missing writes, changed obs or var names and overwrites of existing fields.
 - **Calling a step directly** on an in-memory AnnData works like scanpy (writes into the object), with the same checks.
-- **Streaming steps** declare `anndata(reads=..., backed=True)`: they may be handed arrays still on disk (a zarr
-  array, a backed sparse dataset) and read them chunk by chunk. A single step (`annchain run`) is handed its reads on
-  disk; in a plan, a field that only backed steps read is never loaded, and one any other step reads is loaded as
-  usual. Memory is then bounded by what the step keeps plus one stored chunk: zarr decodes whole inner chunks, so a
-  store meant to be streamed is written in small row chunks. Reads go through zarrs' codec pipeline, which reads only
-  the chunks a slice needs (zarr's own reads a whole shard). `add_pca` streams: two passes through the covariance of
-  the `mask_var` columns, the same components as its exact in-memory SVD.
+- **Streaming steps** declare `anndata(reads=..., backed=True)`: arrays still on disk reach them as dask arrays from
+  anndata's lazy reader (`anndata.experimental.read_elem_lazy`, chunked as stored), and they compute with tools that
+  take dask (scanpy, fast-array-utils), not with loops of their own. A single step (`annchain run`) is handed its reads
+  on disk; in a plan, a field that only backed steps read is never loaded, and one any other step reads is loaded as
+  usual. Memory is then about one stored chunk per dask worker plus what the step keeps, so a store meant to be
+  streamed is written in small row chunks. Reads go through zarrs' codec pipeline, which reads only the chunks a slice
+  needs. `add_pca` is scanpy's PCA (`svd_solver="covariance_eigh"`), in memory and on dask alike.
 - **Names are flat and say what kind of step it is**:
   - `add_*` only adds fields: `add_split_labels`, `add_mask`, `add_pca`, `add_zscore`, `add_whitening`,
     `add_normalized`;
@@ -280,8 +280,9 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
   in case data changed after planning.
 - **Caching**: bases and output stores are immutable, so Nextflow's default cache keys are safe; no content hashing of
   large zarr stores.
-- **Environments**: annchain's dependencies stay light (anndata, zarr, numpy, pandas, pyyaml, h5py) so it installs in
-  every model's environment; a plan whose steps need another environment (e.g. scConcept's pinned torch) runs there.
+- **Environments**: annchain depends on the scverse stack it reuses (anndata, scanpy, dask, zarr, zarrs) and nothing
+  heavier, so it installs in every model's environment; a plan whose steps need another environment (e.g. scConcept's
+  pinned torch) runs there.
 - Generating the Nextflow workflow from `chain.yml` (as Viash generates modules from a config) is worth it only once
   chains have many plans; until then one generic `ANNCHAIN_CHAIN` process, given `--plan`, covers prep.
 
