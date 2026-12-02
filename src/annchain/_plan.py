@@ -17,9 +17,6 @@ from annchain._io import View, dataframe_columns, kind_of, read_dataframe, write
 from annchain._run import call
 from annchain._step import ALL, Declaration, declare, get_step, same_as, spec_of
 
-MASK_AXES = {"mask_obs": "obs", "mask_var": "var"}
-"""Parameters the planner checks are fields of the right axis."""
-
 
 class PlanError(ValueError):
     """Every problem the planner found, one per line."""
@@ -173,9 +170,9 @@ class Plan:
             errors.append(f"has no inputs {sorted(extra)}; its inputs are {list(spec.inputs)}")
         if extra := set(s.outputs) - set(decl.new):
             errors.append(f"has no new outputs {sorted(extra)}; they are {list(decl.new)}")
-        for k, axis in MASK_AXES.items():
-            if decl.params.get(k) is not None and decl.params[k][0] != axis:
-                errors.append(f"{k} is a {axis} field, got {show(decl.params[k])}")
+        targets = [s.outputs.get(name, name) for name in decl.new]
+        if len(set(targets)) != len(targets):
+            errors.append("multiple outputs bind to the same object")
         bound: dict[str, _Obj] = {}
         for inp, d in spec.inputs.items():
             name = s.inputs.get(inp)

@@ -350,3 +350,32 @@ def test_materialize_refuses_raw(adata, tmp_path, suffix):
     with pytest.raises(ValueError, match=r"AnnData\.raw"):
         run_step("materialize", {"adata": base}, {"materialized": output}, {})
     assert not output.exists()
+
+
+def test_backed_named_embedding(adata, tmp_path):
+    adata.obsm["named"] = adata.obs[["drug"]].copy()
+    path = tmp_path / "panel.zarr"
+    adata.write_zarr(path)
+    view = View(path).read([["obsm", "named"]], backed=True)
+    pd.testing.assert_frame_equal(view.obsm["named"], adata.obsm["named"])
+
+
+def test_step_rejects_wrong_mask_axis(adata):
+    from annchain.steps import add_zscore
+
+    with pytest.raises(ValueError, match="mask_obs is a obs field"):
+        add_zscore(adata, use=X, out=["layers", "z"], mask_obs=["var", "shared"])
+
+
+def test_two_outputs_cannot_share_a_name(adata):
+    @step(
+        "test_two_tables",
+        inputs={"a": anndata(reads=[])},
+        outputs={"first": dataframe(columns=[]), "second": dataframe(columns=[])},
+    )
+    def two_tables(a):
+        return {"first": pd.DataFrame(), "second": pd.DataFrame()}
+
+    s = PlanStep(two_tables, inputs={"a": "cells"}, outputs={"first": "second"})
+    with pytest.raises(PlanError, match="multiple outputs bind"):
+        Plan({"cells": adata}, [s]).run()

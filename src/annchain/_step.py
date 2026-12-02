@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from typing import Any
 
-from annchain._fields import afield, cfield
+from annchain._fields import afield, cfield, show
 
 ATTR = "__annchain__"
 ALL = "*"
@@ -197,6 +197,11 @@ def declare(fn: str | Callable, params: Mapping[str, Any]) -> Declaration:
                 named = (e for e in entries if isinstance(e, str) and e != ALL)
                 convert.update(dict.fromkeys(named, afield if d.kind == "anndata" else cfield))
     params = {k: (convert[k](v) if k in convert and v is not None else v) for k, v in params.items()}
+
+    for name, axis in (("mask_obs", "obs"), ("mask_var", "var")):
+        field = params.get(name)
+        if convert.get(name) is afield and field is not None and field[0] != axis:
+            raise ValueError(f"{name} is a {axis} field, got {show(field)}")
 
     def resolve(entries, as_field) -> Any:
         if entries == ALL or isinstance(entries, same_as):

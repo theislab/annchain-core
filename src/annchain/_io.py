@@ -128,7 +128,12 @@ class View:
             try:
                 for f in fs:
                     elem = g["X"] if f == X else g[f[0]][f[1]]
-                    lazy = backed and path.suffix not in H5 and f[0] not in ("obs", "var", "uns")
+                    lazy = (
+                        backed
+                        and path.suffix not in H5
+                        and f[0] not in ("obs", "var", "uns")
+                        and elem.attrs.get("encoding-type") != "dataframe"
+                    )
                     put(
                         adata,
                         f,
