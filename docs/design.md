@@ -104,7 +104,7 @@ into its model folder.
 
 - `add_pca`: writes `out` (an `obsm` field), `["varm", out key]` (loadings, zero outside `mask_var`), `["uns", out key]`
   (mean, variance ratio).
-- `add_zscore(use, out, mask_obs, epsilon)`: `(x - mean) / std` per column; `uns` holds mean and std.
+- `add_zscore(use, out, mask_obs)`: scikit-learn's `StandardScaler`, fitted on `mask_obs`; `uns` holds mean and std.
 - `add_whitening(use, out, method=zca|pca|cholesky, mask_obs, epsilon)`: `uns` holds method, mean, matrix, inverse.
 - Applied to X they write a dense layer the size of X: fine for a few dozen markers; for scRNA apply them to a PCA.
 

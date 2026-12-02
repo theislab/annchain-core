@@ -32,6 +32,7 @@ dependencies = [
   "pandas",
   "pyyaml",
   "scanpy>=1.11",
+  "scikit-learn>=1.9.1",
   "scipy",
   # for debug logging (referenced from the issue template)
   "session-info2",
@@ -137,7 +138,7 @@ lint.pydocstyle.convention = "numpy"
 
 [tool.mypy]
 files = [ "src", "tests" ]
-overrides = [ { module = [ "h5py", "scanpy", "scanpy.*" ], ignore_missing_imports = true } ]
+overrides = [ { module = [ "h5py", "scanpy", "scanpy.*", "sklearn", "sklearn.*" ], ignore_missing_imports = true } ]
 
 [tool.pytest]
 addopts = [

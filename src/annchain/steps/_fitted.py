@@ -83,12 +83,18 @@ def add_pca(
     inputs={"adata": anndata(reads=["use", "mask_obs"])},
     outputs={"adata": anndata(writes=["out", ["uns", "{out[1]}"]])},
 )
-def add_zscore(adata, *, use: Field, out: Field, mask_obs: Field | None = None, epsilon: float = 1e-8) -> None:
-    """``(x - mean) / std`` per column, mean and std from the ``mask_obs`` rows; ``uns`` keeps them."""
+def add_zscore(adata, *, use: Field, out: Field, mask_obs: Field | None = None) -> None:
+    """``(x - mean) / std`` per column, fitted on the ``mask_obs`` rows.
+
+    scikit-learn's ``StandardScaler``; a constant column keeps a scale of 1. ``uns`` keeps the mean and std, what
+    ``StandardScaler.inverse_transform`` needs. Densifies ``use``.
+    """
+    from sklearn.preprocessing import StandardScaler
+
     x, rows = _dense(adata, use), _rows(adata, mask_obs)
-    mean, std = x[rows].mean(0), x[rows].std(0) + epsilon
-    put(adata, out, ((x - mean) / std).astype(np.float32))
-    put(adata, ("uns", out[1]), {"mean": mean, "std": std})
+    scaler = StandardScaler().fit(x[rows])
+    put(adata, out, scaler.transform(x).astype(np.float32))
+    put(adata, ("uns", out[1]), {"mean": scaler.mean_, "std": scaler.scale_})
 
 
 @step(
