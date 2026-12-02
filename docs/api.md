@@ -47,6 +47,8 @@
 
     Plan
     PlanStep
+    Target
+    Chain
     PlanError
 ```
 

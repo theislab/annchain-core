@@ -1,7 +1,7 @@
 # annchain: design
 
-Status: agreed in discussion, December 2026. Implemented here: §2–§7 and §9 (in-memory chains, single steps on stores);
-not yet: stages, `--keep-steps`, `concat`, shape checks, the Nextflow modules (§8, see the demo repository).
+Status: agreed in discussion, December 2026. Implemented here: §2–§7 and §9 (plans, chains of plans, single steps on stores);
+not yet: `concat`, shape checks, the Nextflow modules (§8, see the demo repository).
 
 ## 1. What it is
 
@@ -32,8 +32,8 @@ Two kinds of objects flow through a chain. There is no plugin mechanism for kind
 - A **base** is a store the chain reads and never writes.
 - An **output store** is a small zarr AnnData holding the obs and var names and only the fields one step wrote. Its attrs
   record `{fields, base: <hash of obs and var names>, step}`: `step` is the resolved declaration (name, parameters,
-  reads, writes) when one step wrote it, or `{chain: <the whole chain>}` when a chain did. It only combines with the
-  base it was written for.
+  reads, writes) when one step wrote it, or `{plan: <the whole plan>}` when a plan did. It only combines with the
+  base it was written for. A new base or DataFrame a plan writes records `{step: {plan: ...}}` the same way.
 - A **view** is a base plus its output stores, read as one AnnData. In Nextflow it is the tuple `(meta, base, [stores])`.
 - Bases and output stores are written once and never modified.
 - **New-base operations** (`select`, `concat`, `materialize`, and steps whose output is a new AnnData such as a
@@ -150,8 +150,9 @@ importable; no data is read):
 - no field is written twice or overwrites an input's field;
 - unknown parameters, wrong-axis masks;
 - declared shapes agree (e.g. `n_comps`, widths of `use` and `out`);
-- `select` / `concat` start new bases, so later outputs belong to those;
-- anything crossing a stage boundary has a file form (§7).
+- a step's new output takes a name no object has yet; `select` / `sort` make new objects, the input stays as it was;
+- write targets: named fields made by the plan, each in one target, no path repeated or already there (unless the plan
+  is done; see resume below).
 
 It reports every problem at once and returns the resolved plan: steps with resolved fields, output names, final fields
 per object. It does not execute, schedule, or choose steps or their order.
@@ -163,17 +164,70 @@ per object. It does not execute, schedule, or choose steps or their order.
   (separator undecided, §10);
 - Python: `annchain.Plan(inputs={...}, steps=[annchain.PlanStep("add_pca", inputs={"adata": "hid"}, ...)], write={...})`.
 
-**Three ways to run it**:
+**Ways to run it**:
 
-- **in memory, one process**: each input read once (only the fields its steps read), every step on the in-memory
-  objects, only `write:` goes to disk. For data that fits, notebooks, quick trials. Inputs may be AnnData objects or
-  paths; in-memory inputs are written into, as a direct call writes into its AnnData.
-- **step by step on disk** (`--keep-steps`): one output store per step, named from the step, its parameters and its
-  inputs, so a rerun skips finished steps.
+- **in memory, one process** (`Plan.run`, `annchain chain`): each input read once (only the fields its steps read),
+  every step on the in-memory objects, only `write:` goes to disk. Inputs may be AnnData objects or paths; in-memory
+  inputs are written into, as a direct call writes into its AnnData.
+- **plan by plan through stores** (a chain of several plans, below): each plan in memory, data passed between plans
+  through what they write. Each plan can be its own process, so memory is freed between them.
+- **one step at a time** (`annchain run`, `run_step`): the plumbing a workflow task calls.
 - **Nextflow**, §8.
 
-**Stages**: a `stage:` key on steps splits a chain into parts that run separately (a GPU step, a different environment,
-an expensive step that should not rerun). Objects crossing a stage boundary are written in their file form.
+### Writes name fields
+
+`write:` takes, per object, a path or `{path, fields}`, or a list of them:
+
+```yaml
+write:
+  cells:
+    - {path: out/labels.zarr, fields: [[obs, split]]}
+    - {path: out/pca.zarr, fields: [[obsm, pca], [varm, pca], [uns, pca]]}
+    - out/rest.zarr            # every other field the plan added (at most one such target)
+```
+
+- For an AnnData input, each target is an output store with its fields. Fields the plan added that no target takes
+  are **intermediates**: used in memory, never written.
+- A new AnnData (from `select`, `sort`, `materialize`) or a DataFrame is written whole, to one path without fields.
+- The planner checks that each named field is made by the plan, goes to one target only, and that no path repeats.
+
+### A name means one object
+
+- A step's new output takes a name no object has yet (`outputs: {selected: shared_cells}`); it cannot rebind an
+  existing name.
+- Across plans, a later plan refers to an earlier plan's object by the same name, `{plan: prep}`, and cannot make an
+  object of a name an earlier plan has.
+
+### Chains of plans
+
+```yaml
+plans:
+  prep:
+    inputs: {cells: data/a.zarr}
+    steps: [...]                      # split labels, mask, PCA
+    write: {cells: [{path: out/prep.zarr, fields: [[obs, split], [obs, is_fit], [obsm, pca]]}]}
+  graphs:
+    inputs: {cells: {plan: prep}}     # = [data/a.zarr, out/prep.zarr]
+    steps: [...]                      # neighbors, UMAP
+    write: {cells: out/graphs.zarr}
+```
+
+- `{plan: prep}` is prep's object of the same name, after prep: `[base, *stores, *prep's stores]` for an input on
+  disk, or the path a new object is written whole to. It resolves recursively, from the plans alone.
+- **The whole chain is checked before any plan runs.** A later plan's reads are checked against what the earlier plans
+  will write, from their declarations, not from stores that don't exist yet; reading an earlier plan's intermediate is
+  an error.
+- **Resume is per plan.** A plan whose targets all exist and record this same plan, run on the same inputs, is done
+  and skipped. "The same inputs" is what each input store records wrote it (so a change upstream reaches every plan
+  after it) and, for a base, its obs and var names (a base is never rewritten in place, §3). Targets from anything
+  else, from this plan on other inputs, or only some of a plan's targets, are an error (outputs are written once).
+- `annchain check` checks the whole chain; `--plan NAME` checks that plan alone, its references read from where the
+  earlier plans wrote them (or where they were staged), and says which earlier plan has not run.
+- A file with `inputs, steps, write` at the top is a chain of one plan, named `main`.
+- `annchain chain -f chain.yml --plan graphs` runs one plan, e.g. as one workflow task; `--input` (a path, or `[base,
+  store, ...]`) and `--write` (a path keeping the target's fields, or a list of `{path, fields}`) replace that plan's,
+  for the files a workflow engine staged. An input that refers to an earlier plan stays a reference, found where it
+  was staged.
 
 ## 7. Command line and Python
 
@@ -181,7 +235,7 @@ an expensive step that should not rerun). Objects crossing a stage boundary are 
 annchain run STEP --input NAME BASE [STORE ...] ... -o NAME=OUT.zarr --set KEY=VALUE ...   one step (plumbing)
 annchain decl STEP --set KEY=VALUE ...      what a step reads and writes, as JSON
 annchain check chain.yml                    the planner
-annchain chain -f chain.yml                 run a chain (in memory; --keep-steps for per-step stores)
+annchain chain -f chain.yml [--plan NAME]   run a chain, plan by plan (or one plan); each plan in memory
 annchain fields BASE [STORE ...]            what a view holds and where
 annchain list                               installed steps
 ```
@@ -205,14 +259,14 @@ A project pipeline:
 
 ```text
 CHECK     annchain check chain.yml              in the driver, before any task is submitted
-PREP      annchain chain -f chain.yml           one task per chain (per dataset or prep variant), or per stage
+PREP      annchain chain -f chain.yml --plan P  one task per plan (per dataset or prep variant)
 FIT       <project train command> views=...     one task per spec and seed
 PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
 ```
 
-- **One task per chain by default**: the data is read once and the steps run in memory. Nextflow parallelises over
-  datasets, prep variants and seeds; the cache covers the whole chain. Split into stages for different resources or
-  environments, or when a step is too expensive to rerun.
+- **One task per plan**: the data is read once and the plan's steps run in memory. Nextflow parallelises over
+  datasets, prep variants and seeds; the cache covers the whole plan. Split a chain into more plans for different
+  resources or environments, when a step is too expensive to rerun, or to free memory between parts.
 - **Data passing**: a view is `(meta, base, [stores])`. Tasks stage the base and stores as symlinks; only small output
   stores are written. Bases are never copied. Needs a filesystem every task sees (Lustre).
 - **Checks**: whole-chain in the driver (needs the chain as data); each run also re-checks its own step when it executes,
@@ -220,9 +274,9 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
 - **Caching**: bases and output stores are immutable, so Nextflow's default cache keys are safe; no content hashing of
   large zarr stores.
 - **Environments**: annchain's dependencies stay light (anndata, zarr, numpy, pandas, pyyaml, h5py) so it installs in
-  every model's environment; a stage whose steps need another environment (e.g. scConcept's pinned torch) runs there.
+  every model's environment; a plan whose steps need another environment (e.g. scConcept's pinned torch) runs there.
 - Generating the Nextflow workflow from `chain.yml` (as Viash generates modules from a config) is worth it only once
-  chains have many stages; until then one generic `ANNCHAIN_CHAIN` process covers prep.
+  chains have many plans; until then one generic `ANNCHAIN_CHAIN` process, given `--plan`, covers prep.
 
 ## 9. Projects
 
@@ -276,16 +330,15 @@ Embedding cells with a trained encoder returns to annchain as `add_embedding` (�
 - **`add_embedding`**: apply a model folder (found by its `config.json` type through modelbinder's registry) to write
   `[obsm, out]`. Needs an `embed` contract for encoder model types and modelbinder's artifact slot (scConcept's
   gene mappings, panels and config; a head's standardisation).
-- **Resource and environment labels** per step (`gpu`, `env=concept`) for stages and Nextflow.
-- **Value checks before running**: e.g. `add_mask` values among a column's categories. Today they are checked when
-  the step runs; checking them in the planner means reading categories from the store, or a per-step check hook.
+- **Resource and environment labels** per plan (`gpu`, `env=concept`) for Nextflow.
+- **Value checks before running**: e.g. `add_mask` values among a column's categories. A step's `check` hook already
+  validates parameters without data; checking values needs the categories, read from the store.
 - **Column-level reads** (`["layers", null, null, "CD3"]`): the field lists already carry them; nothing uses them yet.
 - **Out of core**: steps read their declared fields into memory. Streaming steps (a chunked PCA, as cf-train's
   `pca.py`) are needed for Tahoe-sized data.
 - **Virtual composition** (a base plus output stores as one kerchunk reference, from anndata-virtual-steps) is an
   optional reader on top of this engine, not part of it.
-- **Several inputs in one Nextflow task**: views joined by key before a multi-input step; how a stage with several
-  inputs is grouped by default.
+- **Several inputs in one Nextflow task**: views joined by key before a multi-input plan.
 
 ## 11. What it replaces
 

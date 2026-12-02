@@ -167,7 +167,13 @@ def _write_settings():
 
 
 def write_store(
-    path: str | Path, obs_names: pd.Index, var_names: pd.Index, fields: Mapping[Field, Any], *, base: str, step: dict
+    path: str | Path,
+    obs_names: pd.Index,
+    var_names: pd.Index,
+    fields: Mapping[Field, Any],
+    *,
+    base: str,
+    step: dict | None,
 ) -> None:
     """Write a store containing the declared output fields.
 
@@ -181,15 +187,23 @@ def write_store(
     zarr.open_group(path, mode="r+").attrs[ATTR] = {"fields": [list(f) for f in fields], "base": base, "step": step}
 
 
-def write_dataframe(path: str | Path, df: pd.DataFrame) -> None:
+def write_dataframe(path: str | Path, df: pd.DataFrame, *, step: dict | None = None) -> None:
+    """A DataFrame as a zarr store; ``step`` records what wrote it."""
     with _write_settings():
         ad.io.write_elem(zarr.open_group(_new(path), mode="w", zarr_format=3), "/", df)
+    _stamp(path, step)
 
 
-def write_base(path: str | Path, adata: ad.AnnData) -> None:
-    """A new AnnData written whole, as a new base."""
+def write_base(path: str | Path, adata: ad.AnnData, *, step: dict | None = None) -> None:
+    """A new AnnData written whole, as a new base; ``step`` records what wrote it."""
     with _write_settings():
         adata.write_zarr(_new(path))
+    _stamp(path, step)
+
+
+def _stamp(path: str | Path, step: dict | None) -> None:
+    if step is not None:
+        zarr.open_group(path, mode="r+").attrs[ATTR] = {"step": step}
 
 
 def read_dataframe(path: str | Path, columns: Iterable[str] | None = None) -> pd.DataFrame:
