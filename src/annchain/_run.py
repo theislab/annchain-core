@@ -13,7 +13,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
-from annchain._io import View, read_dataframe, write_base, write_dataframe, write_store
+from annchain._io import View, read_dataframe, reading, write_base, write_dataframe, write_store
 from annchain._step import ALL, Declaration, declare, get_step, same_as
 
 
@@ -62,7 +62,8 @@ def call(decl: Declaration, objects: Mapping[str, Any]) -> tuple[dict[str, dict[
     """Run ``decl`` on ``objects`` (one per input). Returns the fields added per input and the new outputs."""
     check_inputs(decl, objects)
     inputs = {n: _restrict(objects[n], decl.reads[n]) for n in decl.spec.inputs}
-    result = decl.spec.fn(**inputs, **decl.params)
+    with reading():  # a backed input is read inside the step
+        result = decl.spec.fn(**inputs, **decl.params)
 
     added: dict[str, dict[Field, Any]] = {}
     for name, writes in decl.writes.items():
@@ -139,7 +140,7 @@ def run_step(
         view = views[name] = src if isinstance(src, View) else View(src)
         if clash := [show(f) for f in decl.writes.get(name, ()) if f in view.fields]:
             raise ValueError(f"{decl.name} would overwrite {clash} of {view}")
-        objects[name] = view.read("*" if reads == ALL else reads)
+        objects[name] = view.read("*" if reads == ALL else reads, backed=getattr(d, "backed", False))
     added, new = call(decl, objects)
     for name, fields in added.items():
         view = views[name]

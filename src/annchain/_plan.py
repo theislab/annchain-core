@@ -386,7 +386,7 @@ class Plan:
         decls = self.check()
         if self.done():
             return {}
-        needed = self._needed(decls)
+        needed, lazy = self._needed(decls)
         state: dict[str, Any] = {}
         bases: dict[str, View] = {}
         for name, src in self.inputs.items():
@@ -400,6 +400,10 @@ class Plan:
                 view = bases[name] = View(base, stores)
                 want = needed.get(name, [])  # what steps read, minus what earlier steps make
                 state[name] = view.read(want if want == "*" else [f for f in want if f in view.fields])
+                if on_disk := sorted((f for f in lazy[name] if f in view.fields), key=show):  # only backed steps read
+                    backed = view.read(on_disk, backed=True)
+                    for f in on_disk:
+                        put(state[name], f, get(backed, f))
         added: dict[str, set[Field]] = {n: set() for n in state}
         for s, decl in zip(self.steps, decls, strict=True):
             new_fields, new = call(decl, {inp: state[name] for inp, name in s.inputs.items()})
@@ -444,15 +448,27 @@ class Plan:
             raise ValueError(f"{name!r} came from memory and is written as stores without a base on disk")
         return targets[0].path
 
-    def _needed(self, decls: list[Declaration]) -> dict[str, list[Field] | str]:
-        """Per input: the fields steps read from it that it has (``"*"`` for all)."""
-        needed: dict[str, Any] = {n: set() for n in self.inputs}
+    def _needed(self, decls: list[Declaration]) -> tuple[dict[str, Any], dict[str, set[Field]]]:
+        """Per input: the fields to load (``"*"`` for all), and those to leave on disk.
+
+        A field stays on disk when only backed steps read it.
+        """
+        load: dict[str, Any] = {n: set() for n in self.inputs}
+        lazy: dict[str, set[Field]] = {n: set() for n in self.inputs}
         for s, decl in zip(self.steps, decls, strict=True):
             for inp, name in s.inputs.items():
-                if name in needed and needed[name] != ALL:
-                    reads = decl.reads[inp]
-                    needed[name] = ALL if reads == ALL else needed[name] | set(reads)
-        return {n: "*" if v == ALL else sorted(v, key=show) for n, v in needed.items()}
+                if name not in load:
+                    continue
+                reads = decl.reads[inp]
+                if reads == ALL:
+                    load[name] = ALL
+                elif getattr(decl.spec.inputs[inp], "backed", False):
+                    lazy[name] |= set(reads)
+                elif load[name] != ALL:
+                    load[name] |= set(reads)
+        for n in self.inputs:
+            lazy[n] = set() if load[n] == ALL else lazy[n] - load[n]
+        return {n: "*" if v == ALL else sorted(v, key=show) for n, v in load.items()}, lazy
 
     def _provenance(self) -> dict | None:
         """What wrote a plan's targets: the plan, and what it read (see :func:`_fingerprint`)."""
