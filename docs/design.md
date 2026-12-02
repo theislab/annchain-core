@@ -319,7 +319,30 @@ Project steps, replacing scripts that write into stores or produce `.npz` files:
 Finetuning (the `X_state` head, scConcept) and decoder training stay training commands that write model folders.
 Embedding cells with a trained encoder returns to annchain as `add_embedding` (§10).
 
-## 10. Open
+## 10. Contracts and how they are checked
+
+The planner’s contract is stated and checked three ways, from the most abstract to the code itself:
+
+- **A proof** (`spec/Annchain.lean`, Lean 4, no Mathlib; check with `lean spec/Annchain.lean`). Fields are opaque ids,
+  a step reads and writes declared fields and computes values in any way. Proved: the planner (`check`, on field
+  sets alone) refuses exactly the chains execution (`exec`, on data) refuses, and predicts exactly the fields
+  execution leaves (`check_iff_exec`); execution never changes a value that was there (`exec_keeps_base`); a later
+  plan, run on the base and the fields an earlier plan wrote, is checked correctly by the same planner
+  (`later_plan`), and a read of an unwritten intermediate is always refused (`unwritten_is_refused`). The proofs rest
+  only on Lean's standard axioms.
+- **Properties of the code** (`tests/test_properties.py`, Hypothesis). Random chains of toy steps, mostly fitting,
+  with injected faults; the oracle is eager execution, each step called directly. Checked: the planner's verdict is
+  execution's, before anything runs; the view after a plan holds exactly the base and the written fields, and
+  execution's fields; the base is byte-for-byte unchanged; a second run is a no-op; a target holds exactly its
+  fields; a later plan sees exactly what the earlier one wrote, and is not skipped once that was rewritten. Each of
+  these was confirmed to catch a deliberately planted bug.
+- **Examples** (the other tests): every error message, every step's values, the command line.
+
+The proof covers the model, the properties cover the code; the same invariants appear in both, which is what ties them.
+Not modelled: names (one object per name), several inputs per step, and resume (its fingerprints are checked by the
+properties only).
+
+## 11. Open
 
 - **Separator** for inline chains: `!` (the gst-launch / GDAL precedent) needs quoting in interactive shells; `then` or
   `--` do not.
@@ -340,7 +363,7 @@ Embedding cells with a trained encoder returns to annchain as `add_embedding` (�
   optional reader on top of this engine, not part of it.
 - **Several inputs in one Nextflow task**: views joined by key before a multi-input plan.
 
-## 11. What it replaces
+## 12. What it replaces
 
 - `clibinder-split` and split files: `add_split_labels` writes the labels; there is no separate split format.
 - anndata-virtual-steps' `anndata-fields`: this is its engine, with declarations moved from Nextflow `meta.yml` onto the

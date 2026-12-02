@@ -47,6 +47,7 @@ dev = [
 ]
 test = [
   "coverage>=7.10",
+  "hypothesis>=6.100",
   "pytest",
 ]
 doc = [
