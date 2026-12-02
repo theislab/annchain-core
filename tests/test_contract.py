@@ -194,3 +194,20 @@ def test_outputs_and_failures_of_a_single_step(adata, base, tmp_path):
 def test_a_dataframe_with_a_numeric_index_has_a_fingerprint(tmp_path):
     write_dataframe(tmp_path / "t.zarr", pd.DataFrame({"v": [1.0, 2.0]}))
     assert _fingerprint(str(tmp_path / "t.zarr"))["index"]
+
+
+def test_a_single_step_records_what_it_read_so_a_rebuilt_input_reruns_later_plans(make, tmp_path):
+    make().write_zarr(a := tmp_path / "a.zarr")
+    other = make()
+    other.obs_names = [f"x{i}" for i in range(other.n_obs)]  # other cells
+    other.write_zarr(b := tmp_path / "b.zarr")
+    sel = tmp_path / "sel.zarr"
+    names = np.array(["m0", "m1"])  # numpy parameters are recorded as lists
+    run_step("select", {"adata": a}, {"selected": sel}, {"axis": "var", "names": names})
+    later = Plan({"s": str(sel)}, [PlanStep("add_normalized", inputs={"adata": "s"}, use=X, out=["layers", "n"])])
+    later = Plan(later.inputs, later.steps, {"s": str(tmp_path / "out.zarr")})
+    later.run()
+    shutil.rmtree(sel)
+    run_step("select", {"adata": b}, {"selected": sel}, {"axis": "var", "names": names})  # rebuilt from other cells
+    with pytest.raises(PlanError, match="changed since"):
+        later.run()

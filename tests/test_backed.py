@@ -93,7 +93,9 @@ def test_streamed_pca_memory_is_bounded_by_the_chunk_not_the_data(tmp_path):
         a.obs_names, a.var_names = [f"c{i}" for i in range(n)], [f"g{i}" for i in range(256)]
         a.write_zarr(base := tmp_path / f"{n}.zarr", chunks=(1_000, 256))
         tracemalloc.start()
-        with dask.config.set(scheduler="threads", num_workers=2):  # memory: a chunk per worker
+        with dask.config.set(
+            {"scheduler": "threads", "num_workers": 2, "array.chunk-size": "1MiB"}
+        ):  # a chunk per worker
             run_step(
                 "add_pca",
                 {"adata": base},

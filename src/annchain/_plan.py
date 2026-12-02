@@ -20,12 +20,13 @@ from typing import Any
 import anndata as ad
 import pandas as pd
 import yaml
-import zarr
 
 from annchain._fields import RAW_ERROR, Field, afield, columns_of, fields_of, get, put, show
 from annchain._io import (
-    ATTR,
     View,
+    _fingerprint,
+    _paths,
+    _recorded,
     base_hash,
     dataframe_columns,
     kind_of,
@@ -35,7 +36,7 @@ from annchain._io import (
     write_store,
 )
 from annchain._run import call
-from annchain._step import ALL, Declaration, declare, get_step, same_as, spec_of
+from annchain._step import ALL, Declaration, _plain, declare, get_step, same_as, spec_of
 
 
 class PlanError(ValueError):
@@ -97,50 +98,6 @@ def _targets(spec: Any) -> list[Target]:
 def _is_ref(src: Any) -> bool:
     """An input that is the object of the same name an earlier plan of the chain writes: ``{plan: prep}``."""
     return isinstance(src, Mapping)
-
-
-def _plain(v: Any) -> Any:
-    """A parameter as YAML can hold it: tuples as lists, :mod:`anndata.acc` references as their JSON lists."""
-    if isinstance(v, list | tuple):
-        return [_plain(x) for x in v]
-    if isinstance(v, dict):
-        return {k: _plain(x) for k, x in v.items()}
-    if v is None or isinstance(v, str | int | float | bool):
-        return v
-    if hasattr(v, "tolist"):  # numpy scalars and arrays
-        return _plain(v.tolist())
-    from anndata.acc import A
-
-    return A.to_json(v)
-
-
-def _recorded(path: str | Path) -> Any:
-    """What a store records wrote it (a plan and what it read, or a step), if anything."""
-    try:
-        attrs: Any = zarr.open_group(path, mode="r").attrs.get(ATTR, {})
-        return attrs.get("step")
-    except (OSError, ValueError, KeyError):
-        return None
-
-
-def _paths(src: Any) -> list[str]:
-    return [str(p) for p in src] if isinstance(src, list) else [str(src)]
-
-
-def _fingerprint(path: str) -> Any:
-    """What resume knows of a store a plan read.
-
-    What an annchain store records wrote it, else (a base) its obs and var names. A base is never rewritten in place
-    (design §3); one with other names is another base.
-    """
-    if not Path(path).exists():
-        return {"missing": str(Path(path).resolve())}
-    if (recorded := _recorded(path)) is not None:
-        return recorded
-    if kind_of(path) == "dataframe":
-        index = read_dataframe(path, columns=[]).index.astype(str)
-        return {"index": base_hash(index, pd.Index([])), "columns": sorted(c for (c,) in dataframe_columns(path))}
-    return {"base": View(path).hash}
 
 
 @dataclass
