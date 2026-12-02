@@ -379,3 +379,29 @@ def test_two_outputs_cannot_share_a_name(adata):
     s = PlanStep(two_tables, inputs={"a": "cells"}, outputs={"first": "second"})
     with pytest.raises(PlanError, match="multiple outputs bind"):
         Plan({"cells": adata}, [s]).run()
+
+
+@pytest.mark.parametrize("axis", ["obs", "var"])
+def test_sort_preserves_graphs_and_stable_ties(tmp_path, axis):
+    import numpy as np
+    from scipy.sparse import csr_matrix
+
+    matrix = np.arange(25).reshape(5, 5)
+    a = ad.AnnData(csr_matrix(matrix))
+    frame = getattr(a, axis)
+    frame["split"] = pd.Categorical(["b", "a", "a", "a", "b"], categories=["b", "a"], ordered=True)
+    frame["sample"] = [2, 1, 1, 0, 0]
+    pairwise = axis + "p"
+    getattr(a, pairwise)["graph"] = csr_matrix(matrix)
+    path = tmp_path / "sorted.zarr"
+    Plan(
+        {"cells": a},
+        [PlanStep("sort", inputs={"adata": "cells"}, axis=axis, by=["split", "sample"])],
+        write={"sorted": path},
+    ).run()
+    actual = ad.read_zarr(path)
+    order = [4, 0, 3, 1, 2]
+    assert list(getattr(actual, axis).index) == list(frame.index[order])
+    np.testing.assert_array_equal(getattr(actual, pairwise)["graph"].toarray(), matrix[order][:, order])
+    np.testing.assert_array_equal(actual.X.toarray(), matrix[order] if axis == "obs" else matrix[:, order])
+    assert zarr.open_group(path, mode="r")["X/data"].shards is not None

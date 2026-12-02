@@ -53,21 +53,11 @@ pip install git+https://github.com/theislab/annchain.git
 ::::
 :::::
 
-## Optional Zarr codec pipeline
+## Zarr writes
 
-Install the Rust codec pipeline with `pip install 'annchain[zarrs] @ git+https://github.com/theislab/annchain.git'`.
-Enable it for a run using Zarr’s configuration:
-
-```python
-import zarr
-from annchain import Plan
-
-with zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}):
-    Plan.load("prep.yml").run()
-```
-
-The [zarrs documentation](https://github.com/zarrs/zarrs-python) lists supported stores, codecs, and fallback behavior.
-Measure with your store layout and filesystem before choosing a pipeline for production.
+Annchain installs zarrs and uses its codec pipeline when writing Zarr v3 outputs.
+AnnData chooses chunks and shards automatically for eligible arrays, including sparse matrix components.
+The [zarrs documentation](https://github.com/zarrs/zarrs-python) describes codec fallback behavior.
 
 To work on annchain itself, see {doc}`contributing`.
 

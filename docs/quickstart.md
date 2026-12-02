@@ -35,3 +35,26 @@ Training code reads the base and its output stores as one AnnData, arrays left o
 `annchain.open_view("data/hid.zarr", ["prep/hid.prep.zarr"], A.X, A.obsm["pca"], A.obs["split"])`.
 
 The {doc}`design <design>` explains the model behind this; the {doc}`API reference <api>` lists every function.
+
+## Ordering and memory
+
+Use the built-in sort step to order cells by one or more obs columns.
+For features, set `axis: var` and name var columns instead.
+Ties keep their input order; pairwise matrices follow the permutation on both axes.
+
+```yaml
+inputs: {cells: cells.zarr}
+steps:
+  - step: sort
+    inputs: {adata: cells}
+    axis: obs
+    by: [split, sample]
+write: {sorted: ordered.zarr}
+```
+
+`Plan.run()` and `annchain chain` execute eagerly. Removing `write:` keeps
+the result in the Python return value; adding it also persists the named result.
+A whole-object step such as sort needs the object in memory. To persist between
+steps, run them individually with `annchain run` or as separate Nextflow tasks.
+For training, `open_view(..., backed=True)` keeps eligible Zarr arrays on disk;
+`backed=False` loads the requested fields into memory.

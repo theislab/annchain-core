@@ -53,7 +53,7 @@ def select(
         keep = index
     if not len(keep):
         raise ValueError(f"nothing selected along {axis}")
-    out = (adata[keep] if axis == "obs" else adata[:, keep]).copy()
+    out = _select_axis(adata, axis, keep)
     if rename:
         current = getattr(out, f"{axis}_names")
         if unknown := sorted(set(rename) - set(current)):
@@ -63,6 +63,30 @@ def select(
             raise ValueError(f"rename makes {axis} names repeat: {sorted(new[new.duplicated()])}")
         setattr(out, f"{axis}_names", new)
     return out
+
+
+def _select_axis(adata, axis, indexer):
+    return (adata[indexer] if axis == "obs" else adata[:, indexer]).copy()
+
+
+def _sort_fields(params):
+    axis, by = params["axis"], params["by"]
+    if axis not in ("obs", "var"):
+        raise ValueError(f"axis must be obs or var, got {axis!r}")
+    keys = [by] if isinstance(by, str) else by
+    if not isinstance(keys, (list, tuple)) or not keys or not all(isinstance(k, str) and k for k in keys):
+        raise ValueError("by must be a column name or a nonempty list of column names")
+    return [(axis, key) for key in keys]
+
+
+@step(
+    "sort", inputs={"adata": anndata(reads=[ALL, _sort_fields])}, outputs={"sorted": anndata(fields=same_as("adata"))}
+)
+def sort(adata, *, by: str | Sequence[str], axis: str = "obs"):
+    """Stably order cells or features by metadata columns, preserving ties in source order."""
+    frame = getattr(adata, axis).reset_index(drop=True)
+    order = frame.sort_values(list(by) if not isinstance(by, str) else by, kind="stable").index.to_numpy()
+    return _select_axis(adata, axis, order)
 
 
 @step("materialize", inputs={"adata": anndata(reads=ALL)}, outputs={"materialized": anndata(fields=same_as("adata"))})

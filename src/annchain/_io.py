@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -156,6 +157,15 @@ def open_view(
     return View(base, stores).read([*refs, *(("uns", k) for k in uns_keys)], backed=backed)
 
 
+@contextmanager
+def _write_settings():
+    with (
+        zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}),
+        ad.settings.override(auto_shard_zarr_v3=True),
+    ):
+        yield
+
+
 def write_store(
     path: str | Path, obs_names: pd.Index, var_names: pd.Index, fields: Mapping[Field, Any], *, base: str, step: dict
 ) -> None:
@@ -167,17 +177,19 @@ def write_store(
     o = ad.AnnData(obs=pd.DataFrame(index=obs_names), var=pd.DataFrame(index=var_names))
     for f, value in fields.items():
         put(o, f, value)
-    o.write_zarr(_new(path))
+    write_base(path, o)
     zarr.open_group(path, mode="r+").attrs[ATTR] = {"fields": [list(f) for f in fields], "base": base, "step": step}
 
 
 def write_dataframe(path: str | Path, df: pd.DataFrame) -> None:
-    ad.io.write_elem(zarr.open_group(_new(path), mode="w"), "/", df)
+    with _write_settings():
+        ad.io.write_elem(zarr.open_group(_new(path), mode="w", zarr_format=3), "/", df)
 
 
 def write_base(path: str | Path, adata: ad.AnnData) -> None:
     """A new AnnData written whole, as a new base."""
-    adata.write_zarr(_new(path))
+    with _write_settings():
+        adata.write_zarr(_new(path))
 
 
 def read_dataframe(path: str | Path, columns: Iterable[str] | None = None) -> pd.DataFrame:

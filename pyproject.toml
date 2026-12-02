@@ -32,9 +32,9 @@ dependencies = [
   "scipy",
   # for debug logging (referenced from the issue template)
   "session-info2",
-  "zarr>=3",
+  "zarr>=3.1.4",
+  "zarrs",
 ]
-optional-dependencies.zarrs = [ "zarrs" ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://annchain.readthedocs.io/"
 urls.Homepage = "https://github.com/theislab/annchain"

@@ -15,6 +15,7 @@
     steps.add_pca
     steps.add_zscore
     steps.add_whitening
+    steps.sort
     steps.select
     steps.materialize
 ```
