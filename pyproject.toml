@@ -34,6 +34,7 @@ dependencies = [
   "session-info2",
   "zarr>=3",
 ]
+optional-dependencies.zarrs = [ "zarrs" ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://annchain.readthedocs.io/"
 urls.Homepage = "https://github.com/theislab/annchain"

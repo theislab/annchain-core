@@ -53,6 +53,22 @@ pip install git+https://github.com/theislab/annchain.git
 ::::
 :::::
 
+## Optional Zarr codec pipeline
+
+Install the Rust codec pipeline with `pip install 'annchain[zarrs] @ git+https://github.com/theislab/annchain.git'`.
+Enable it for a run using Zarr’s configuration:
+
+```python
+import zarr
+from annchain import Plan
+
+with zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}):
+    Plan.load("prep.yml").run()
+```
+
+The [zarrs documentation](https://github.com/zarrs/zarrs-python) lists supported stores, codecs, and fallback behavior.
+Measure with your store layout and filesystem before choosing a pipeline for production.
+
 To work on annchain itself, see {doc}`contributing`.
 
 [uv]: https://docs.astral.sh/uv/
