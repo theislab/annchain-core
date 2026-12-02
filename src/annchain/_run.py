@@ -14,7 +14,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
-from annchain._io import View, read_dataframe, reading, write_base, write_dataframe, write_store
+from annchain._io import View, _fingerprint, read_dataframe, reading, write_base, write_dataframe, write_store
 from annchain._step import ALL, Declaration, declare, get_step, same_as
 
 
@@ -193,7 +193,11 @@ def run_step(
             "*" if reads == ALL else reads, backed="dask" if getattr(d, "backed", False) else False
         )
     added, new = call(decl, objects)
-    step, written = decl.to_json(), []
+    read = {
+        n: [_fingerprint(str(s)) for s in ([v.base, *v.stores] if isinstance(v, View) else [v])]
+        for n, v in inputs.items()
+    }
+    step, written = decl.to_json() | {"read": read}, []  # what wrote the outputs, and from what (resume, §8.4)
     try:  # none of the outputs existed (checked above): on failure, remove those written
         for name, fields in added.items():
             view = views[name]

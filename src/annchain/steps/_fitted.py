@@ -46,8 +46,9 @@ def add_pca(
     scanpy's PCA (``svd_solver="covariance_eigh"``) of ``use`` over the ``mask_var`` columns, fitted on the
     ``mask_obs`` rows; every row is projected. Writes the projection to ``out`` (an obsm field), the loadings to
     ``varm`` (zero outside ``mask_var``) and the mean and explained variance ratio to ``uns``. Computes in float64 (a
-    float64 copy of ``use`` in memory). A sparse ``use`` stays sparse; one on disk arrives as a dask array and is read
-    in blocks of whole rows (CSC blocks become CSR).
+    float64 copy of ``use`` in memory). A sparse ``use`` stays sparse. One on disk arrives as a dask array and is read
+    in blocks of whole rows of dask's ``array.chunk-size`` (128 MiB by default) per worker; a CSC one is loaded, as its
+    stored blocks each span every row.
     """
     import scanpy as sc
     from fast_array_utils.stats import mean as col_mean
@@ -56,11 +57,10 @@ def add_pca(
     cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     x = x[:, cols]
     if hasattr(x, "map_blocks"):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
-        if isinstance(x._meta, sp.csc_matrix | sp.csc_array):  # stored in blocks of columns, each spanning every row
-            x = x.map_blocks(sp.csr_matrix, dtype=x.dtype, meta=sp.csr_matrix((0, 0), dtype=x.dtype))
+        if isinstance(x._meta, sp.csc_matrix | sp.csc_array):  # blocks of columns, each spanning every row: load once
+            x = sp.csr_matrix(x.compute())
+        else:  # blocks of whole rows, of dask's array.chunk-size each, whatever the stored chunks
             x = x.rechunk({0: "auto", 1: -1})
-        else:  # the stored row blocks, whole rows each
-            x = x.rechunk({1: -1})
     x = x.astype(np.float64)  # scanpy computes in the data's dtype; float32 loses digits in the covariance
     fit = x if rows.all() else x[rows]
     _, components, ratio, _ = sc.pp.pca(

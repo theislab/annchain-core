@@ -68,7 +68,8 @@ Appendix A lists where the current implementation does not conform; Appendix B l
 
   `H`, the **base hash**, is the first 16 lowercase hex digits of the SHA-256 of the UTF-8 bytes of: the obs names
   joined by `\0`, then `\1`, then the var names joined by `\0`, then `\1`. `S` is what wrote the store: a single
-  step's resolved declaration (name, parameters, reads, writes), or `{"plan": P, "read": R}` for a plan (§8.4), or
+  step's resolved declaration (name, parameters, reads, writes) with `"read"`, the fingerprints of the stores it
+  read, or `{"plan": P, "read": R}` for a plan (§8.4), or
   `null` when that cannot be recorded (§8.4).
 
 - An output store MUST only be combined with a base whose hash equals its `base`. A view MUST refuse two of its stores

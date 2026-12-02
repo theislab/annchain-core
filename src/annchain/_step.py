@@ -100,7 +100,7 @@ class Declaration:
         def j(v):
             return [list(f) for f in v] if isinstance(v, tuple) else v if isinstance(v, str) else {"same_as": v.name}
 
-        params = {k: list(v) if isinstance(v, tuple) else v for k, v in self.params.items()}
+        params = {k: _plain(v) for k, v in self.params.items()}
         return {
             "step": self.name,
             "params": params,
@@ -242,3 +242,18 @@ def declare(fn: str | Callable, params: Mapping[str, Any]) -> Declaration:
     if spec.check is not None:
         spec.check(params)
     return Declaration(spec, params, reads, writes, new, requires)
+
+
+def _plain(v: Any) -> Any:
+    """A parameter as YAML can hold it: tuples as lists, :mod:`anndata.acc` references as their JSON lists."""
+    if isinstance(v, list | tuple):
+        return [_plain(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _plain(x) for k, x in v.items()}
+    if v is None or isinstance(v, str | int | float | bool):
+        return v
+    if hasattr(v, "tolist"):  # numpy scalars and arrays
+        return _plain(v.tolist())
+    from anndata.acc import A
+
+    return A.to_json(v)

@@ -255,3 +255,32 @@ def _new(path) -> Path:
     if Path(path).exists():
         raise FileExistsError(f"{path} exists")
     return Path(path)
+
+
+def _recorded(path: str | Path) -> Any:
+    """What a store records wrote it (a plan and what it read, or a step), if anything."""
+    try:
+        attrs: Any = zarr.open_group(path, mode="r").attrs.get(ATTR, {})
+        return attrs.get("step")
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _paths(src: Any) -> list[str]:
+    return [str(p) for p in src] if isinstance(src, list) else [str(src)]
+
+
+def _fingerprint(path: str) -> Any:
+    """What resume knows of a store a plan read.
+
+    What an annchain store records wrote it, else (a base) its obs and var names. A base is never rewritten in place
+    (design §3); one with other names is another base.
+    """
+    if not Path(path).exists():
+        return {"missing": str(Path(path).resolve())}
+    if (recorded := _recorded(path)) is not None:
+        return recorded
+    if kind_of(path) == "dataframe":
+        index = read_dataframe(path, columns=[]).index.astype(str)
+        return {"index": base_hash(index, pd.Index([])), "columns": sorted(c for (c,) in dataframe_columns(path))}
+    return {"base": View(path).hash}
