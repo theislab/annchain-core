@@ -159,7 +159,7 @@ def test_a_chain_passes_data_between_plans_through_their_stores(base, tmp_path):
     chain.run()
     view = View(base, [tmp_path / "prep.zarr", tmp_path / "z.zarr"])
     assert view.where[("obsm", "z")] == tmp_path / "z.zarr" and view.where[("obsm", "pca")] == tmp_path / "prep.zarr"
-    assert chain.run() == {"prep": {}, "z": {}}  # both done
+    assert chain.run() == []  # both done: none ran
 
 
 def test_a_chain_is_checked_whole_before_any_plan_runs(base, tmp_path):

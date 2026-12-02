@@ -18,29 +18,52 @@ from annchain._step import ALL, Declaration, declare, get_step, same_as
 
 
 def _read_only(value) -> Any:
-    """``value`` shared, not copied, but read-only: a step changing an array it reads, in place, fails."""
+    """``value`` shared, not copied, but read-only where it is an array; anything else is a copy."""
     if isinstance(value, np.ndarray):
         value = value.view()
         value.flags.writeable = False
     elif isinstance(value, sp.csr_matrix | sp.csc_matrix | sp.csr_array | sp.csc_array):
-        parts = [_read_only(a) for a in (value.data, value.indices, value.indptr)]
-        value = type(value)(tuple(parts), shape=value.shape, copy=False)
-    elif isinstance(value, dict):  # uns: a copy, so a change in place is lost rather than refused
+        shared = copy.copy(value)  # the same arrays, index dtypes included, and the same cached flags
+        shared.data, shared.indices, shared.indptr = (_read_only(a) for a in (value.data, value.indices, value.indptr))
+        value = shared
+    elif isinstance(value, pd.DataFrame | dict | list):  # a change in place is lost rather than refused
         value = copy.deepcopy(value)
     return value
 
 
-def _restrict(obj, reads) -> Any:
+def _lazy(value) -> bool:
+    import dask.array as da
+    import zarr
+
+    return isinstance(value, da.Array | zarr.Array | ad.abc.CSRDataset | ad.abc.CSCDataset)
+
+
+def _in_memory(value) -> Any:
+    """A lazy or on-disk element, loaded, for a step that takes only the in-memory form."""
+    if not _lazy(value):
+        return value
+    if hasattr(value, "compute"):
+        return value.compute()
+    return value.to_memory() if hasattr(value, "to_memory") else value[...]
+
+
+def _restrict(obj, reads, *, backed: bool = False) -> Any:
     """``obj`` holding only ``reads``, its arrays shared read-only (a whole-object read is a copy)."""
     if reads == ALL:
         if isinstance(obj, ad.AnnData) and obj.raw is not None:
             raise ValueError(RAW_ERROR)
-        return obj.copy()
+        out = obj.copy()
+        if not backed:
+            for f in fields_of(out):
+                if _lazy(value := get(out, f)):
+                    put(out, f, _in_memory(value))
+        return out
     if isinstance(obj, pd.DataFrame):
         return obj[[c for (c,) in reads]].copy()
     out = ad.AnnData(obs=pd.DataFrame(index=obj.obs_names), var=pd.DataFrame(index=obj.var_names))
     for f in reads:
-        put(out, f, _read_only(get(obj, f)))
+        value = get(obj, f)
+        put(out, f, _read_only(value if backed else _in_memory(value)))
     return out
 
 
@@ -61,16 +84,17 @@ def check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
 def call(decl: Declaration, objects: Mapping[str, Any]) -> tuple[dict[str, dict[Field, Any]], dict[str, Any]]:
     """Run ``decl`` on ``objects`` (one per input). Returns the fields added per input and the new outputs."""
     check_inputs(decl, objects)
-    inputs = {n: _restrict(objects[n], decl.reads[n]) for n in decl.spec.inputs}
-    with reading():  # a backed input is read inside the step
+    inputs = {
+        n: _restrict(objects[n], decl.reads[n], backed=getattr(d, "backed", False)) for n, d in decl.spec.inputs.items()
+    }
+    given = {n: _elements(obj) for n, obj in inputs.items() if isinstance(obj, ad.AnnData)}
+    with reading():  # a lazy input is read inside the step
         result = decl.spec.fn(**inputs, **decl.params)
 
     added: dict[str, dict[Field, Any]] = {}
-    for name, writes in decl.writes.items():
-        obj, before = inputs[name], objects[name]
-        reads = fields_of(before) if decl.reads[name] == ALL else set(decl.reads[name])
-        have = fields_of(obj)
-        extra, absent = have - reads - set(writes), set(writes) - have
+    for name, elements in given.items():
+        obj, before, writes = inputs[name], objects[name], decl.writes.get(name, [])
+        extra, absent = fields_of(obj) - set(elements) - set(writes), set(writes) - fields_of(obj)
         if extra or absent:
             raise ValueError(
                 f"{decl.name}: wrote undeclared {sorted(map(show, extra))}, did not write {sorted(map(show, absent))}"
@@ -79,10 +103,17 @@ def call(decl: Declaration, objects: Mapping[str, Any]) -> tuple[dict[str, dict[
             raise ValueError(
                 f"{decl.name} changed the obs or var names of {name!r}; a step adds fields, select reshapes"
             )
-        added[name] = {f: get(obj, f) for f in writes}
+        if replaced := sorted(show(f) for f, value in elements.items() if not _same(get(obj, f), value)):
+            raise ValueError(f"{decl.name} replaced {replaced} of {name!r}, which it read; a step only adds fields")
+        if writes:
+            added[name] = {f: get(obj, f) for f in writes}
+            if lazy := sorted(show(f) for f, value in added[name].items() if _lazy(value)):
+                raise TypeError(f"{decl.name} wrote {lazy} as lazy or on-disk arrays; written elements are in memory")
 
     names = list(decl.new)
     new = {} if not names else ({names[0]: result} if len(names) == 1 else dict(result or {}))
+    if undeclared := sorted(set(new) - set(names)):
+        raise ValueError(f"{decl.name} returned undeclared outputs {undeclared}; its new outputs are {names}")
     for name, (kind, fields) in decl.new.items():
         obj = new.get(name)
         if (kind == "dataframe") != isinstance(obj, pd.DataFrame) or (kind == "anndata") != isinstance(obj, ad.AnnData):
@@ -95,6 +126,15 @@ def call(decl: Declaration, objects: Mapping[str, Any]) -> tuple[dict[str, dict[
                 f"lacks {sorted(map(show, want - have))}"
             )
     return added, new
+
+
+def _elements(adata: ad.AnnData) -> dict[Field, Any]:
+    """What a step was given, to tell afterwards whether it replaced any of it."""
+    return {f: (get(adata, f).copy() if f[0] in ("obs", "var") else get(adata, f)) for f in fields_of(adata)}
+
+
+def _same(now, given) -> bool:
+    return now.equals(given) if isinstance(given, pd.Series) else now is given
 
 
 def apply(fn, objects: Mapping[str, Any], params: Mapping[str, Any]):
