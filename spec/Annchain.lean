@@ -9,9 +9,11 @@
   1. `check_iff_exec`: the planner refuses exactly the chains execution refuses, and when it accepts, the fields it
      predicts are exactly the fields execution leaves.
   2. `exec_keeps_base`: execution never changes a value that was there before (a step only adds fields).
-  3. `later_plan`: a later plan run on what an earlier one wrote (the base plus the fields it chose) is checked
-     correctly by the same planner; `unwritten_is_refused`: a read of a field the earlier plan made but did not write
-     is always refused.
+  3. `later_plan`: what the planner says a plan wrote (`seen`, as `_written_meta` computes it) is what the plan's run
+     writes (`stored`, each target's fields; `seen_is_stored`), and a later plan checked against the first gets the
+     same verdict as executing it on the second.
+  4. `unprovided_is_refused`: a read that neither the start nor any step of the plan provides is refused, wherever in
+     the plan it is.
 -/
 
 abbrev Field := Nat
@@ -113,24 +115,69 @@ theorem exec_keeps_base (is : List Impl) :
       rw [ih (apply d i) d' he f hdef, keep]
     · contradiction
 
-/-- What a later plan finds on disk: the base's fields and the fields the earlier plan chose to write. -/
+/-- What a later plan finds on disk: the data restricted to the fields written there. -/
 def restrict (d : Data) (keep : List Field) : Data := fun f => if f ∈ keep then d f else none
 
-theorem dom_restrict (d : Data) (known' keep : List Field) (h : Dom d known') (hk : ∀ f ∈ keep, f ∈ known') :
-    Dom (restrict d keep) keep := by
+/-- A write target: `some fields`, or `none` for the one that takes every added field no other target names. -/
+abbrev Target := Option (List Field)
+
+def named (ts : List Target) : List Field := (ts.filterMap id).flatten
+
+def catchAll (ts : List Target) : Bool := ts.any Option.isNone
+
+def rest (added : List Field) (ts : List Target) : List Field := added.filter (fun f => !decide (f ∈ named ts))
+
+/-- What the planner says a later plan sees of an object (`_written_meta`): the fields it had, the named ones, and,
+    with a catch-all target, the rest of the fields the plan added. -/
+def seen (known added : List Field) (ts : List Target) : List Field :=
+  known ++ named ts ++ (if catchAll ts then rest added ts else [])
+
+/-- What `run` writes: each target's fields, the catch-all taking the added fields no other target names. -/
+def stored (added : List Field) (ts : List Target) : List Field :=
+  (ts.map fun t => match t with
+    | some fs => fs
+    | none => rest added ts).flatten
+
+theorem mem_stored (added : List Field) (ts : List Target) (f : Field) :
+    f ∈ stored added ts ↔ f ∈ named ts ∨ (catchAll ts = true ∧ f ∈ rest added ts) := by
+  simp only [stored, named, catchAll, List.mem_flatten, List.mem_map, List.mem_filterMap, id_eq,
+    List.any_eq_true, Option.isNone_iff_eq_none]
+  constructor
+  · rintro ⟨l, ⟨t, ht, rfl⟩, hf⟩
+    cases t with
+    | some fs => exact Or.inl ⟨fs, ⟨some fs, ht, rfl⟩, hf⟩
+    | none => exact Or.inr ⟨⟨none, ht, rfl⟩, hf⟩
+  · rintro (⟨fs, ⟨t, ht, htfs⟩, hf⟩ | ⟨⟨t, ht, htn⟩, hf⟩)
+    · subst htfs
+      exact ⟨fs, ⟨some fs, ht, rfl⟩, hf⟩
+    · subst htn
+      exact ⟨rest added ts, ⟨none, ht, rfl⟩, hf⟩
+
+/-- The planner's view of what a plan wrote is what the plan writes. -/
+theorem seen_is_stored (known added : List Field) (ts : List Target) (f : Field) :
+    f ∈ seen known added ts ↔ f ∈ known ++ stored added ts := by
+  rw [List.mem_append, mem_stored]
+  simp only [seen, List.mem_append]
+  cases catchAll ts <;> simp [or_assoc]
+
+theorem dom_restrict (d : Data) (after keep view : List Field) (h : Dom d after) (hk : ∀ f ∈ keep, f ∈ after)
+    (hv : ∀ f, f ∈ view ↔ f ∈ keep) : Dom (restrict d keep) view := by
   intro f
+  rw [hv f]
   simp only [defined, restrict]
   by_cases hm : f ∈ keep
   · simp only [hm, ite_true, iff_true]; exact (h f).2 (hk f hm)
   · simp [hm]
 
-/-- 3. A later plan, run on what an earlier plan wrote (the base `known` and the chosen fields `written`, all of which
-    the earlier plan's run holds), is checked correctly: the planner's verdict on `known ++ written` is execution's. -/
-theorem later_plan (first second : List Impl) (d : Data) (known written after : List Field) (h : Dom d known)
-    (hc : check known (first.map Impl.step) = some after) (hw : ∀ f ∈ written, f ∈ after) :
+/-- 3. A later plan reads what an earlier plan wrote. The planner checks it against what it says the earlier plan
+    wrote (`seen`, the base plus the targets' fields); execution runs it on what the earlier plan's run left on disk
+    (`restrict`, to the base plus `stored`). For any targets naming fields the plan added, the verdicts agree. -/
+theorem later_plan (first second : List Impl) (d : Data) (known after : List Field) (ts : List Target)
+    (h : Dom d known) (hc : check known (first.map Impl.step) = some after)
+    (hn : ∀ f ∈ named ts, f ∈ after ∧ f ∉ known) :
     ∃ d', exec d first = some d' ∧
-      (check (known ++ written) (second.map Impl.step) = none ↔
-        exec (restrict d' (known ++ written)) second = none) := by
+      (check (seen known (after.filter (fun f => !decide (f ∈ known))) ts) (second.map Impl.step) = none ↔
+        exec (restrict d' (known ++ stored (after.filter (fun f => !decide (f ∈ known))) ts)) second = none) := by
   obtain ⟨d', he, hd⟩ := (check_iff_exec first d known h).2 after hc
   refine ⟨d', he, ?_⟩
   have base_in : ∀ f ∈ known, f ∈ after := by
@@ -138,20 +185,42 @@ theorem later_plan (first second : List Impl) (d : Data) (known written after : 
     have hdef : defined d f = true := (h f).2 hf
     have keep := exec_keeps_base first d d' he f hdef
     exact (hd f).1 (by simp only [defined, keep]; exact hdef)
-  have sub : ∀ f ∈ known ++ written, f ∈ after := by
+  have sub : ∀ f ∈ known ++ stored (after.filter (fun f => !decide (f ∈ known))) ts, f ∈ after := by
     intro f hf
-    rcases List.mem_append.1 hf with hb | hw'
+    rcases List.mem_append.1 hf with hb | hs
     · exact base_in f hb
-    · exact hw f hw'
-  exact (check_iff_exec second (restrict d' (known ++ written)) (known ++ written)
-    (dom_restrict d' after (known ++ written) hd sub)).1
+    · rcases (mem_stored _ ts f).1 hs with hnm | ⟨_, hr⟩
+      · exact (hn f hnm).1
+      · simp only [rest, List.mem_filter] at hr
+        exact hr.1.1
+  exact (check_iff_exec second _ _
+    (dom_restrict d' after _ _ hd sub (seen_is_stored known _ ts))).1
 
-/-- A read of a field the earlier plan made but did not write (nor was in the base) is always refused. -/
-theorem unwritten_is_refused (known written : List Field) (s : Step) (rest : List Step) (f : Field)
-    (hr : f ∈ s.reads) (hn : f ∉ known ++ written) : check (known ++ written) (s :: rest) = none := by
-  have : fits (known ++ written) s = false := by
-    simp only [fits, Bool.and_eq_false_iff]
-    left
-    simp only [List.all_eq_false]  -- some read is missing
-    exact ⟨f, hr, by simpa using hn⟩
-  simp [check, this]
+theorem fits_reads (known : List Field) (s : Step) (h : fits known s = true) : ∀ f ∈ s.reads, f ∈ known := by
+  intro f hf
+  have := (List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).1) f hf
+  simpa using this
+
+/-- 4. A read of a field that neither the start nor any step of the plan provides is refused, wherever in the plan it
+    is: in particular, a later plan's read of an intermediate the earlier plan made but did not write. -/
+theorem unprovided_is_refused (ss : List Step) :
+    ∀ (known : List Field) (f : Field), f ∉ known → (∀ s ∈ ss, f ∉ s.writes) → (∃ s ∈ ss, f ∈ s.reads) →
+      check known ss = none := by
+  induction ss with
+  | nil => intro _ _ _ _ ⟨_, hs, _⟩; cases hs
+  | cons s rest ih =>
+    intro known f hk hw ⟨t, ht, hr⟩
+    simp only [check]
+    cases hfit : fits known s
+    · rfl
+    · simp only [ite_true]
+      rcases List.mem_cons.1 ht with rfl | ht'
+      · exact absurd (fits_reads known t hfit f hr) hk
+      · apply ih (s.writes ++ known) f
+        · simp only [List.mem_append, not_or]; exact ⟨hw s List.mem_cons_self, hk⟩
+        · exact fun u hu => hw u (List.mem_cons_of_mem s hu)
+        · exact ⟨t, ht', hr⟩
+
+/-- Not vacuous: had the planner counted every field a plan added as written (`known ++ added`), a later plan would see
+    an intermediate the run never wrote. Field 5 is added, the only target names no fields, and 5 is not stored. -/
+example : (5 : Field) ∈ ([] : List Field) ++ [5] ∧ (5 : Field) ∉ ([] : List Field) ++ stored [5] [some []] := by decide

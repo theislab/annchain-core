@@ -321,26 +321,49 @@ Embedding cells with a trained encoder returns to annchain as `add_embedding` (�
 
 ## 10. Contracts and how they are checked
 
-The planner’s contract is stated and checked three ways, from the most abstract to the code itself:
+The planner’s contract is checked three ways, from the most abstract to the code itself.
 
-- **A proof** (`spec/Annchain.lean`, Lean 4, no Mathlib; check with `lean spec/Annchain.lean`). Fields are opaque ids,
-  a step reads and writes declared fields and computes values in any way. Proved: the planner (`check`, on field
-  sets alone) refuses exactly the chains execution (`exec`, on data) refuses, and predicts exactly the fields
-  execution leaves (`check_iff_exec`); execution never changes a value that was there (`exec_keeps_base`); a later
-  plan, run on the base and the fields an earlier plan wrote, is checked correctly by the same planner
-  (`later_plan`), and a read of an unwritten intermediate is always refused (`unwritten_is_refused`). The proofs rest
-  only on Lean's standard axioms.
-- **Properties of the code** (`tests/test_properties.py`, Hypothesis). Random chains of toy steps, mostly fitting,
-  with injected faults; the oracle is eager execution, each step called directly. Checked: the planner's verdict is
-  execution's, before anything runs; the view after a plan holds exactly the base and the written fields, and
-  execution's fields; the base is byte-for-byte unchanged; a second run is a no-op; a target holds exactly its
-  fields; a later plan sees exactly what the earlier one wrote, and is not skipped once that was rewritten. Each of
-  these was confirmed to catch a deliberately planted bug.
-- **Examples** (the other tests): every error message, every step's values, the command line.
+**A proof** (`spec/Annchain.lean`, Lean 4 without Mathlib, toolchain pinned in `spec/lean-toolchain`, checked by the
+`spec` CI job). One object; fields are opaque ids; a step reads and writes declared fields and computes the values in
+any way. Proved, on Lean’s standard axioms only:
 
-The proof covers the model, the properties cover the code; the same invariants appear in both, which is what ties them.
-Not modelled: names (one object per name), several inputs per step, and resume (its fingerprints are checked by the
-properties only).
+- `check_iff_exec`: the planner (`check`, on field sets alone) refuses exactly what execution (`exec`, on data, each
+  step checked as it runs) refuses, and predicts exactly the fields execution leaves.
+- `exec_keeps_base`: execution never changes a value that was there.
+- `seen_is_stored`, `later_plan`: for any write targets (named, one catch-all, or both), what the planner says a plan
+  wrote is what its run stores, and a later plan checked against that gets execution's verdict on what is on disk.
+- `unprovided_is_refused`: a read that neither the start nor any step provides is refused, at any step; in
+  particular a later plan's read of an intermediate the earlier one did not write.
+
+**Properties of the code** (`tests/test_properties.py`, Hypothesis). Random chains of toy steps with faults (a read
+nothing provides, an overwrite) at any step, and random write targets; the oracle is eager execution, each step
+called directly. Checked:
+
+- the planner's verdict is execution's; a refused plan raises and writes nothing; an accepted one leaves exactly
+  execution's fields, the base byte for byte unchanged, and a second run does nothing;
+- each target holds exactly its fields, and the fields no target takes stay intermediate;
+- a later plan gets eager execution's verdict and fields on what the earlier plan wrote, including when any of its
+  steps reads an unwritten intermediate;
+- a later plan is not skipped when the earlier plan changed and was run again.
+
+Five bugs planted in `_plan.py` (fingerprints ignoring the store, a catch-all target invisible to later plans, a
+catch-all also writing the named fields, later plans seeing intermediates, a chain run before being checked whole)
+each fail a property: `pytest --hypothesis-profile=mutation tests/test_properties.py` (the profile skips shrinking;
+the first failure is enough).
+
+**Examples** (the other tests): every error message, every step’s values, the command line, and the run-time
+enforcement the model takes for granted: a step gets only the fields it declared, read-only, and a step that writes
+more or fewer fields than it declared is refused.
+
+The model and the code are tied by the same invariants appearing in both; the Python is not derived from the Lean.
+Not covered by the proof or the properties:
+
+- several objects: one object per name, new bases (`select`, `materialize`), several inputs per step;
+- kinds and values: a mask must be boolean, parameter checks, obs and var alignment (the base hash); example tests
+  only;
+- resume: the input fingerprints are checked by the properties, not the proof;
+- a run that dies while writing: a store records what wrote it last, so a half-written store is refused rather than
+  taken as done, and must be removed by hand; not tested.
 
 ## 11. Open
 

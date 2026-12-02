@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import scipy.sparse as sp
+from hypothesis import Phase, settings
 
 DRUGS = [f"d{i}" for i in range(10)] + ["control"]
 
@@ -31,3 +32,7 @@ def base(tmp_path):
 def make():
     """A fresh copy of the test data, for tests that build a second one."""
     return make_adata
+
+
+# `pytest --hypothesis-profile=mutation`: find a failure without shrinking it, for checking that planted bugs are caught
+settings.register_profile("mutation", phases=[Phase.explicit, Phase.reuse, Phase.generate])
