@@ -8,7 +8,7 @@ data.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -19,7 +19,12 @@ import zarr
 
 from annchain._fields import RAW_ERROR, Field, X, afield, put, show
 
-_read: Callable[..., Any] = ad.io.read_elem  # typed loosely: what it returns depends on the element
+
+def _read(elem) -> Any:
+    """``read_elem`` through zarrs (see :func:`reading`); typed loosely, as what it returns depends on the element."""
+    with reading():
+        return ad.io.read_elem(elem)
+
 
 ATTR = "annchain"
 """Attrs key of an output store: ``{fields, base, step}``."""
