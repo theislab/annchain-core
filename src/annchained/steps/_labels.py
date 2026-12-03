@@ -5,8 +5,8 @@ from collections.abc import Collection, Mapping
 import numpy as np
 import pandas as pd
 
-from annchain._fields import Field, get, put
-from annchain._step import anndata, step
+from annchained._fields import Field, get, put
+from annchained._step import anndata, step
 
 LABELS = ["train", "val", "test", "all", "none"]
 

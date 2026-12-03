@@ -13,9 +13,9 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
-from annchain._io import View, _fingerprint, read_dataframe, reading, write_base, write_dataframe, write_store
-from annchain._step import ALL, Declaration, declare, get_step, same_as
+from annchained._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
+from annchained._io import View, _fingerprint, read_dataframe, reading, write_base, write_dataframe, write_store
+from annchained._step import ALL, Declaration, declare, get_step, same_as
 
 
 def _read_only(value) -> Any:

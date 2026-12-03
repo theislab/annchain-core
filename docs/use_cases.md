@@ -1,8 +1,8 @@
 # Use cases
 
-Four analyses written as annchain chains, each with what exists today and what it still needs. The pattern is the same
+Four analyses written as annchained chains, each with what exists today and what it still needs. The pattern is the same
 throughout: the project computes its choices (which genes, which groups are held out) from metadata in its own code and
-writes them into the chain; annchain checks the chain before anything runs; steps pass data in memory within a plan and
+writes them into the chain; annchained checks the chain before anything runs; steps pass data in memory within a plan and
 through stores between plans.
 
 ## 1. Plates, a split, a PCA fitted on the training cells
@@ -15,7 +15,7 @@ picks the test and validation drugs once and writes them into each plate’s `ad
 same labels on every plate, so no plate needs another’s data.
 
 The PCA must see every plate’s training cells, so one step reads all plates. With the plates lazy, that is scanpy’s PCA
-on a dask concatenation of their training rows: dask makes the per-plate passes, so annchain needs no PCA steps of its
+on a dask concatenation of their training rows: dask makes the per-plate passes, so annchained needs no PCA steps of its
 own:
 
 ```yaml
@@ -59,7 +59,7 @@ steps:
 write: {panel: prep/panel.zarr}
 ```
 
-The training command opens the result as one AnnData with `annchain.open_view`, X and the graphs left on disk, and
+The training command opens the result as one AnnData with `annchained.open_view`, X and the graphs left on disk, and
 builds its batches (geome’s tile loader) from it.
 
 - Exists: `select`, `add_normalized`, `add_pca`, `add_split_labels`, the chain; `add_neighbors` and
@@ -140,6 +140,9 @@ AnnData with the ordered run paths in `uns["run_locations"]`. `merge_runs` binds
 the merged collection’s path in `uns["collection_path"]`. Run both plans where those paths are accessible,
 for example in one Slurm allocation when using node-local scratch.
 
+To run both plans on generated data, use `uv run python examples/out_of_core.py sort /tmp/annchained-sort-demo`
+from the annchain-bench checkout. The command prints the merged collection’s path and reads back its group index.
+
 Plates 1, 2 and 4 (20.5 million cells, X 67 GB on disk), 22 runs, 29 batches, one task of 8 CPUs:
 
   | grouping                                    | pass 1: sorted runs | pass 2: merge                      |
@@ -167,6 +170,11 @@ is faster than the old merge of the drug arm (17.4 min); the drug arm has not be
 The sort uses about 60 GB of memory and holds two copies of X on local disk. Memory follows the run and batch
 sizes (`SORT_RUN_SIZE`, `SORT_BATCH_SIZE`). The sorted collection stores each group’s rows in a contiguous range.
 
+On one million Tahoe cells with random group labels (job 44227503), increasing the merge memory budget from
+8 GiB to 48 GiB reduced the number of batches from 14 to 3 and the logical matrix reads from 126 to 27.
+Merge time fell from 62.7 s to 31.8 s, and peak RSS rose from 4.9 GiB to 19.4 GiB. Both outputs had the
+same group index. Most of the time saved came from waiting less for writes.
+
 **Synthetic data** (1,000 genes, 5% non-zero, 50 groups, with a PCA; median of 3 warm runs on one node):
 
   | cells     | two plans, streaming | one plan, in memory |
@@ -179,3 +187,17 @@ file requests: at a million cells about 26,800 opens and 26,800 reads (a file op
 and 440 for the plan that loads X once; at 20,000 cells, 1,300 opens against 460. A rerun on another node with open
 counts (job 44194721) is slower throughout (28 s streaming against 40 s in memory at a million cells): compare forms
 within one job, not across nodes. Raw results: annchain-bench’s `results/`.
+
+## 5. Stack sparse plates out of core
+
+Make one AnnData Zarr store from several plates with CSR `X` and the same ordered variable names.
+From the annchain-bench checkout, run `uv run python examples/out_of_core.py concat /tmp/annchained-concat-demo`.
+
+1. Read the input row pointers (`indptr`) in slices. Add the number of stored values in the preceding
+   plates to each pointer and write the resulting pointers to the output.
+2. Split the output's CSR values and column indices into Zarr chunks. Give each chunk to one worker.
+   The worker reads the corresponding input slices and writes the complete output chunk. Several workers
+   can copy at once, including chunks that span two plates.
+
+The example preserves plate and row order. It reads `obs` and `var` into memory and copies the sparse matrix
+directly through Zarr. The output holds `X`, concatenated `obs`, and the first plate’s `var` table.

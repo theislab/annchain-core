@@ -6,9 +6,9 @@ import pytest
 import zarr
 from anndata.acc import A
 
-from annchain import Plan, PlanError, PlanStep, View, X, anndata, dataframe, open_view, step
-from annchain._cli import main
-from annchain._io import write_dataframe
+from annchained import Plan, PlanError, PlanStep, View, X, anndata, dataframe, open_view, step
+from annchained._cli import main
+from annchained._io import write_dataframe
 
 
 def prep_steps(name="hid"):
@@ -269,7 +269,7 @@ def test_a_dataframe_step_gets_only_its_columns_and_can_be_called_directly(adata
     step("peek_table", inputs={"table": dataframe(reads=[["n"]])}, outputs={"t": dataframe(columns=[["n"]])})(
         lambda table: seen.append(list(table.columns)) or table
     )
-    from annchain import get_step
+    from annchained import get_step
 
     get_step("peek_table")(counts)
     assert seen == [["n"]]
@@ -285,14 +285,14 @@ def test_numpy_parameters_and_up_front_write_checks(base, tmp_path):
     Plan({"hid": str(base)}, steps, write={"hid": tmp_path / "out.zarr"}).run()
     assert zarr.open_group(tmp_path / "out.zarr").attrs["annchain"]["step"]["plan"]["steps"][0]["n_comps"] == 2
     with pytest.raises(FileExistsError, match="written once"):
-        from annchain import run_step
+        from annchained import run_step
 
         run_step("select", {"adata": base}, {"selected": base}, {"axis": "var", "names": ["m0"]})
     assert ad.read_zarr(base).n_vars == 6
 
 
 def test_select_masks_are_fields_checked_before_running(adata, base):
-    from annchain.steps import select
+    from annchained.steps import select
 
     assert list(select(adata, axis="var", mask=A.var["shared"]).var_names) == ["m0", "m1", "m3", "m5"]
     with pytest.raises(TypeError, match="JSON lists"):
@@ -330,8 +330,8 @@ def test_cli_chain_input_can_be_a_view(base, tmp_path):
 
 @pytest.mark.parametrize("suffix", [".zarr", ".h5ad"])
 def test_materialize_refuses_raw(adata, tmp_path, suffix):
-    from annchain import run_step
-    from annchain.steps import materialize
+    from annchained import run_step
+    from annchained.steps import materialize
 
     adata.raw = adata.copy()
     with pytest.raises(ValueError, match=r"AnnData\.raw"):
@@ -361,7 +361,7 @@ def test_backed_named_embedding(adata, tmp_path):
 
 
 def test_step_rejects_wrong_mask_axis(adata):
-    from annchain.steps import add_zscore
+    from annchained.steps import add_zscore
 
     with pytest.raises(ValueError, match="mask_obs is a obs field"):
         add_zscore(adata, use=X, out=["layers", "z"], mask_obs=["var", "shared"])

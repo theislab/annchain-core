@@ -3,12 +3,12 @@
 See ``docs/design.md``.
 """
 
-from annchain import steps
-from annchain._fields import X
-from annchain._io import View, open_view
-from annchain._plan import Chain, Plan, PlanError, PlanStep, Target
-from annchain._run import run_step
-from annchain._step import ALL, Declaration, anndata, dataframe, declare, get_step, same_as, step
+from annchained import steps
+from annchained._fields import X
+from annchained._io import View, open_view
+from annchained._plan import Chain, Plan, PlanError, PlanStep, Target
+from annchained._run import run_step
+from annchained._step import ALL, Declaration, anndata, dataframe, declare, get_step, same_as, step
 
 __all__ = [
     "ALL",
