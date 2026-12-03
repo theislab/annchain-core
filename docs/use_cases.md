@@ -140,28 +140,24 @@ AnnData with the ordered run paths in `uns["run_locations"]`. `merge_runs` binds
 the merged collection’s path in `uns["collection_path"]`. Run both plans where those paths are accessible,
 for example in one Slurm allocation when using node-local scratch.
 
-The benchmark runs `sortedmeans` after the sort to check the means. Plates 1, 2 and 4 (20.5 million cells,
-X 67 GB on disk), 22 runs, 29 batches, one task of 8 CPUs:
+Plates 1, 2 and 4 (20.5 million cells, X 67 GB on disk), 22 runs, 29 batches, one task of 8 CPUs:
 
-  | grouping                                    | pass 1: sorted runs | pass 2: merge                      | means from the sorted copy |
-  | ------------------------------------------- | ------------------- | ---------------------------------- | -------------------------- |
-  | drug (the plates are already in drug order) | 27.7 min, 62.1 GB   | 17.4 min, 48.5 GB, 107 range reads | 12.7 min, 9.7 GB           |
-  | 380 groups at random, the worst case        | 26.5 min, 57.9 GB   | 80.9 min, 48.2 GB, 638 range reads | 13.0 min, 2.3 GB           |
+  | grouping                                    | pass 1: sorted runs | pass 2: merge                      |
+  | ------------------------------------------- | ------------------- | ---------------------------------- |
+  | drug (the plates are already in drug order) | 27.7 min, 62.1 GB   | 17.4 min, 48.5 GB, 107 range reads |
+  | 380 groups at random, the worst case        | 26.5 min, 57.9 GB   | 80.9 min, 48.2 GB, 638 range reads |
 
-The drug means are the summed means exactly (same checksum, largest difference 0); the random grouping’s means add up
-to the same total. The drug arm sorts almost nothing: the three plates hold 281 runs of one drug, so each batch reads
-about four runs. With random groups every batch reads every run (22 x 29 ranges). It reads the same bytes in six times
-as many ranges, and takes 4.7 times as long.
+The three plates hold 281 stretches of cells with the same drug, so each output batch reads about four runs.
+With random groups every batch reads every run (22 x 29 ranges). It reads the same bytes in six times as many
+ranges and takes 4.7 times as long.
 
 On 250,000 rows from plate 1 with 380 random groups, 9 runs and 12 batches (job 44215361), the merge went from
 77.1 s to 31.6 s with the same 64-row chunks. Assembly went from 56.0 s to 6.1 s. The merge copies sparse segments
 directly into the output CSR arrays and gathers observation rows after concatenating one span per run. With 1,024-row
 chunks, the updated merge took 27.1 s. The timing comparison uses 256 MB runs and batches.
 
-For means alone, sorting is the slow way. It takes 58 to 120 minutes, about 60 GB of memory and twice X on local disk.
-The summed partials take 9.2 minutes and 4.6 GB. Memory follows the run and batch sizes (`SORT_RUN_SIZE`,
-`SORT_BATCH_SIZE`). The sorted copy pays when it is read by group many times: each group’s rows are one contiguous
-range.
+The sort uses about 60 GB of memory and holds two copies of X on local disk. Memory follows the run and batch
+sizes (`SORT_RUN_SIZE`, `SORT_BATCH_SIZE`). The sorted collection stores each group’s rows in a contiguous range.
 
 **Synthetic data** (1,000 genes, 5% non-zero, 50 groups, with a PCA; median of 3 warm runs on one node):
 
