@@ -11,10 +11,10 @@ import pytest
 import scipy.sparse as sp
 import zarr
 
-import annchain._plan as plan_module
-from annchain import Plan, PlanError, PlanStep, X, anndata, dataframe, run_step, step
-from annchain._io import write_dataframe
-from annchain._plan import _fingerprint
+import annchained._plan as plan_module
+from annchained import Plan, PlanError, PlanStep, X, anndata, dataframe, run_step, step
+from annchained._io import write_dataframe
+from annchained._plan import _fingerprint
 
 given: dict = {}
 

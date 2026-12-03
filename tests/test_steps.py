@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 from anndata.acc import A
 
-from annchain import X, anndata, step
-from annchain._fields import afield
-from annchain.steps import (
+from annchained import X, anndata, step
+from annchained._fields import afield
+from annchained.steps import (
     add_mask,
     add_normalized,
     add_pca,

@@ -1,9 +1,9 @@
 """Built-in steps. ``add_*`` only add fields; ``select`` and ``materialize`` make a new AnnData."""
 
-from annchain.steps._fitted import add_pca, add_whitening, add_zscore
-from annchain.steps._labels import add_mask, add_split_labels
-from annchain.steps._normalize import add_normalized
-from annchain.steps._ops import materialize, select, sort
+from annchained.steps._fitted import add_pca, add_whitening, add_zscore
+from annchained.steps._labels import add_mask, add_split_labels
+from annchained.steps._normalize import add_normalized
+from annchained.steps._ops import materialize, select, sort
 
 __all__ = [
     "add_mask",

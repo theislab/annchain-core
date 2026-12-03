@@ -1,12 +1,12 @@
-"""``annchain``: steps and chains from a shell or a workflow engine.
+"""``annchained``: steps and chains from a shell or a workflow engine.
 
-  annchain run STEP --input NAME BASE [STORE ...] ... -o NAME=OUT.zarr ... [--set KEY=VALUE ...]
-  annchain decl STEP [--set KEY=VALUE ...]
-  annchain check CHAIN.yml
-  annchain chain -f CHAIN.yml [--plan PLAN] [--input NAME=VALUE ...] [--write NAME=VALUE ...]
-  annchain chain --input NAME=PATH ... [--write NAME=PATH ...] then STEP KEY=VALUE ... then STEP ...
-  annchain fields BASE [STORE ...]
-  annchain list
+  annchained run STEP --input NAME BASE [STORE ...] ... -o NAME=OUT.zarr ... [--set KEY=VALUE ...]
+  annchained decl STEP [--set KEY=VALUE ...]
+  annchained check CHAIN.yml
+  annchained chain -f CHAIN.yml [--plan PLAN] [--input NAME=VALUE ...] [--write NAME=VALUE ...]
+  annchained chain --input NAME=PATH ... [--write NAME=PATH ...] then STEP KEY=VALUE ... then STEP ...
+  annchained fields BASE [STORE ...]
+  annchained list
 
 VALUEs are YAML, so a field is its JSON list: --set out='[obsm, pca]', use='[layers, null]' for X. In an inline chain, a
 KEY naming one of the step's inputs binds it to an object: add_pca adata=hid use='[layers, null]' out='[obsm, pca]'.
@@ -25,11 +25,11 @@ from pathlib import Path
 
 import yaml
 
-from annchain._fields import show
-from annchain._io import View
-from annchain._plan import Chain, Plan, PlanError, PlanStep, Target, _is_ref, _targets
-from annchain._run import run_step
-from annchain._step import declare, get_step, installed, spec_of
+from annchained._fields import show
+from annchained._io import View
+from annchained._plan import Chain, Plan, PlanError, PlanStep, Target, _is_ref, _targets
+from annchained._run import run_step
+from annchained._step import declare, get_step, installed, spec_of
 
 
 def _pairs(items: list[str], what: str) -> dict:
@@ -67,13 +67,13 @@ def _inline(tokens: list[str]) -> list[PlanStep]:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Run the ``annchain`` command."""
+    """Run the ``annchained`` command."""
     argv = sys.argv[1:] if argv is None else argv
     tokens = argv[argv.index("then") + 1 :] if "then" in argv else []
     argv = argv[: argv.index("then")] if "then" in argv else argv
 
     parser = argparse.ArgumentParser(
-        prog="annchain", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        prog="annchained", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sets = lambda p: p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")

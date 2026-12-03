@@ -3,7 +3,7 @@ build-backend = "hatchling.build"
 requires = [ "hatchling" ]
 
 [project]
-name = "annchain"
+name = "annchained"
 version = "0.0.1"
 description = "Chained steps on AnnData that declare the fields they read and write, and write only those"
 readme = "README.md"
@@ -41,9 +41,9 @@ dependencies = [
 ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://annchain.readthedocs.io/"
-urls.Homepage = "https://github.com/theislab/annchain"
-urls.Source = "https://github.com/theislab/annchain"
-scripts.annchain = "annchain._cli:main"
+urls.Homepage = "https://github.com/theislab/annchained"
+urls.Source = "https://github.com/theislab/annchained"
+scripts.annchained = "annchained._cli:main"
 
 [dependency-groups]
 dev = [
@@ -153,7 +153,7 @@ strict = true
 testpaths = [ "tests" ]
 
 [tool.coverage]
-run.source = [ "annchain" ]
+run.source = [ "annchained" ]
 run.omit = [
   "**/test_*.py",
 ]

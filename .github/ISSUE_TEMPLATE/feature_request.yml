@@ -1,5 +1,5 @@
 name: Feature request
-description: Propose a new feature for annchain
+description: Propose a new feature for annchained
 labels: enhancement
 body:
   - type: textarea

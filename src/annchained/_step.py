@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from typing import Any
 
-from annchain._fields import afield, cfield, show
+from annchained._fields import afield, cfield, show
 
 ATTR = "__annchain__"
 ALL = "*"
@@ -139,7 +139,7 @@ def step(
 
         @functools.wraps(fn)
         def call(*args, **kwargs):
-            from annchain._run import apply
+            from annchained._run import apply
 
             if len(args) > len(inputs):
                 raise TypeError(f"{name} takes the inputs {list(inputs)} positionally, got {len(args)} arguments")
@@ -155,17 +155,19 @@ def step(
 
 
 def get_step(name_or_fn: str | Callable) -> Callable:
-    """A registered step by name (built-ins, then the ``annchain.steps`` entry points), or a step itself."""
+    """A registered step by name (built-ins, then the ``annchained.steps`` entry points), or a step itself."""
     if callable(name_or_fn):
         if not hasattr(name_or_fn, ATTR):
-            raise TypeError(f"{name_or_fn!r} is not declared with @annchain.step")
+            raise TypeError(f"{name_or_fn!r} is not declared with @annchained.step")
         return name_or_fn
-    import annchain.steps  # noqa: F401  (registers the built-ins)
+    import annchained.steps  # noqa: F401  (registers the built-ins)
 
     if name_or_fn not in STEPS:
-        for ep in entry_points(group="annchain.steps"):
-            if ep.name == name_or_fn:
+        for group in ("annchained.steps", "annchain.steps"):
+            for ep in entry_points(group=group, name=name_or_fn):
                 ep.load()
+            if name_or_fn in STEPS:
+                break
     if name_or_fn not in STEPS:
         raise KeyError(f"no step {name_or_fn!r}; installed: {installed()}")
     return STEPS[name_or_fn]
@@ -177,11 +179,13 @@ def spec_of(fn: Callable) -> Spec:
 
 
 def installed() -> list[str]:
-    """The names of every step: the built-ins and those of the ``annchain.steps`` entry points."""
-    import annchain.steps  # noqa: F401
+    """The names of every step: the built-ins and those of the ``annchained.steps`` entry points."""
+    import annchained.steps  # noqa: F401
 
-    for ep in entry_points(group="annchain.steps"):
-        ep.load()
+    for group in ("annchained.steps", "annchain.steps"):
+        for ep in entry_points(group=group):
+            if ep.name not in STEPS:
+                ep.load()
     return sorted(STEPS)
 
 

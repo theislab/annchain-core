@@ -1,9 +1,9 @@
-# annchain
+# annchained
 
 [![Tests][badge-tests]][tests]
 [![Documentation][badge-docs]][documentation]
 
-[badge-tests]: https://img.shields.io/github/actions/workflow/status/theislab/annchain/test.yaml?branch=main
+[badge-tests]: https://img.shields.io/github/actions/workflow/status/theislab/annchained/test.yaml?branch=main
 [badge-docs]: https://app.readthedocs.org/projects/annchain/badge/
 
 Chained steps on AnnData that declare the fields they read and write, and write only those.
@@ -13,10 +13,10 @@ Chained steps on AnnData that declare the fields they read and write, and write 
 - Fields are `anndata.acc` JSON lists everywhere: `["obsm", "pca"]`, `["layers", null]` for X.
 - A chain is checked as a whole before anything runs: every read provided, nothing overwritten, no unknown
   parameter.
-- The same step runs in Python (in memory, like scanpy), from the `annchain` command, or as a workflow task.
+- The same step runs in Python (in memory, like scanpy), from the `annchained` command, or as a workflow task.
 
 ```bash
-annchain chain --input hid=data/hid.zarr --write hid=prep.zarr \
+annchained chain --input hid=data/hid.zarr --write hid=prep.zarr \
   then add_split_labels adata=hid group_by='[drug]' out='[obs, split]' \
   then add_mask adata=hid use='[obs, split]' values='[train]' out='[obs, is_fit]' \
   then add_pca adata=hid use='[layers, null]' mask_obs='[obs, is_fit]' out='[obsm, pca]'
@@ -32,7 +32,7 @@ in particular, the [API documentation][].
 ## Installation
 
 <!-- TODO  - replace dev version with PyPI version once released -->
-Add `git+https://github.com/theislab/annchain.git` to your dependencies.
+Add `git+https://github.com/theislab/annchained.git` to your dependencies.
 
 For more details, see the [installation][] section in the docs.
 
@@ -49,11 +49,11 @@ If you found a bug, please use the [issue tracker][].
 
 > t.b.a
 
-[quickstart]: https://github.com/theislab/annchain/blob/main/docs/quickstart.md
-[design]: https://github.com/theislab/annchain/blob/main/docs/design.md
+[quickstart]: https://github.com/theislab/annchained/blob/main/docs/quickstart.md
+[design]: https://github.com/theislab/annchained/blob/main/docs/design.md
 [scverse discourse]: https://discourse.scverse.org/
-[issue tracker]: https://github.com/theislab/annchain/issues
-[tests]: https://github.com/theislab/annchain/actions/workflows/test.yaml
+[issue tracker]: https://github.com/theislab/annchained/issues
+[tests]: https://github.com/theislab/annchained/actions/workflows/test.yaml
 [documentation]: https://annchain.readthedocs.io
 [installation]: https://annchain.readthedocs.io/page/installation.html
 [changelog]: https://annchain.readthedocs.io/page/changelog.html

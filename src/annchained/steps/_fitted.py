@@ -9,8 +9,8 @@ from __future__ import annotations
 import numpy as np
 import scipy.sparse as sp
 
-from annchain._fields import Field, get, mask, put
-from annchain._step import anndata, step
+from annchained._fields import Field, get, mask, put
+from annchained._step import anndata, step
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 
