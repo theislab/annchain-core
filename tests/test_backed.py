@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from annchain import Plan, PlanStep, View, X, anndata, run_step, step
-from annchain.steps import add_mask, add_pca
+from annchained import Plan, PlanStep, View, X, anndata, run_step, step
+from annchained.steps import add_mask, add_pca
 
 
 @pytest.mark.parametrize("layout", ["csr", "csc", "dense_rows", "dense_tiles"])

@@ -9,11 +9,11 @@ import pandas as pd
 import pytest
 from anndata.acc import A
 
-import annchain._step
-from annchain import Plan, PlanError, PlanStep, View, X, anndata, dataframe, run_step, step
-from annchain._cli import main
-from annchain.steps import add_mask, add_split_labels, add_whitening, add_zscore
-from annchain.steps._labels import assign
+import annchained._step
+from annchained import Plan, PlanError, PlanStep, View, X, anndata, dataframe, run_step, step
+from annchained._cli import main
+from annchained.steps import add_mask, add_split_labels, add_whitening, add_zscore
+from annchained.steps._labels import assign
 
 
 @step("zero_x", inputs={"adata": anndata(reads=["use"])}, outputs={"adata": anndata(writes=["out"])})
@@ -118,9 +118,9 @@ def test_installed_steps_include_entry_points(monkeypatch, capsys):
             lambda adata, *, out: None
         )
 
-    ep = EntryPoint("from_a_package", "x:y", "annchain.steps")
+    ep = EntryPoint("from_a_package", "x:y", "annchained.steps")
     monkeypatch.setattr(EntryPoint, "load", lambda self: load())
-    monkeypatch.setattr(annchain._step, "entry_points", lambda group: [ep])
+    monkeypatch.setattr(annchained._step, "entry_points", lambda group, **kwargs: [ep])
     main(["list"])
     assert "from_a_package" in capsys.readouterr().out.split()
 

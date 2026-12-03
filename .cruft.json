@@ -4,13 +4,13 @@
   "checkout": null,
   "context": {
     "cookiecutter": {
-      "project_name": "annchain",
-      "package_name": "annchain",
+      "project_name": "annchained",
+      "package_name": "annchained",
       "project_description": "Chained steps on AnnData that declare the fields they read and write, and write only those",
       "author_full_name": "Selman Ozleyen",
       "author_email": "syozleyen@gmail.com",
       "github_user": "theislab",
-      "github_repo": "annchain",
+      "github_repo": "annchained",
       "license": "BSD 3-Clause License",
       "ide_integration": false,
       "issue_categorization": "labels",

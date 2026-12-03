@@ -3,8 +3,8 @@
 A step declares the fields it reads and writes; the engine gives it only those and keeps only what it declared.
 
 ```python
-import annchain
-from annchain.steps import add_mask, add_pca, add_split_labels
+import annchained
+from annchained.steps import add_mask, add_pca, add_split_labels
 
 # in memory, like scanpy: written into the AnnData, checked
 add_split_labels(adata, group_by=["drug"], shared={"drug": "control"}, out=["obs", "split"])
@@ -26,9 +26,9 @@ write: {hid: prep/hid.prep.zarr}
 ```
 
 ```bash
-annchain check chain.yml
-annchain chain -f chain.yml
-annchain fields data/hid.zarr prep/hid.prep.zarr   # where each field is
+annchained check chain.yml
+annchained chain -f chain.yml
+annchained fields data/hid.zarr prep/hid.prep.zarr   # where each field is
 ```
 
 Write only what you need, and split work into plans that pass data through their stores. Each plan runs in memory;
@@ -52,12 +52,12 @@ plans:
 ```
 
 ```bash
-annchain chain -f chain.yml                 # both plans
-annchain chain -f chain.yml --plan scaled   # one plan, e.g. as one workflow task
+annchained chain -f chain.yml                 # both plans
+annchained chain -f chain.yml --plan scaled   # one plan, e.g. as one workflow task
 ```
 
 Training code reads the base and its output stores as one AnnData, arrays left on disk:
-`annchain.open_view("data/hid.zarr", ["prep/hid.prep.zarr"], A.X, A.obsm["pca"], A.obs["split"])`.
+`annchained.open_view("data/hid.zarr", ["prep/hid.prep.zarr"], A.X, A.obsm["pca"], A.obs["split"])`.
 
 The {doc}`design <design>` explains the model behind this; the {doc}`API reference <api>` lists every function.
 
@@ -77,9 +77,9 @@ steps:
 write: {sorted: ordered.zarr}
 ```
 
-`Plan.run()` and `annchain chain` execute eagerly. Removing `write:` keeps
+`Plan.run()` and `annchained chain` execute eagerly. Removing `write:` keeps
 the result in the Python return value; adding it also persists the named result.
 A whole-object step such as sort needs the object in memory. To persist between
-steps, run them individually with `annchain run` or as separate Nextflow tasks.
+steps, run them individually with `annchained run` or as separate Nextflow tasks.
 For training, `open_view(..., backed=True)` keeps eligible Zarr arrays on disk;
 `backed=False` loads the requested fields into memory.
