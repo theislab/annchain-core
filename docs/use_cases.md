@@ -1,8 +1,8 @@
 # Use cases
 
-Four analyses written as annchained chains, each with what exists today and what it still needs. The pattern is the same
+Four analyses written as annchain chains, each with what exists today and what it still needs. The pattern is the same
 throughout: the project computes its choices (which genes, which groups are held out) from metadata in its own code and
-writes them into the chain; annchained checks the chain before anything runs; steps pass data in memory within a plan and
+writes them into the chain; annchain checks the chain before anything runs; steps pass data in memory within a plan and
 through stores between plans.
 
 ## 1. Plates, a split, a PCA fitted on the training cells
@@ -15,7 +15,7 @@ picks the test and validation drugs once and writes them into each plate’s `ad
 same labels on every plate, so no plate needs another’s data.
 
 The PCA must see every plate’s training cells, so one step reads all plates. With the plates lazy, that is scanpy’s PCA
-on a dask concatenation of their training rows: dask makes the per-plate passes, so annchained needs no PCA steps of its
+on a dask concatenation of their training rows: dask makes the per-plate passes, so annchain needs no PCA steps of its
 own:
 
 ```yaml
@@ -59,7 +59,7 @@ steps:
 write: {panel: prep/panel.zarr}
 ```
 
-The training command opens the result as one AnnData with `annchained.open_view`, X and the graphs left on disk, and
+The training command opens the result as one AnnData with `annchain.open_view`, X and the graphs left on disk, and
 builds its batches (geome’s tile loader) from it.
 
 - Exists: `select`, `add_normalized`, `add_pca`, `add_split_labels`, the chain; `add_neighbors` and
@@ -140,7 +140,7 @@ AnnData with the ordered run paths in `uns["run_locations"]`. `merge_runs` binds
 the merged collection’s path in `uns["collection_path"]`. Run both plans where those paths are accessible,
 for example in one Slurm allocation when using node-local scratch.
 
-To run both plans on generated data, use `uv run python examples/out_of_core.py sort /tmp/annchained-sort-demo`
+To run both plans on generated data, use `uv run python examples/out_of_core.py sort /tmp/annchain-sort-demo`
 from the annchain-bench checkout. The command prints the merged collection’s path and reads back its group index.
 
 Plates 1, 2 and 4 (20.5 million cells, X 67 GB on disk), 22 runs, 29 batches, one task of 8 CPUs:
@@ -191,7 +191,7 @@ within one job, not across nodes. Raw results: annchain-bench’s `results/`.
 ## 5. Stack sparse plates out of core
 
 Make one AnnData Zarr store from several plates with CSR `X` and the same ordered variable names.
-From the annchain-bench checkout, run `uv run python examples/out_of_core.py concat /tmp/annchained-concat-demo`.
+From the annchain-bench checkout, run `uv run python examples/out_of_core.py concat /tmp/annchain-concat-demo`.
 
 1. Read the input row pointers (`indptr`) in slices. Add the number of stored values in the preceding
    plates to each pointer and write the resulting pointers to the output.

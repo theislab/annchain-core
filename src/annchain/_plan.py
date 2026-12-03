@@ -21,8 +21,8 @@ import anndata as ad
 import pandas as pd
 import yaml
 
-from annchained._fields import RAW_ERROR, Field, afield, columns_of, fields_of, get, put, show
-from annchained._io import (
+from annchain._fields import RAW_ERROR, Field, afield, columns_of, fields_of, get, put, show
+from annchain._io import (
     View,
     _fingerprint,
     _paths,
@@ -35,8 +35,8 @@ from annchained._io import (
     write_dataframe,
     write_store,
 )
-from annchained._run import call
-from annchained._step import ALL, Declaration, _plain, declare, get_step, same_as, spec_of
+from annchain._run import call
+from annchain._step import ALL, Declaration, _plain, declare, get_step, same_as, spec_of
 
 
 class PlanError(ValueError):
@@ -153,7 +153,7 @@ class Plan:
         """A plan from YAML; relative paths are relative to the file. A file of several plans is a :class:`Chain`."""
         d = yaml.safe_load(Path(path).read_text())
         if "plans" in d:
-            raise ValueError(f"{path} holds several plans; load it with annchained.Chain.load")
+            raise ValueError(f"{path} holds several plans; load it with annchain.Chain.load")
         return cls.from_dict(d, Path(path).parent)
 
     def to_dict(self, relative_to: str | Path | None = None) -> dict:
@@ -187,7 +187,7 @@ class Plan:
     def _meta(src) -> _Obj:
         """What the planner sees of an input."""
         if _is_ref(src):
-            raise ValueError(f"is plan {src.get('plan')!r}'s; run this plan within an annchained.Chain")
+            raise ValueError(f"is plan {src.get('plan')!r}'s; run this plan within an annchain.Chain")
         if isinstance(src, ad.AnnData):
             return _Obj("anndata", fields_of(src), src.raw is not None)
         if isinstance(src, pd.DataFrame):

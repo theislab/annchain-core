@@ -1,6 +1,6 @@
 # Installation
 
-annchained needs Python {{ requires_python }}.
+annchain needs Python {{ requires_python }}.
 We recommend [uv][], which installs Python for you and keeps each project’s dependencies in their own virtual environment.
 
 <!--
@@ -13,7 +13,7 @@ Install the latest release from [PyPI][]:
 :sync: uv
 
 ```bash
-uv add annchained
+uv add annchain
 ```
 
 ::::
@@ -22,13 +22,13 @@ uv add annchained
 :sync: pip
 
 ```bash
-pip install annchained
+pip install annchain
 ```
 
 ::::
 :::::
 
-[pypi]: https://pypi.org/project/annchained
+[pypi]: https://pypi.org/project/annchain
 -->
 
 ## Development version
@@ -40,7 +40,7 @@ Install the latest development version from GitHub:
 :sync: uv
 
 ```bash
-uv add git+https://github.com/theislab/annchained.git
+uv add git+https://github.com/theislab/annchain.git
 ```
 ::::
 
@@ -48,17 +48,17 @@ uv add git+https://github.com/theislab/annchained.git
 :sync: pip
 
 ```bash
-pip install git+https://github.com/theislab/annchained.git
+pip install git+https://github.com/theislab/annchain.git
 ```
 ::::
 :::::
 
 ## Zarr writes
 
-Annchained installs zarrs and uses its codec pipeline when writing Zarr v3 outputs.
+Annchain installs zarrs and uses its codec pipeline when writing Zarr v3 outputs.
 AnnData chooses chunks and shards automatically for eligible arrays, including sparse matrix components.
 The [zarrs documentation](https://github.com/zarrs/zarrs-python) describes codec fallback behavior.
 
-To work on annchained itself, see {doc}`contributing`.
+To work on annchain itself, see {doc}`contributing`.
 
 [uv]: https://docs.astral.sh/uv/

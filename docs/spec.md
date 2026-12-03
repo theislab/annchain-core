@@ -1,12 +1,12 @@
-# annchained specification
+# annchain specification
 
 Version 0.3, draft, December 2026.
 
-This document states what annchained guarantees and what it requires of the steps it runs: where data passes as files
+This document states what annchain guarantees and what it requires of the steps it runs: where data passes as files
 and where in memory, in which form a step receives it, who converts it, and what an implementation of a step must
 satisfy. The design document explains why; this one says what must hold. Where they disagree, this one wins.
 
-annchained reuses the scverse stack rather than defining its own: elements are what anndata reads and writes, data on
+annchain reuses the scverse stack rather than defining its own: elements are what anndata reads and writes, data on
 disk reaches streaming steps as dask arrays from anndata’s lazy reader, and steps compute with scanpy,
 fast-array-utils and dask. Where this document leaves something to those libraries, it behaves as they do.
 
@@ -37,7 +37,7 @@ Appendix A lists where the current implementation does not conform; Appendix B l
 - **Plan**: inputs, steps and write targets, run in one process. **Chain**: named plans, a later one reading what an
   earlier one wrote. **Target**: a path, with the fields written there, or without fields (§8.3). **Intermediate**: a
   field a plan adds to an input AnnData that no target takes, or a new object no target takes.
-- **Engine**: the code that runs steps: a plan run, a single-step run (`annchained run`), a direct call. **Planner**: the
+- **Engine**: the code that runs steps: a plan run, a single-step run (`annchain run`), a direct call. **Planner**: the
   code that checks a plan or chain before anything runs.
 - **Form**: how an array element reaches a step: *in memory* (numpy or scipy sparse) or *lazy* (a dask array).
 
@@ -47,7 +47,7 @@ Appendix A lists where the current implementation does not conform; Appendix B l
   `anndata.acc` reference MAY be given instead; a reference into part of an element (`A.obsm["pca"][:, 0]`) means the
   whole element. A dotted string (`"obsm.pca"`) MUST be refused.
 - A mask is an `obs` or `var` field of numpy dtype `bool`. The implementation taking it MUST refuse anything else,
-  pandas' nullable `boolean` included (annchained's `mask` helper does). The planner does not check it.
+  pandas' nullable `boolean` included (annchain's `mask` helper does). The planner does not check it.
 - A new DataFrame's columns are declared from the parameters, so they cannot depend on the data: a result with one
   column per gene or per group is an AnnData. A DataFrame's index and column names MUST be unique strings, and its
   index name MUST NOT be a column name (anndata's dataframe encoding has no other).
@@ -62,7 +62,7 @@ Appendix A lists where the current implementation does not conform; Appendix B l
 - A base given to a chain MUST NOT be written to. Every store a plan or step writes is written once and never
   changed.
 
-- Every store annchained writes MUST carry, in its root group attrs under the key `annchain`:
+- Every store annchain writes MUST carry, in its root group attrs under the key `annchain`:
   - an output store: `{"fields": [...], "base": H, "step": S}`;
   - a new object, AnnData or DataFrame: `{"step": S}`.
 
@@ -135,12 +135,12 @@ otherwise has no effect (§5.2). 5 cannot be checked.
 
 ### 6.1 Files and memory
 
-  | between                              | data passes                                                  | decided by                   |
-  | ------------------------------------ | ------------------------------------------------------------ | ---------------------------- |
-  | two plans                            | as files: the earlier plan’s targets, read by the later plan | the chain, by its plans      |
-  | two steps of one plan                | in memory: the plan’s objects, given to each step as in §5.2 | the engine                   |
-  | the engine and a step                | in memory, or lazy if the step accepts it (§6.3)             | the declaration and the plan |
-  | a single-step run (`annchained run`) | files in, files out                                          | the workflow calling it      |
+  | between                            | data passes                                                  | decided by                   |
+  | ---------------------------------- | ------------------------------------------------------------ | ---------------------------- |
+  | two plans                          | as files: the earlier plan’s targets, read by the later plan | the chain, by its plans      |
+  | two steps of one plan              | in memory: the plan’s objects, given to each step as in §5.2 | the engine                   |
+  | the engine and a step              | in memory, or lazy if the step accepts it (§6.3)             | the declaration and the plan |
+  | a single-step run (`annchain run`) | files in, files out                                          | the workflow calling it      |
 
 - A plan MUST write no store but its targets (under their temporary names, §4), and those only after its last step
   has succeeded. It MUST NOT write a value and read it back.
@@ -249,7 +249,7 @@ The engine converts between forms; a step converts within one. Precisely:
 ### 8.4 Resume
 
 - A plan records, with each target, `{"plan": P, "read": R}`: `P` the plan as data, `R` for each input the
-  fingerprints of the stores it read. A store's fingerprint is what annchained recorded wrote it, if anything;
+  fingerprints of the stores it read. A store's fingerprint is what annchain recorded wrote it, if anything;
   otherwise its base hash for an AnnData, or for a DataFrame `{"index": <the base hash of its index with no var
   names>, "columns": <its sorted column names>}`.
 - A plan is **done** when all its targets exist and each records this `P` and `R`. A done plan MUST be skipped.
@@ -306,7 +306,7 @@ These rules bind any mechanism for registering a second implementation of a step
 Each could reasonably go the other way.
 
 - The lazy form is dask, from anndata's lazy reader, rather than zarr arrays or anndata's backed sparse datasets; it
-  is what scanpy and dask take, so steps reuse them instead of streaming by hand. `annchained.open_view` still returns
+  is what scanpy and dask take, so steps reuse them instead of streaming by hand. `annchain.open_view` still returns
   zarr arrays and backed sparse datasets, for training loaders (annbatch) that read those.
 - `.h5ad` bases are read into memory, though anndata's lazy reader could read them lazily.
 - The engine never changes dtype, sparse layout or chunking (§7), and writes with anndata's defaults (§6.5).

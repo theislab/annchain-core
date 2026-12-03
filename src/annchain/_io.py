@@ -20,7 +20,7 @@ import pandas as pd
 import zarr
 from anndata.experimental import read_elem_lazy
 
-from annchained._fields import RAW_ERROR, Field, X, afield, put, show
+from annchain._fields import RAW_ERROR, Field, X, afield, put, show
 
 
 def _read(elem) -> Any:
@@ -273,7 +273,7 @@ def _paths(src: Any) -> list[str]:
 def _fingerprint(path: str) -> Any:
     """What resume knows of a store a plan read.
 
-    What an annchained store records wrote it, else (a base) its obs and var names. A base is never rewritten in place
+    What an annchain store records wrote it, else (a base) its obs and var names. A base is never rewritten in place
     (design §3); one with other names is another base.
     """
     if not Path(path).exists():
