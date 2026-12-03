@@ -156,6 +156,14 @@ On 250,000 rows from plate 1 with 380 random groups, 9 runs and 12 batches (job 
 directly into the output CSR arrays and gathers observation rows after concatenating one span per run. With 1,024-row
 chunks, the updated merge took 27.1 s. The timing comparison uses 256 MB runs and batches.
 
+At full size the old merge lost its time the same way. Job 44215235 merged the random arm’s runs twice on one node.
+Through zarr’s codec pipeline, assembly took 61 of the 69 minutes. Through zarrs it took 60 of 61 minutes, with the
+reads and writes running behind it. zarrs cut the read threads’ time from 6.6 hours to 18 minutes and the writer’s from
+66 to 8 minutes, but the wall time could not show this while assembly held the main thread. The updated merge, run as
+the chain’s `merge_runs` (zarrs, job 44215417, on another node), merged the same 22 runs into 29 batches in 10.9
+minutes: assembly 8.3 minutes, the writer 9.6 minutes, the read threads 19 minutes in all, with a peak of 44.7 GB. That
+is faster than the old merge of the drug arm (17.4 min); the drug arm has not been rerun with the updated merge.
+
 The sort uses about 60 GB of memory and holds two copies of X on local disk. Memory follows the run and batch
 sizes (`SORT_RUN_SIZE`, `SORT_BATCH_SIZE`). The sorted collection stores each group’s rows in a contiguous range.
 
