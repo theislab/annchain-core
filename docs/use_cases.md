@@ -125,6 +125,27 @@ The two forms give the same means (same checksum). Memory per process is the sam
 million cells (X alone would be about 50 GB in memory); the time difference is the parallel pass 1: 2.2x on three
 plates, and about 8x on twelve (95 task-minutes against 12 minutes).
 
+**By sorting** (annchain-bench’s `tahoe.py runs`, `mergeruns` and `sortedmeans`; job 44210795). The same means, from a
+copy of X sorted by group: a two-pass external merge sort on node-local disk. Pass 1 is annbatch’s
+`DatasetCollection.add_adatas(groupby=...)`: the rows cut into runs of 8 GB, each sorted by group. Pass 2 merges the
+runs into batches of 8 GB, reading one contiguous range per run per batch, the next batch read while this one is
+written. Plates 1, 2 and 4 (20.5 million cells, X 67 GB on disk), 22 runs, 29 batches, one task of 8 CPUs:
+
+  | grouping                                    | pass 1: sorted runs | pass 2: merge                      | means from the sorted copy |
+  | ------------------------------------------- | ------------------- | ---------------------------------- | -------------------------- |
+  | drug (the plates are already in drug order) | 27.7 min, 62.1 GB   | 17.4 min, 48.5 GB, 107 range reads | 12.7 min, 9.7 GB           |
+  | 380 groups at random, the worst case        | 26.5 min, 57.9 GB   | 80.9 min, 48.2 GB, 638 range reads | 13.0 min, 2.3 GB           |
+
+The drug means are the summed means exactly (same checksum, largest difference 0); the random grouping’s means add up
+to the same total. The drug arm sorts almost nothing: the three plates hold 281 runs of one drug, so each batch reads
+about four runs. With random groups every batch reads every run (22 x 29 ranges). It reads the same bytes in six times
+as many ranges, and takes 4.7 times as long. Where that time goes (the 22 reads at once, or the writes) is not measured.
+
+For means alone, sorting is the slow way. It takes 58 to 120 minutes, about 60 GB of memory and twice X on local disk.
+The summed partials take 9.2 minutes and 4.6 GB. Memory follows the run and batch sizes (`SORT_RUN_SIZE`,
+`SORT_BATCH_SIZE`). The sorted copy pays when it is read by group many times: each group’s rows are one contiguous
+range.
+
 **Synthetic data** (1,000 genes, 5% non-zero, 50 groups, with a PCA; median of 3 warm runs on one node):
 
   | cells     | two plans, streaming | one plan, in memory |
