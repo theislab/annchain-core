@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from typing import Any
 
-from annchained._fields import afield, cfield, show
+from annchain._fields import afield, cfield, show
 
 ATTR = "__annchain__"
 ALL = "*"
@@ -139,7 +139,7 @@ def step(
 
         @functools.wraps(fn)
         def call(*args, **kwargs):
-            from annchained._run import apply
+            from annchain._run import apply
 
             if len(args) > len(inputs):
                 raise TypeError(f"{name} takes the inputs {list(inputs)} positionally, got {len(args)} arguments")
@@ -155,15 +155,15 @@ def step(
 
 
 def get_step(name_or_fn: str | Callable) -> Callable:
-    """A registered step by name (built-ins, then the ``annchained.steps`` entry points), or a step itself."""
+    """A registered step by name (built-ins, then the ``annchain.steps`` entry points), or a step itself."""
     if callable(name_or_fn):
         if not hasattr(name_or_fn, ATTR):
-            raise TypeError(f"{name_or_fn!r} is not declared with @annchained.step")
+            raise TypeError(f"{name_or_fn!r} is not declared with @annchain.step")
         return name_or_fn
-    import annchained.steps  # noqa: F401  (registers the built-ins)
+    import annchain.steps  # noqa: F401  (registers the built-ins)
 
     if name_or_fn not in STEPS:
-        for group in ("annchained.steps", "annchain.steps"):
+        for group in ("annchain.steps", "annchained.steps"):
             for ep in entry_points(group=group, name=name_or_fn):
                 ep.load()
             if name_or_fn in STEPS:
@@ -179,10 +179,10 @@ def spec_of(fn: Callable) -> Spec:
 
 
 def installed() -> list[str]:
-    """The names of every step: the built-ins and those of the ``annchained.steps`` entry points."""
-    import annchained.steps  # noqa: F401
+    """The names of every step: the built-ins and those of the ``annchain.steps`` entry points."""
+    import annchain.steps  # noqa: F401
 
-    for group in ("annchained.steps", "annchain.steps"):
+    for group in ("annchain.steps", "annchained.steps"):
         for ep in entry_points(group=group):
             if ep.name not in STEPS:
                 ep.load()

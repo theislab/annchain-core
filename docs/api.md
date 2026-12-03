@@ -3,8 +3,8 @@
 ## Steps
 
 ```{eval-rst}
-.. module:: annchained.steps
-.. currentmodule:: annchained
+.. module:: annchain.steps
+.. currentmodule:: annchain
 
 .. autosummary::
     :toctree: generated
@@ -23,7 +23,7 @@
 ## Declaring steps
 
 ```{eval-rst}
-.. currentmodule:: annchained
+.. currentmodule:: annchain
 
 .. autosummary::
     :toctree: generated
@@ -40,7 +40,7 @@
 ## Chains
 
 ```{eval-rst}
-.. currentmodule:: annchained
+.. currentmodule:: annchain
 
 .. autosummary::
     :toctree: generated
@@ -55,7 +55,7 @@
 ## Stores
 
 ```{eval-rst}
-.. currentmodule:: annchained
+.. currentmodule:: annchain
 
 .. autosummary::
     :toctree: generated

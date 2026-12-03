@@ -8,8 +8,8 @@ import anndata as ad
 import pytest
 import zarr
 
-from annchained import Chain, Plan, PlanError, PlanStep, View, X
-from annchained._cli import main
+from annchain import Chain, Plan, PlanError, PlanStep, View, X
+from annchain._cli import main
 
 FIT = ["obs", "is_fit"]
 

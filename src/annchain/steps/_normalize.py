@@ -4,8 +4,8 @@ from typing import Any
 
 import numpy as np
 
-from annchained._fields import Field, get, put
-from annchained._step import anndata, step
+from annchain._fields import Field, get, put
+from annchain._step import anndata, step
 
 
 @step("add_normalized", inputs={"adata": anndata(reads=["use"])}, outputs={"adata": anndata(writes=["out"])})
