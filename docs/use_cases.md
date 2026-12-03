@@ -125,11 +125,23 @@ The two forms give the same means (same checksum). Memory per process is the sam
 million cells (X alone would be about 50 GB in memory); the time difference is the parallel pass 1: 2.2x on three
 plates, and about 8x on twelve (95 task-minutes against 12 minutes).
 
-**By sorting** (annchain-bench’s `tahoe.py runs`, `mergeruns` and `sortedmeans`; job 44210795). The same means, from a
-copy of X sorted by group: a two-pass external merge sort on node-local disk. Pass 1 is annbatch’s
-`DatasetCollection.add_adatas(groupby=...)`: the rows cut into runs of 8 GB, each sorted by group. Pass 2 merges the
-runs into batches of 8 GB, reading one contiguous range per run per batch, the next batch read while this one is
-written. Plates 1, 2 and 4 (20.5 million cells, X 67 GB on disk), 22 runs, 29 batches, one task of 8 CPUs:
+**By sorting** (annchain-bench, job 44210795). The benchmark builds a copy of X sorted by group with a two-pass
+external merge sort on node-local disk:
+
+1. `tahoe.py runs PLATE... RUNS` uses annbatch’s `DatasetCollection.add_adatas(groupby=...)` to cut the input
+   into 8 GB runs and sort each run by the group column.
+2. `tahoe.py mergeruns RUNS SORTED` walks the groups in order and writes 8 GB output batches. A batch needs
+   at most one contiguous row range from each run. The merge reads ahead while the current batch is written
+   and records each group’s global row interval in `group_index`.
+
+The same two steps are wired together in annchain-bench’s `chains/tahoe_sort.yml`. `make_runs` writes a small
+AnnData with the ordered run paths in `uns["run_locations"]`. `merge_runs` binds it with
+`inputs: {run_manifest: {plan: make_runs}}` and reads the runs from those paths. It writes another AnnData with
+the merged collection’s path in `uns["collection_path"]`. Run both plans where those paths are accessible,
+for example in one Slurm allocation when using node-local scratch.
+
+The benchmark runs `sortedmeans` after the sort to check the means. Plates 1, 2 and 4 (20.5 million cells,
+X 67 GB on disk), 22 runs, 29 batches, one task of 8 CPUs:
 
   | grouping                                    | pass 1: sorted runs | pass 2: merge                      | means from the sorted copy |
   | ------------------------------------------- | ------------------- | ---------------------------------- | -------------------------- |
@@ -139,7 +151,12 @@ written. Plates 1, 2 and 4 (20.5 million cells, X 67 GB on disk), 22 runs, 29 ba
 The drug means are the summed means exactly (same checksum, largest difference 0); the random grouping’s means add up
 to the same total. The drug arm sorts almost nothing: the three plates hold 281 runs of one drug, so each batch reads
 about four runs. With random groups every batch reads every run (22 x 29 ranges). It reads the same bytes in six times
-as many ranges, and takes 4.7 times as long. Where that time goes (the 22 reads at once, or the writes) is not measured.
+as many ranges, and takes 4.7 times as long.
+
+On 250,000 rows from plate 1 with 380 random groups, 9 runs and 12 batches (job 44215361), the merge went from
+77.1 s to 31.6 s with the same 64-row chunks. Assembly went from 56.0 s to 6.1 s. The merge copies sparse segments
+directly into the output CSR arrays and gathers observation rows after concatenating one span per run. With 1,024-row
+chunks, the updated merge took 27.1 s. The timing comparison uses 256 MB runs and batches.
 
 For means alone, sorting is the slow way. It takes 58 to 120 minutes, about 60 GB of memory and twice X on local disk.
 The summed partials take 9.2 minutes and 4.6 GB. Memory follows the run and batch sizes (`SORT_RUN_SIZE`,
