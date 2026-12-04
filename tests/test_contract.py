@@ -12,7 +12,7 @@ import scipy.sparse as sp
 import zarr
 
 import annchain._plan as plan_module
-from annchain import Plan, PlanError, PlanStep, X, anndata, dataframe, run_step, step
+from annchain import Plan, PlanError, PlanStep, X, anndata, dataframe, register_implementation, run_step, step
 from annchain._io import write_dataframe
 from annchain._plan import _fingerprint
 from annchain.types import CPU_ARRAYS, DASK_FORMS
@@ -68,11 +68,13 @@ def two_frames(adata):
 @step(
     "lazy_out",
     inputs={"adata": anndata(reads=[["layers", None]])},
-    accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}},
     outputs={"adata": anndata(writes=["out"])},
 )
 def lazy_out(adata, *, out):
     adata.layers[out[1]] = adata.X  # lazy from disk: must be refused
+
+
+register_implementation(lazy_out, accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}})
 
 
 def test_the_engine_refuses_what_breaks_the_contract(adata, base, tmp_path):
@@ -152,11 +154,13 @@ def test_resume_notices_a_dataframe_with_other_rows(tmp_path):
 @step(
     "lazy_new",
     inputs={"adata": anndata(reads=[["layers", None]])},
-    accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}},
     outputs={"made": anndata(fields=[["layers", None]])},
 )
 def lazy_new(adata):
     return ad.AnnData(adata.X)  # lazy from disk: must be refused
+
+
+register_implementation(lazy_new, accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}})
 
 
 @step("drop_read", inputs={"adata": anndata(reads=[["obs", "drug"]])}, outputs={"adata": anndata(writes=["out"])})

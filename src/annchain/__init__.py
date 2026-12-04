@@ -8,7 +8,19 @@ from annchain._fields import X
 from annchain._io import View, open_view
 from annchain._plan import Chain, Plan, PlanError, PlanStep, Target
 from annchain._run import run_step
-from annchain._step import ALL, Declaration, anndata, dataframe, declare, get_step, implementation, port, same_as, step
+from annchain._step import (
+    ALL,
+    Declaration,
+    anndata,
+    dataframe,
+    declare,
+    get_step,
+    implementation,
+    port,
+    register_implementation,
+    same_as,
+    step,
+)
 from annchain.types import register_type
 
 __all__ = [
@@ -28,6 +40,7 @@ __all__ = [
     "implementation",
     "open_view",
     "port",
+    "register_implementation",
     "register_type",
     "run_step",
     "same_as",

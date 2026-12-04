@@ -5,7 +5,7 @@ representations they accept and produce. Use the same `anndata()` helper for bot
 ports. The plan’s `write:` still specifies which results to save at the end.
 
 ```python
-from annchain import X, anndata, implementation, step
+from annchain import X, anndata, implementation, register_implementation, step
 from annchain.types import DASK_CSR, SCIPY_CSR
 
 SCALED = ("layers", "scaled")
@@ -15,11 +15,16 @@ SCALED = ("layers", "scaled")
     "add_scaled",
     inputs={"adata": anndata(reads=[X])},
     outputs={"adata": anndata(writes=[SCALED])},
-    accepts={"adata": {X: SCIPY_CSR}},
-    produces={"adata": {SCALED: SCIPY_CSR}},
 )
 def scale(adata):
     adata.layers["scaled"] = adata.X * 2
+
+
+register_implementation(
+    scale,
+    accepts={"adata": {X: SCIPY_CSR}},
+    produces={"adata": {SCALED: SCIPY_CSR}},
+)
 
 
 @implementation(
@@ -35,7 +40,7 @@ def scale_stream(adata):
 
 A field selector is a field tuple or a declared field parameter name such as
 `"use"`. A representation is a registered ID or a tuple of alternatives.
-Fields without an explicit declaration retain the eager interface.
+Fields without an explicit declaration retain the eager interface. Use `register_implementation` for the reference function and `@implementation` for alternatives.
 Replace former `backed=True` declarations with accepted forms for the affected
 matrix fields, for example `accepts={"adata": {"use": CPU_ARRAYS + DASK_FORMS}}`.
 

@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 import zarr
 
-from annchain import Plan, PlanError, X, anndata, implementation, port, register_type, step
+from annchain import Plan, PlanError, X, anndata, implementation, port, register_implementation, register_type, step
 from annchain.types import DASK_CSR, NUMPY, SCIPY_CSR
 
 SCALED = ("layers", "scaled")
@@ -13,11 +13,12 @@ SCALED = ("layers", "scaled")
     "typed_scale",
     inputs={"adata": anndata(reads=[X])},
     outputs={"adata": anndata(writes=[SCALED])},
-    accepts={"adata": {X: SCIPY_CSR}},
-    produces={"adata": {SCALED: SCIPY_CSR}},
 )
 def scale(adata):
     adata.layers["scaled"] = adata.X * 2
+
+
+register_implementation(scale, accepts={"adata": {X: SCIPY_CSR}}, produces={"adata": {SCALED: SCIPY_CSR}})
 
 
 @implementation(
@@ -36,15 +37,20 @@ def scale_stream(adata):
     "typed_sum",
     inputs={"adata": anndata(reads=[SCALED])},
     outputs={"adata": anndata(writes=[["obs", "sums"]])},
-    accepts={"adata": {SCALED: SCIPY_CSR}},
 )
 def sum_rows(adata):
     adata.obs["sums"] = np.asarray(adata.layers["scaled"].sum(axis=1)).ravel()
 
 
-@step("typed_dense_only", inputs={"adata": anndata(reads=[SCALED])}, accepts={"adata": {SCALED: NUMPY}})
+register_implementation(sum_rows, accepts={"adata": {SCALED: SCIPY_CSR}})
+
+
+@step("typed_dense_only", inputs={"adata": anndata(reads=[SCALED])})
 def dense_only(adata):
     raise AssertionError("an incompatible consumer must not run")
+
+
+register_implementation(dense_only, accepts={"adata": {SCALED: NUMPY}})
 
 
 def bind(fn, **extra):
@@ -80,10 +86,12 @@ def read_runs(root):
 @step(
     "typed_consume_runs",
     inputs={"runs": port((RUNS, "annchain:zarr-group"))},
-    accepts={"runs": RUNS},
 )
 def consume_runs(runs):
     assert runs == ("run0", "run1")
+
+
+register_implementation(consume_runs, accepts={"runs": RUNS})
 
 
 @implementation(consume_runs, name="group", accepts={"runs": "annchain:zarr-group"})

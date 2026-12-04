@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from annchain import Plan, PlanStep, View, X, anndata, run_step, step
+from annchain import Plan, PlanStep, View, X, anndata, register_implementation, run_step, step
 from annchain.steps import add_mask, add_pca
 from annchain.types import CPU_ARRAYS, DASK_FORMS
 
@@ -49,12 +49,14 @@ seen: list[str] = []
 @step(
     "peek_x",
     inputs={"adata": anndata(reads=[["layers", None]])},
-    accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}},
     outputs={"adata": anndata(writes=["out"])},
 )
 def peek_x(adata, *, out):
     seen.append("on disk" if isinstance(adata.X, da.Array) else type(adata.X).__name__)
     adata.obs[out[1]] = 1
+
+
+register_implementation(peek_x, accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}})
 
 
 def test_a_field_only_backed_steps_read_stays_on_disk(base, tmp_path, monkeypatch):

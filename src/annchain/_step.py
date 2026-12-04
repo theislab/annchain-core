@@ -21,7 +21,7 @@ from __future__ import annotations
 import functools
 import inspect
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib.metadata import entry_points
 from typing import Any
 
@@ -99,6 +99,15 @@ def implementation(step, *, name: str, accepts=None, produces=None, priority: in
         return fn
 
     return register
+
+
+def register_implementation(step, *, accepts=None, produces=None, priority: int = 0):
+    """Declare the reference implementation's forms for an existing step."""
+    fn = get_step(step)
+    spec = spec_of(fn)
+    fn.__dict__[ATTR] = replace(
+        spec, reference=Implementation("reference", spec.fn, accepts or {}, produces or {}, priority)
+    )
 
 
 @dataclass(frozen=True)
@@ -181,8 +190,6 @@ def step(
     inputs: Mapping,
     outputs: Mapping | None = None,
     check: Callable[[dict[str, Any]], None] | None = None,
-    accepts: Mapping | None = None,
-    produces: Mapping | None = None,
 ) -> Callable:
     """Declare and register a step; see the module docs. Calling the result checks it like a chain would.
 
@@ -218,9 +225,7 @@ def step(
             objects |= {k: kwargs.pop(k) for k in list(kwargs) if k in inputs}
             return apply(call, objects, kwargs)
 
-        call.__dict__[ATTR] = Spec(
-            name, fn, dict(inputs), outputs_, check, Implementation("reference", fn, accepts or {}, produces or {})
-        )
+        call.__dict__[ATTR] = Spec(name, fn, dict(inputs), outputs_, check, Implementation("reference", fn, {}, {}))
         STEPS[name] = call
         return call
 
