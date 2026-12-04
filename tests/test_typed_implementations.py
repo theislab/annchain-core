@@ -47,6 +47,14 @@ def scale_stream(adata):
     adata.layers["scaled"] = adata.X * 2
 
 
+implementation(
+    scale,
+    name="either",
+    accepts={"adata": {X: (SCIPY_CSR, DASK_CSR)}},
+    produces={"adata": {SCALED: (SCIPY_CSR, DASK_CSR)}},
+)(scale.__wrapped__)
+
+
 @step(
     "typed_sum",
     inputs={"adata": anndata(reads=[SCALED])},
@@ -90,8 +98,10 @@ def test_checks_declared_output_and_persistence(base, tmp_path):
     with pytest.raises(PlanError, match="compatible with later readers"):
         Chain({"main": Plan({"cells": base}, [bind(scale, impl="stream"), bind(dense_only)])}).check()
     target = tmp_path / "out.zarr"
-    with pytest.raises(PlanError, match="lazy targets"):
-        Plan({"cells": base}, [bind(scale, impl="stream")], write={"cells": target}).run()
+    for impl in ("stream", "either"):
+        for output in (target, {"path": target, "fields": [SCALED]}):
+            with pytest.raises(PlanError, match=rf"out.zarr.*scaled.*typed_scale/{impl}.*explicit materialization"):
+                Plan({"cells": base}, [bind(scale, impl=impl)], write={"cells": output}).check()
     with pytest.raises(TypeError, match="materialize lazy output"):
         run_step(scale, {"adata": base}, {"adata": target}, {}, impl="stream")
     assert not target.exists()

@@ -37,7 +37,7 @@ from annchain._io import (
 )
 from annchain._run import _lazy, call, lazy_fields
 from annchain._step import ALL, Declaration, _plain, declare, get_step, same_as, spec_of
-from annchain.types import CPU_FOR_DASK, OPENERS, TYPES
+from annchain.types import CPU_FOR_DASK, NON_EAGER_FORMS, OPENERS, TYPES
 
 
 class PlanError(ValueError):
@@ -302,7 +302,7 @@ class Plan:
         if not errors:
             for index in range(len(decls)):
                 try:
-                    self._compatible_outputs(index, decls)
+                    self._compatible_outputs(index, decls, objs)
                 except PlanError as error:
                     errors.append(str(error))
         return decls, errors, objs
@@ -498,8 +498,8 @@ class Plan:
             raise ValueError(f"{name!r} came from memory and is written as stores without a base on disk")
         return targets[0].path
 
-    def _compatible_outputs(self, index, decls):
-        """Check declared edges between the selected producers and consumers."""
+    def _compatible_outputs(self, index, decls, objs):
+        """Check declared edges and write targets for the selected producer."""
         step, decl = self.steps[index], decls[index]
         producer = decl.spec.resolve(step.impl)
         writes = {(name, f): step.inputs[name] for name, fields in decl.writes.items() for f in fields}
@@ -507,9 +507,22 @@ class Plan:
             obj = step.outputs.get(name, name)
             if kind == "typed":
                 writes[name, None] = obj
-            elif kind == "anndata" and not isinstance(fields, same_as):
-                writes.update({(name, f): obj for f in fields})
+            elif kind == "anndata":
+                writes.update({(name, f): obj for f in (objs[obj].fields if isinstance(fields, same_as) else fields)})
         for (port, f), obj in writes.items():
+            if f is not None:
+                non_eager = NON_EAGER_FORMS.intersection(decl.forms(producer, "produces", port, f))
+                targets = self.write.get(obj, ())
+                if non_eager and targets:
+                    named = next((target for target in targets if f in (target.fields or ())), None)
+                    target = named or next((target for target in targets if target.fields is None), None)
+                    if target is not None:
+                        raise PlanError(
+                            f"write: {target.path!r} selects {obj!r}.{show(f)}, but "
+                            f"{decl.name}/{producer.name} may produce a lazy or on-disk value "
+                            f"({', '.join(sorted(non_eager))}). Select an eager implementation, "
+                            "write the result of an explicit materialization step, or omit the field from write."
+                        )
             for reader, read_decl in zip(self.steps[index + 1 :], decls[index + 1 :], strict=True):
                 consumer = read_decl.spec.resolve(reader.impl)
                 for inp, bound in reader.inputs.items():

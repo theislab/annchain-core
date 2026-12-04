@@ -53,6 +53,12 @@ lazy reader, or be computed once at its first eager CPU reader. A known CPU
 Dask block type can materialize to its corresponding eager form. The prototype
 does not schedule GPU transfers or layout changes.
 
+For an input, `accepts={"adata": {X: DASK_CSR}}` requires a Dask array with
+SciPy CSR blocks. An eager SciPy CSR value cannot satisfy that declaration.
+Use `(SCIPY_CSR, DASK_CSR)` if the implementation handles both. The current
+disk loader reads whole-object requests eagerly, so `reads=ALL` does not yet
+honor a Dask-only field declaration.
+
 ## Registered ports and Zarr sources
 
 Register an application type with a namespaced ID and a predicate that checks
@@ -76,3 +82,21 @@ Typed ports and lazy fields can be passed inside a plan. The current target
 writers still require eager AnnData or DataFrame outputs. Typed inputs opened
 by path do not have resume fingerprints yet. Provider-defined durable writers,
 GPU forms and transfers, and optional output requests are outside this prototype.
+
+## Writing and lifetime
+
+Plan validation rejects a `write:` target if the selected implementation may
+produce a lazy or on-disk field, even when it may also produce an eager value.
+This includes whole-object and catch-all targets. Select an eager implementation,
+write the output of an explicit materialization step, or omit the field from
+`write:`. Providers can mark a registered form `non_eager=True` to participate
+in this check. Execution also checks actual values before writing.
+
+Lazy graphs may borrow read-only data. Keep their sources readable and unchanged
+through their last consumer. A caller that keeps a lazy value returned by
+`Plan.run()` must keep its sources available for as long as it uses that value.
+Providers of custom ports own any resource cleanup their values require.
+
+Resume compares the recorded plan and input information. The user must invalidate
+existing targets after changing implementation code or its environment when the
+results should be recomputed.
