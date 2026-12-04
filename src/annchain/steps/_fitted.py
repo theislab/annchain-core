@@ -11,6 +11,7 @@ import scipy.sparse as sp
 
 from annchain._fields import Field, get, mask, put
 from annchain._step import anndata, step
+from annchain.types import CPU_ARRAYS, DASK_FORMS
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 
@@ -29,7 +30,8 @@ def _rows(adata, mask_obs: Field | None) -> np.ndarray:
 
 @step(
     "add_pca",
-    inputs={"adata": anndata(reads=["use", "mask_var", "mask_obs"], backed=True)},
+    inputs={"adata": anndata(reads=["use", "mask_var", "mask_obs"])},
+    accepts={"adata": {"use": CPU_ARRAYS + DASK_FORMS}},
     outputs={"adata": anndata(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
 )
 def add_pca(

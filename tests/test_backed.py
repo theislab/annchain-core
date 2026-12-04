@@ -11,6 +11,7 @@ import scipy.sparse as sp
 
 from annchain import Plan, PlanStep, View, X, anndata, run_step, step
 from annchain.steps import add_mask, add_pca
+from annchain.types import CPU_ARRAYS, DASK_FORMS
 
 
 @pytest.mark.parametrize("layout", ["csr", "csc", "dense_rows", "dense_tiles"])
@@ -47,7 +48,8 @@ seen: list[str] = []
 
 @step(
     "peek_x",
-    inputs={"adata": anndata(reads=[["layers", None]], backed=True)},
+    inputs={"adata": anndata(reads=[["layers", None]])},
+    accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}},
     outputs={"adata": anndata(writes=["out"])},
 )
 def peek_x(adata, *, out):
@@ -78,7 +80,7 @@ def test_a_field_any_eager_step_reads_is_loaded(base, monkeypatch):
         PlanStep("add_normalized", inputs={"adata": "a"}, use=X, out=["layers", "n"]),  # reads X in memory
     ]
     Plan({"a": str(base)}, steps).run()
-    assert seen == ["csr_matrix"]
+    assert seen == ["on disk"]
 
 
 def test_a_single_backed_step_is_handed_the_array_on_disk(base, tmp_path):

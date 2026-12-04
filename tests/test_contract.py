@@ -15,6 +15,7 @@ import annchain._plan as plan_module
 from annchain import Plan, PlanError, PlanStep, X, anndata, dataframe, run_step, step
 from annchain._io import write_dataframe
 from annchain._plan import _fingerprint
+from annchain.types import CPU_ARRAYS, DASK_FORMS
 
 given: dict = {}
 
@@ -66,7 +67,8 @@ def two_frames(adata):
 
 @step(
     "lazy_out",
-    inputs={"adata": anndata(reads=[["layers", None]], backed=True)},
+    inputs={"adata": anndata(reads=[["layers", None]])},
+    accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}},
     outputs={"adata": anndata(writes=["out"])},
 )
 def lazy_out(adata, *, out):
@@ -149,7 +151,8 @@ def test_resume_notices_a_dataframe_with_other_rows(tmp_path):
 
 @step(
     "lazy_new",
-    inputs={"adata": anndata(reads=[["layers", None]], backed=True)},
+    inputs={"adata": anndata(reads=[["layers", None]])},
+    accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}},
     outputs={"made": anndata(fields=[["layers", None]])},
 )
 def lazy_new(adata):

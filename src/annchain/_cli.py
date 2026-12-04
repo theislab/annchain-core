@@ -79,6 +79,7 @@ def main(argv: list[str] | None = None) -> None:
     sets = lambda p: p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     p = sub.add_parser("run", help="run one step on stores")
     p.add_argument("step")
+    p.add_argument("--impl", help="select an implementation")
     p.add_argument("--input", nargs="+", action="append", default=[], metavar="NAME PATH", help="NAME BASE [STORE ...]")
     p.add_argument("-o", "--output", action="append", default=[], metavar="NAME=PATH")
     sets(p)
@@ -103,7 +104,7 @@ def main(argv: list[str] | None = None) -> None:
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
             kinds = spec_of(get_step(a.step)).inputs
             inputs = {i[0]: (View(i[1], i[2:]) if kinds[i[0]].kind == "anndata" else i[1]) for i in a.input}
-            run_step(a.step, inputs, _pairs(a.output, "-o"), params)
+            run_step(a.step, inputs, _pairs(a.output, "-o"), params, impl=a.impl)
         elif a.command == "decl":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
             print(json.dumps(declare(a.step, params).to_json(), indent=2))

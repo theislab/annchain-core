@@ -16,6 +16,7 @@ import scipy.sparse as sp
 from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
 from annchain._io import View, _fingerprint, read_dataframe, reading, write_base, write_dataframe, write_store
 from annchain._step import ALL, Declaration, declare, get_step, same_as
+from annchain.types import CPU_ARRAYS, DASK_FORMS, accepts
 
 
 def _read_only(value) -> Any:
@@ -48,30 +49,94 @@ def _in_memory(value) -> Any:
     return value.to_memory() if hasattr(value, "to_memory") else value[...]
 
 
-def _restrict(obj, reads, *, backed: bool = False) -> Any:
-    """``obj`` holding only ``reads``, its arrays shared read-only (a whole-object read is a copy)."""
+def _restrict(obj, reads, keep_lazy, materialize) -> Any:
+    """Give the step only its reads, sharing read-only arrays."""
     if reads == ALL:
         if isinstance(obj, ad.AnnData) and obj.raw is not None:
             raise ValueError(RAW_ERROR)
         out = obj.copy()
-        if not backed:
-            for f in fields_of(out):
-                if _lazy(value := get(out, f)):
-                    put(out, f, _in_memory(value))
+        for f in fields_of(out):
+            if not keep_lazy(f) and _lazy(value := get(obj, f)):
+                put(out, f, materialize(f, value).copy())
         return out
     if isinstance(obj, pd.DataFrame):
         return obj[[c for (c,) in reads]].copy()
     out = ad.AnnData(obs=pd.DataFrame(index=obj.obs_names), var=pd.DataFrame(index=obj.var_names))
     for f in reads:
         value = get(obj, f)
-        put(out, f, _read_only(value if backed else _in_memory(value)))
+        put(out, f, _read_only(value if keep_lazy(f) else materialize(f, value)))
     return out
+
+
+def _cpu_transition(value, forms):
+    return accepts(value, DASK_FORMS) and accepts(value._meta, tuple(f for f in forms if f in CPU_ARRAYS))
+
+
+def _select(decl, objects, name, candidates=None):
+    failures = []
+    eager_fallback = []
+    for impl in decl.spec.candidates(name) if candidates is None else candidates:
+        mismatches, needs_eager = [], False
+        for port_name, obj in objects.items():
+            kind = decl.spec.inputs[port_name].kind
+            if kind == "typed":
+                forms = decl.port_forms(impl, "accepts", port_name)
+                if not accepts(obj, forms):
+                    mismatches.append(f"{port_name} is {type(obj).__name__}, expected {forms}")
+            if kind != "anndata":
+                continue
+            fields = decl.reads[port_name]
+            for f in fields_of(obj) if fields == ALL else fields:
+                value = get(obj, f)
+                forms = decl.forms(impl, "accepts", port_name, f)
+                if forms and not accepts(value, forms):
+                    if _cpu_transition(value, forms):
+                        needs_eager = True
+                        continue
+                    mismatches.append(f"{port_name}.{show(f)} is {type(value).__name__}, expected {forms}")
+                elif not forms and _lazy(value):
+                    needs_eager = True
+        if not mismatches:
+            if not needs_eager:
+                return impl
+            eager_fallback.append(impl)
+        else:
+            failures.append(f"{impl.name}: {', '.join(mismatches)}")
+    if eager_fallback:
+        return eager_fallback[0]
+    raise TypeError(f"{decl.name}: no compatible implementation ({'; '.join(failures)})")
+
+
+def lazy_fields(decl, name, port_name):
+    if decl.reads[port_name] == ALL:
+        return ()
+    return tuple(
+        f
+        for f in decl.reads[port_name]
+        if any(
+            set(decl.forms(impl, "accepts", port_name, f)).intersection(DASK_FORMS)
+            for impl in decl.spec.candidates(name)
+        )
+    )
+
+
+def _check_output_form(decl, impl, name, f, value):
+    forms = decl.forms(impl, "produces", name, f)
+    if forms:
+        if not accepts(value, forms):
+            raise TypeError(f"{decl.name}/{impl.name}: {name}.{show(f)} must match {forms}")
+    elif _lazy(value):
+        raise TypeError(f"{decl.name} wrote {show(f)} as lazy or on-disk arrays; written elements are in memory")
 
 
 def check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
     """The bound objects have the right kinds and fields, and no write would overwrite one."""
     for name, d in decl.spec.inputs.items():
         obj = objects[name]
+        if d.kind == "typed":
+            if not accepts(obj, d.types):
+                raise TypeError(f"{decl.name}: input {name!r} must match {d.types}")
+            continue
         if (d.kind == "dataframe") != isinstance(obj, pd.DataFrame):
             raise TypeError(f"{decl.name}: input {name!r} is a {d.kind}, got {type(obj).__name__}")
         have = columns_of(obj) if isinstance(obj, pd.DataFrame) else fields_of(obj)
@@ -82,15 +147,40 @@ def check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
             raise ValueError(f"{decl.name} would overwrite {clash} of input {name!r}")
 
 
-def call(decl: Declaration, objects: Mapping[str, Any]) -> tuple[dict[str, dict[Field, Any]], dict[str, Any]]:
-    """Run ``decl`` on ``objects`` (one per input). Returns the fields added per input and the new outputs."""
+def call(decl: Declaration, objects: Mapping[str, Any], *, impl=None, cache=None, selected=None, candidates=None):
+    """Run a step against its restricted inputs and validate its outputs."""
     check_inputs(decl, objects)
-    inputs = {
-        n: _restrict(objects[n], decl.reads[n], backed=getattr(d, "backed", False)) for n, d in decl.spec.inputs.items()
-    }
+    chosen = _select(decl, objects, impl, candidates)
+    if selected is not None:
+        selected.append(chosen.name)
+
+    def prepare(name, obj):
+        if decl.spec.inputs[name].kind == "typed":
+            return obj
+
+        def materialize(f, value):
+            if cache is None or not _lazy(value):
+                result = _in_memory(value)
+            else:
+                key = (id(obj), f)
+                if key not in cache:
+                    cache[key] = _in_memory(value)
+                result = cache[key]
+            if (forms := decl.forms(chosen, "accepts", name, f)) and not accepts(result, forms):
+                raise TypeError(f"{decl.name}/{chosen.name}: materialized {name}.{show(f)} must match {forms}")
+            return result
+
+        return _restrict(
+            obj,
+            decl.reads[name],
+            lambda f: bool(forms := decl.forms(chosen, "accepts", name, f)) and accepts(get(obj, f), forms),
+            materialize,
+        )
+
+    inputs = {n: prepare(n, objects[n]) for n in decl.spec.inputs}
     given = {n: _elements(obj) for n, obj in inputs.items() if isinstance(obj, ad.AnnData)}
     with reading():  # a lazy input is read inside the step
-        result = decl.spec.fn(**inputs, **decl.params)
+        result = chosen.fn(**inputs, **decl.params)
 
     added: dict[str, dict[Field, Any]] = {}
     for name, elements in given.items():
@@ -110,8 +200,8 @@ def call(decl: Declaration, objects: Mapping[str, Any]) -> tuple[dict[str, dict[
             raise ValueError(f"{decl.name} replaced {replaced} of {name!r}, which it read; a step only adds fields")
         if writes:
             added[name] = {f: get(obj, f) for f in writes}
-            if lazy := sorted(show(f) for f, value in added[name].items() if _lazy(value)):
-                raise TypeError(f"{decl.name} wrote {lazy} as lazy or on-disk arrays; written elements are in memory")
+            for f, value in added[name].items():
+                _check_output_form(decl, chosen, name, f, value)
 
     names = list(decl.new)
     if not names and result is not None:
@@ -121,14 +211,21 @@ def call(decl: Declaration, objects: Mapping[str, Any]) -> tuple[dict[str, dict[
         raise ValueError(f"{decl.name} returned undeclared outputs {undeclared}; its new outputs are {names}")
     for name, (kind, fields) in decl.new.items():
         obj = new.get(name)
+        if kind == "typed":
+            forms = decl.port_forms(chosen, "produces", name)
+            if not accepts(obj, forms):
+                raise TypeError(f"{decl.name}: output {name!r} must match {forms}")
+            continue
         if (kind == "dataframe") != isinstance(obj, pd.DataFrame) or (kind == "anndata") != isinstance(obj, ad.AnnData):
             raise TypeError(f"{decl.name}: output {name!r} is a {kind}, got {type(obj).__name__}")
         want = fields_of(objects[fields.name]) if isinstance(fields, same_as) else set(fields)
         have = columns_of(obj) if kind == "dataframe" else fields_of(obj)
-        if kind == "anndata" and (lazy := sorted(show(f) for f in have if _lazy(get(obj, f)))):
-            raise TypeError(
-                f"{decl.name}: output {name!r} holds {lazy} lazy or on disk; written elements are in memory"
-            )
+        if kind == "anndata":
+            for f in have:
+                value = get(obj, f)
+                if _lazy(value) and not decl.forms(chosen, "produces", name, f):
+                    raise TypeError(f"{decl.name}: output {name!r} holds {show(f)} lazy or on disk")
+                _check_output_form(decl, chosen, name, f, value)
         if have != want:
             raise ValueError(
                 f"{decl.name}: output {name!r} has {sorted(map(show, have - want))} undeclared, "
@@ -167,6 +264,8 @@ def run_step(
     inputs: Mapping[str, View | str | Path],
     outputs: Mapping[str, str | Path],
     params: Mapping[str, Any],
+    *,
+    impl: str | None = None,
 ) -> None:
     """Execute one step on stores.
 
@@ -178,6 +277,8 @@ def run_step(
         raise TypeError(f"{decl.name}: give an output path for {missing}")
     if exist := [str(outputs[n]) for n in (*decl.writes, *decl.new) if Path(outputs[n]).exists()]:
         raise FileExistsError(f"{decl.name}: {exist} exist; outputs are written once")
+    if any(d.kind == "typed" for d in (*decl.spec.inputs.values(), *decl.spec.outputs.values())):
+        raise TypeError(f"{decl.name}: standalone store execution does not stage typed ports")
     objects: dict[str, Any] = {}
     views: dict[str, View] = {}
     for name, d in decl.spec.inputs.items():
@@ -189,15 +290,22 @@ def run_step(
         view = views[name] = src if isinstance(src, View) else View(src)
         if clash := [show(f) for f in decl.writes.get(name, ()) if f in view.fields]:
             raise ValueError(f"{decl.name} would overwrite {clash} of {view}")
-        objects[name] = view.read(
-            "*" if reads == ALL else reads, backed="dask" if getattr(d, "backed", False) else False
-        )
-    added, new = call(decl, objects)
+        lazy = lazy_fields(decl, impl, name)
+        objects[name] = obj = view.read("*" if reads == ALL else [f for f in reads if f not in lazy])
+        if lazy:
+            streamed = view.read(lazy, backed="dask")
+            for f in lazy:
+                put(obj, f, get(streamed, f))
+    selected: list[str] = []
+    added, new = call(decl, objects, impl=impl, selected=selected)
     read = {
         n: [_fingerprint(str(s)) for s in ([v.base, *v.stores] if isinstance(v, View) else [v])]
         for n, v in inputs.items()
     }
-    step, written = decl.to_json() | {"read": read}, []  # what wrote the outputs, and from what (resume, §8.4)
+    step, written = (
+        decl.to_json() | {"read": read, "implementation": selected[0]},
+        [],
+    )  # what wrote the outputs, and from what (resume, §8.4)
     try:  # none of the outputs existed (checked above): on failure, remove those written
         for name, fields in added.items():
             view = views[name]

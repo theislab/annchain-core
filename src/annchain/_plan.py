@@ -35,8 +35,9 @@ from annchain._io import (
     write_dataframe,
     write_store,
 )
-from annchain._run import call
+from annchain._run import _lazy, call, lazy_fields
 from annchain._step import ALL, Declaration, _plain, declare, get_step, same_as, spec_of
+from annchain.types import CPU_FOR_DASK, OPENERS, TYPES
 
 
 class PlanError(ValueError):
@@ -50,8 +51,17 @@ class PlanStep:
     outputs are called (``outputs``, default their own names; names no object has yet), and its parameters.
     """
 
-    def __init__(self, step, *, inputs: Mapping[str, str], outputs: Mapping[str, str] | None = None, **params):
+    def __init__(
+        self,
+        step,
+        *,
+        inputs: Mapping[str, str],
+        outputs: Mapping[str, str] | None = None,
+        impl: str | None = None,
+        **params,
+    ):
         self.step, self.inputs, self.outputs, self.params = step, dict(inputs), dict(outputs or {}), params
+        self.impl = impl
 
     @property
     def name(self) -> str:
@@ -63,6 +73,8 @@ class PlanStep:
         out = {"step": self.name, "inputs": self.inputs}
         if self.outputs:
             out["outputs"] = self.outputs
+        if self.impl is not None:
+            out["impl"] = self.impl
         return out | {k: _plain(v) for k, v in self.params.items()}
 
     @classmethod
@@ -95,9 +107,13 @@ def _targets(spec: Any) -> list[Target]:
     return out
 
 
+def _is_typed_source(src: Any) -> bool:
+    return isinstance(src, Mapping) and set(src) == {"type", "path"}
+
+
 def _is_ref(src: Any) -> bool:
     """An input that is the object of the same name an earlier plan of the chain writes: ``{plan: prep}``."""
-    return isinstance(src, Mapping)
+    return isinstance(src, Mapping) and not _is_typed_source(src)
 
 
 @dataclass
@@ -108,6 +124,7 @@ class _Obj:
     fields: set[Field]
     has_raw: bool = False
     added: set[Field] = field(default_factory=set)
+    types: tuple[str, ...] = ()
 
 
 class Plan:
@@ -143,6 +160,8 @@ class Plan:
             return str(p) if folder is None or Path(p).is_absolute() else str(Path(folder) / p)
 
         def src(v):
+            if _is_typed_source(v):
+                return {**v, "path": rel(v["path"])}
             return dict(v) if _is_ref(v) else [rel(p) for p in v] if isinstance(v, list) else rel(v)
 
         write = {k: [Target(rel(t.path), t.fields) for t in _targets(v)] for k, v in (d.get("write") or {}).items()}
@@ -162,7 +181,7 @@ class Plan:
         Paths are absolute, or relative to ``relative_to`` (what :meth:`load` expects of a file in that folder).
         """
         for name, src in self.inputs.items():
-            if not (isinstance(src, str | Path | list) or _is_ref(src)):
+            if not (isinstance(src, str | Path | list) or _is_ref(src) or _is_typed_source(src)):
                 raise ValueError(f"input {name!r} is an in-memory {type(src).__name__}; write it to a store first")
 
         def where(p) -> str:
@@ -170,6 +189,8 @@ class Plan:
             return str(p) if relative_to is None else os.path.relpath(p, Path(relative_to).resolve())
 
         def place(v):
+            if _is_typed_source(v):
+                return {**v, "path": where(v["path"])}
             return dict(v) if _is_ref(v) else [where(p) for p in v] if isinstance(v, list) else where(v)
 
         def target(t: Target):
@@ -186,12 +207,20 @@ class Plan:
     @staticmethod
     def _meta(src) -> _Obj:
         """What the planner sees of an input."""
+        if _is_typed_source(src):
+            if src["type"] not in OPENERS:
+                raise ValueError(f"type {src['type']!r} has no path opener")
+            return _Obj("typed", set(), types=(src["type"],))
         if _is_ref(src):
             raise ValueError(f"is plan {src.get('plan')!r}'s; run this plan within an annchain.Chain")
         if isinstance(src, ad.AnnData):
             return _Obj("anndata", fields_of(src), src.raw is not None)
         if isinstance(src, pd.DataFrame):
             return _Obj("dataframe", columns_of(src))
+        if not isinstance(src, str | Path | list):
+            if found := tuple(name for name, matches in TYPES.items() if matches(src)):
+                return _Obj("typed", set(), types=found)
+            raise ValueError(f"unsupported input value {type(src).__name__}")
         base, *stores = src if isinstance(src, list) else [src]
         if kind_of(base) == "dataframe":
             return _Obj("dataframe", dataframe_columns(base))
@@ -210,7 +239,10 @@ class Plan:
             return False
         record = self._provenance()
         recorded = {p: _recorded(p) for p in existing}
-        if record is not None and all(r == record for r in recorded.values()):
+        if record is not None and all(
+            isinstance(r, dict) and {k: v for k, v in r.items() if k != "implementations"} == record
+            for r in recorded.values()
+        ):
             if len(existing) == len(paths):
                 return True
             raise PlanError(f"write: only {existing} of this plan's targets exist; remove them to run it again")
@@ -230,6 +262,12 @@ class Plan:
         Raises :class:`PlanError` listing every problem, else returns the resolved steps.
         """
         decls, errors, _ = self._simulate()
+        if not errors:
+            for index in range(len(decls)):
+                try:
+                    self._compatible_outputs(index, decls)
+                except PlanError as error:
+                    errors.append(str(error))
         if errors:
             raise PlanError("\n".join(errors))
         return decls
@@ -244,6 +282,12 @@ class Plan:
         """
         errors: list[str] = []
         objs: dict[str, _Obj] = {}
+        if any(_is_typed_source(src) for src in self.inputs.values()):
+            for step in self.steps:
+                try:
+                    get_step(step.step)
+                except (KeyError, TypeError, ValueError):
+                    continue  # Report step errors with their context below.
         for name, src in self.inputs.items():
             try:
                 objs[name] = metas[name] if metas and name in metas else self._meta(src)
@@ -254,6 +298,7 @@ class Plan:
             where = f"step {i} ({s.name})"
             try:
                 decl = declare(s.step, s.params)
+                decl.spec.candidates(s.impl)
             except (KeyError, TypeError, ValueError) as e:
                 errors.append(f"{where}: {e}")
                 continue
@@ -286,6 +331,8 @@ class Plan:
                 errors.append(f"input {inp!r}: no object {name!r} (have {sorted(objs)})")
             elif objs[name].kind != d.kind:
                 errors.append(f"input {inp!r}: {name!r} is a {objs[name].kind}, the step takes a {d.kind}")
+            elif d.kind == "typed" and not set(d.types).intersection(objs[name].types):
+                errors.append(f"input {inp!r}: {name!r} has types {objs[name].types}, expected {d.types!r}")
             else:
                 bound[inp] = objs[name]
                 if decl.reads[inp] == ALL and objs[name].has_raw:
@@ -302,7 +349,10 @@ class Plan:
         for out, (kind, fields) in decl.new.items():
             if isinstance(fields, same_as):
                 fields = bound[fields.name].fields if fields.name in bound else set()
-            objs.setdefault(s.outputs.get(out, out), _Obj(kind, set(fields)))
+            objs.setdefault(
+                s.outputs.get(out, out),
+                _Obj(kind, set() if kind == "typed" else set(fields), types=fields if kind == "typed" else ()),
+            )
         return errors
 
     def _check_write(self, objs: dict[str, _Obj]) -> list[str]:
@@ -315,6 +365,9 @@ class Plan:
                 errors.append(f"write: no object {name!r}")
                 continue
             obj = objs[name]
+            if obj.kind == "typed":
+                errors.append(f"write: {name!r} is a typed value with no plan-target writer")
+                continue
             named = [t for t in targets if t.fields is not None]
             if obj.kind == "dataframe" and name in self.inputs:
                 errors.append(
@@ -352,7 +405,10 @@ class Plan:
         state: dict[str, Any] = {}
         bases: dict[str, View] = {}
         for name, src in self.inputs.items():
-            if isinstance(src, ad.AnnData | pd.DataFrame):
+            if _is_typed_source(src):
+                state[name] = OPENERS[src["type"]](Path(src["path"]))
+                continue
+            if not isinstance(src, str | Path | list):
                 state[name] = src
                 continue
             base, *stores = src if isinstance(src, list) else [src]
@@ -361,14 +417,27 @@ class Plan:
             else:
                 view = bases[name] = View(base, stores)
                 want = needed.get(name, [])  # what steps read, minus what earlier steps make
+                on_disk = sorted(lazy[name] & view.fields, key=show)
+                if want == "*" and on_disk:
+                    want = sorted(view.fields - lazy[name], key=show)
                 state[name] = view.read(want if want == "*" else [f for f in want if f in view.fields])
-                if on_disk := sorted((f for f in lazy[name] if f in view.fields), key=show):  # only backed steps read
+                if on_disk:
                     backed = view.read(on_disk, backed="dask")
                     for f in on_disk:
                         put(state[name], f, get(backed, f))
         added: dict[str, set[Field]] = {n: set() for n in state}
-        for s, decl in zip(self.steps, decls, strict=True):
-            new_fields, new = call(decl, {inp: state[name] for inp, name in s.inputs.items()})
+        cache: dict[tuple[int, Field], Any] = {}
+        selected: list[str] = []
+        for i, (s, decl) in enumerate(zip(self.steps, decls, strict=True)):
+            candidates = self._compatible_outputs(i, decls)
+            new_fields, new = call(
+                decl,
+                {inp: state[name] for inp, name in s.inputs.items()},
+                impl=s.impl,
+                cache=cache,
+                selected=selected,
+                candidates=candidates,
+            )
             for inp, values in new_fields.items():
                 for f, value in values.items():
                     put(state[s.inputs[inp]], f, value)
@@ -377,6 +446,19 @@ class Plan:
                 name = s.outputs.get(out, out)
                 state[name], added[name] = obj, set()
         step, written = self._provenance(), []
+        if step is not None and any(
+            decl.spec.alternatives or s.impl for s, decl in zip(self.steps, decls, strict=True)
+        ):
+            step["implementations"] = selected
+        for name, targets in self.write.items():
+            obj = state[name]
+            if isinstance(obj, ad.AnnData):
+                named = {f for target in targets for f in target.fields or ()}
+                if any(target.fields is None for target in targets):
+                    named |= added[name] if name in bases else fields_of(obj)
+                if lazy_outputs := sorted(show(f) for f in named if _lazy(get(obj, f))):
+                    raise PlanError(f"write: {name!r} has lazy targets {lazy_outputs}; materialize them explicitly")
+
         try:
             for name, targets in self.write.items():
                 obj = state[name]
@@ -418,10 +500,59 @@ class Plan:
             raise ValueError(f"{name!r} came from memory and is written as stores without a base on disk")
         return targets[0].path
 
+    def _compatible_outputs(self, index, decls):
+        """Filter alternatives with declared outputs that cannot satisfy a later reader."""
+        step, decl = self.steps[index], decls[index]
+        candidates = decl.spec.candidates(step.impl)
+        writes = {(name, f): step.inputs[name] for name, fields in decl.writes.items() for f in fields}
+        for name, (kind, fields) in decl.new.items():
+            if kind == "anndata" and not isinstance(fields, same_as):
+                writes.update({(name, f): step.outputs.get(name, name) for f in fields})
+        for (port, f), obj in writes.items():
+            for reader, read_decl in zip(self.steps[index + 1 :], decls[index + 1 :], strict=True):
+                for inp, bound in reader.inputs.items():
+                    reads = read_decl.reads[inp]
+                    if bound != obj or (reads != ALL and f not in reads):
+                        continue
+                    consumers = [
+                        read_decl.forms(impl, "accepts", inp, f) for impl in read_decl.spec.candidates(reader.impl)
+                    ]
+                    if any(not forms for forms in consumers):
+                        continue
+                    allowed = set().union(*consumers)
+                    candidates = tuple(
+                        impl
+                        for impl in candidates
+                        if not (forms := decl.forms(impl, "produces", port, f))
+                        or allowed.intersection(forms)
+                        or any(CPU_FOR_DASK.get(form) in allowed for form in forms)
+                    )
+        for port_name, (kind, _) in decl.new.items():
+            if kind != "typed":
+                continue
+            obj = step.outputs.get(port_name, port_name)
+            for reader, read_decl in zip(self.steps[index + 1 :], decls[index + 1 :], strict=True):
+                for inp, bound in reader.inputs.items():
+                    if bound != obj or read_decl.spec.inputs[inp].kind != "typed":
+                        continue
+                    allowed = {
+                        form
+                        for impl in read_decl.spec.candidates(reader.impl)
+                        for form in read_decl.port_forms(impl, "accepts", inp)
+                    }
+                    candidates = tuple(
+                        impl
+                        for impl in candidates
+                        if allowed.intersection(decl.port_forms(impl, "produces", port_name))
+                    )
+        if not candidates:
+            raise PlanError(f"{decl.name}: no implementation declares outputs compatible with later readers")
+        return candidates
+
     def _needed(self, decls: list[Declaration]) -> tuple[dict[str, Any], dict[str, set[Field]]]:
         """Per input: the fields to load (``"*"`` for all), and those to leave on disk.
 
-        A field stays on disk when only backed steps read it.
+        A field can stay lazy until its first eager consumer.
         """
         load: dict[str, Any] = {n: set() for n in self.inputs}
         lazy: dict[str, set[Field]] = {n: set() for n in self.inputs}
@@ -432,12 +563,13 @@ class Plan:
                 reads = decl.reads[inp]
                 if reads == ALL:
                     load[name] = ALL
-                elif getattr(decl.spec.inputs[inp], "backed", False):
-                    lazy[name] |= set(reads)
-                elif load[name] != ALL:
-                    load[name] |= set(reads)
+                else:
+                    lazy[name] |= set(lazy_fields(decl, s.impl, inp))
+                    if load[name] != ALL:
+                        load[name] |= set(reads)
         for n in self.inputs:
-            lazy[n] = set() if load[n] == ALL else lazy[n] - load[n]
+            if load[n] != ALL:
+                load[n] -= lazy[n]
         return {n: "*" if v == ALL else sorted(v, key=show) for n, v in load.items()}, lazy
 
     def _provenance(self) -> dict | None:
@@ -446,7 +578,16 @@ class Plan:
             plan = self.to_dict()
         except (ValueError, TypeError):  # in-memory inputs, __main__ steps, unwritable parameters: nothing to record
             return None
-        return {"plan": plan, "read": {k: [_fingerprint(p) for p in _paths(v)] for k, v in self.inputs.items()}}
+        if any(_is_typed_source(v) for v in self.inputs.values()):
+            return None  # Typed inputs do not yet define resume fingerprints.
+        choices = [[impl.name for impl in spec_of(get_step(s.step)).candidates(s.impl)] for s in self.steps]
+        record: dict[str, Any] = {
+            "plan": plan,
+            "read": {k: [_fingerprint(p) for p in _paths(v)] for k, v in self.inputs.items()},
+        }
+        if any(len(names) > 1 or names != ["reference"] for names in choices):
+            record["implementation_candidates"] = choices
+        return record
 
 
 class Chain:

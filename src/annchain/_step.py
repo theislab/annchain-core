@@ -44,16 +44,11 @@ class same_as:
 
 @dataclass(frozen=True)
 class anndata:
-    """An AnnData input (``reads``) or output (``writes`` into an input, or ``fields`` of a new object).
-
-    ``backed=True`` on an input says the step streams what it reads: it may be handed arrays still on disk (a zarr
-    array, a backed sparse dataset) and reads them chunk by chunk. A field read only by backed steps is not loaded.
-    """
+    """An AnnData input or output. The surrounding mapping determines its role."""
 
     reads: Any = ()
     writes: Any = ()
     fields: Any = ()
-    backed: bool = False
     kind: str = field(default="anndata", init=False)
 
 
@@ -67,12 +62,62 @@ class dataframe:
 
 
 @dataclass(frozen=True)
+class port:
+    """A named value with a registered type, such as a Zarr group."""
+
+    type: str | tuple[str, ...]
+    reads: tuple = ()
+    kind: str = field(default="typed", init=False)
+
+    @property
+    def types(self):
+        return (self.type,) if isinstance(self.type, str) else self.type
+
+
+@dataclass(frozen=True)
+class Implementation:
+    name: str
+    fn: Callable
+    accepts: Mapping
+    produces: Mapping
+    priority: int = 0
+
+
+def implementation(step, *, name: str, accepts=None, produces=None, priority: int = 0):
+    """Register an alternative. Higher priority wins, with ties ordered by name."""
+    spec = spec_of(get_step(step))
+    if name == "reference" or name in spec.alternatives:
+        raise ValueError(f"{spec.name}: implementation {name!r} is already registered")
+
+    def register(fn):
+        if inspect.signature(fn) != inspect.signature(spec.fn):
+            # Annotations do not affect the step's calling convention.
+            params = lambda f: [p.replace(annotation=p.empty) for p in inspect.signature(f).parameters.values()]
+            if params(fn) != params(spec.fn):
+                raise TypeError(f"{spec.name}: {name!r} must use the reference signature")
+        spec.alternatives[name] = Implementation(name, fn, accepts or {}, produces or {}, priority)
+        return fn
+
+    return register
+
+
+@dataclass(frozen=True)
 class Spec:
     name: str
     fn: Callable
-    inputs: dict[str, anndata | dataframe]
-    outputs: dict[str, anndata | dataframe]
+    inputs: dict[str, anndata | dataframe | port]
+    outputs: dict[str, anndata | dataframe | port]
     check: Callable[[dict[str, Any]], None] | None = None
+    reference: Implementation | None = None
+    alternatives: dict[str, Implementation] = field(default_factory=dict)
+
+    def candidates(self, name=None):
+        choices = {"reference": self.reference, **self.alternatives}
+        if name is not None:
+            if name not in choices:
+                raise ValueError(f"{self.name}: unknown implementation {name!r}")
+            return (choices[name],)
+        return tuple(sorted(choices.values(), key=lambda impl: (-impl.priority, impl.name != "reference", impl.name)))
 
 
 @dataclass(frozen=True)
@@ -96,6 +141,23 @@ class Declaration:
     def name(self) -> str:
         return self.spec.name
 
+    def forms(self, impl, direction, name, key):
+        fields = getattr(impl, direction).get(name, {})
+        for selector, forms in fields.items():
+            resolved = self.params.get(selector) if isinstance(selector, str) else selector
+            if resolved == key:
+                return (forms,) if isinstance(forms, str) else tuple(forms)
+        return ()
+
+    def port_forms(self, impl, direction, name):
+        ports = self.spec.inputs if direction == "accepts" else self.spec.outputs
+        allowed = ports[name].types
+        forms = getattr(impl, direction).get(name, allowed)
+        forms = (forms,) if isinstance(forms, str) else tuple(forms)
+        if not forms or not set(forms) <= set(allowed):
+            raise ValueError(f"{self.name}/{impl.name}: port {name!r} must use a subset of {allowed}")
+        return forms
+
     def to_json(self) -> dict:
         def j(v):
             return [list(f) for f in v] if isinstance(v, tuple) else v if isinstance(v, str) else {"same_as": v.name}
@@ -106,12 +168,21 @@ class Declaration:
             "params": params,
             "reads": {k: j(v) for k, v in self.reads.items()},
             "writes": {k: j(v) for k, v in self.writes.items()},
-            "new": {k: {"kind": kind, "fields": j(v)} for k, (kind, v) in self.new.items()},
+            "new": {
+                k: {"kind": kind, "types": list(v)} if kind == "typed" else {"kind": kind, "fields": j(v)}
+                for k, (kind, v) in self.new.items()
+            },
         }
 
 
 def step(
-    name: str, *, inputs: Mapping, outputs: Mapping | None = None, check: Callable[[dict[str, Any]], None] | None = None
+    name: str,
+    *,
+    inputs: Mapping,
+    outputs: Mapping | None = None,
+    check: Callable[[dict[str, Any]], None] | None = None,
+    accepts: Mapping | None = None,
+    produces: Mapping | None = None,
 ) -> Callable:
     """Declare and register a step; see the module docs. Calling the result checks it like a chain would.
 
@@ -147,7 +218,9 @@ def step(
             objects |= {k: kwargs.pop(k) for k in list(kwargs) if k in inputs}
             return apply(call, objects, kwargs)
 
-        call.__dict__[ATTR] = Spec(name, fn, dict(inputs), outputs_, check)
+        call.__dict__[ATTR] = Spec(
+            name, fn, dict(inputs), outputs_, check, Implementation("reference", fn, accepts or {}, produces or {})
+        )
         STEPS[name] = call
         return call
 
@@ -236,10 +309,18 @@ def declare(fn: str | Callable, params: Mapping[str, Any]) -> Declaration:
     requires = {
         n: resolve(spec.inputs[n].reads, conv[spec.inputs[n].kind]) for n in whole if spec.inputs[n].reads != ALL
     }
-    reads = {n: ALL if n in whole else resolve(d.reads, conv[d.kind]) for n, d in spec.inputs.items()}
+    reads = {
+        n: ALL if n in whole else resolve(d.reads, conv[d.kind]) if d.kind != "typed" else ()
+        for n, d in spec.inputs.items()
+    }
     writes = {n: resolve(getattr(d, "writes", ()), afield) for n, d in spec.outputs.items() if n in spec.inputs}
     new = {
-        n: (d.kind, resolve(getattr(d, "fields" if d.kind == "anndata" else "columns"), conv[d.kind]))
+        n: (
+            d.kind,
+            d.types
+            if isinstance(d, port)
+            else resolve(getattr(d, "fields" if d.kind == "anndata" else "columns"), conv[d.kind]),
+        )
         for n, d in spec.outputs.items()
         if n not in spec.inputs
     }

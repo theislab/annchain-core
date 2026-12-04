@@ -15,6 +15,10 @@ fast-array-utils and dask. Where this document leaves something to those librari
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Section 9.2 is not normative.
 Appendix A lists where the current implementation does not conform; Appendix B lists the choices this draft makes.
 
+> The typed implementation branch changes the rules for representation declarations,
+> implementation selection, and lazy field handoff. Its current behavior and
+> limits are described in [Typed implementations](typed_implementations.md).
+
 ## 2. Terms
 
 - **Object**: an AnnData or a DataFrame, known in a plan by a name.

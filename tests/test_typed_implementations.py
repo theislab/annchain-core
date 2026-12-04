@@ -1,0 +1,109 @@
+import dask.array as da
+import numpy as np
+import pytest
+import zarr
+
+from annchain import Plan, PlanError, X, anndata, implementation, port, register_type, step
+from annchain.types import DASK_CSR, NUMPY, SCIPY_CSR
+
+SCALED = ("layers", "scaled")
+
+
+@step(
+    "typed_scale",
+    inputs={"adata": anndata(reads=[X])},
+    outputs={"adata": anndata(writes=[SCALED])},
+    accepts={"adata": {X: SCIPY_CSR}},
+    produces={"adata": {SCALED: SCIPY_CSR}},
+)
+def scale(adata):
+    adata.layers["scaled"] = adata.X * 2
+
+
+@implementation(
+    scale,
+    name="stream",
+    priority=10,
+    accepts={"adata": {X: DASK_CSR}},
+    produces={"adata": {SCALED: DASK_CSR}},
+)
+def scale_stream(adata):
+    assert isinstance(adata.X, da.Array)
+    adata.layers["scaled"] = adata.X * 2
+
+
+@step(
+    "typed_sum",
+    inputs={"adata": anndata(reads=[SCALED])},
+    outputs={"adata": anndata(writes=[["obs", "sums"]])},
+    accepts={"adata": {SCALED: SCIPY_CSR}},
+)
+def sum_rows(adata):
+    adata.obs["sums"] = np.asarray(adata.layers["scaled"].sum(axis=1)).ravel()
+
+
+@step("typed_dense_only", inputs={"adata": anndata(reads=[SCALED])}, accepts={"adata": {SCALED: NUMPY}})
+def dense_only(adata):
+    raise AssertionError("an incompatible consumer must not run")
+
+
+def bind(fn, **extra):
+    return {"step": fn, "inputs": {"adata": "cells"}, **extra}
+
+
+def test_selects_lazy_producer_and_materializes_for_eager_consumer(base, adata):
+    result = Plan({"cells": base}, [bind(scale), bind(sum_rows)]).run()["cells"]
+    assert isinstance(result.layers["scaled"], da.Array)
+    np.testing.assert_array_equal(result.obs["sums"], np.asarray(adata.X.sum(axis=1)).ravel() * 2)
+
+
+def test_checks_declared_output_and_persistence(base, tmp_path):
+    with pytest.raises(PlanError, match="compatible with later readers"):
+        Plan({"cells": base}, [bind(scale), bind(dense_only)]).check()
+    target = tmp_path / "out.zarr"
+    with pytest.raises(PlanError, match="lazy targets"):
+        Plan({"cells": base}, [bind(scale)], write={"cells": target}).run()
+    assert not target.exists()
+    Plan({"cells": base}, [bind(scale, impl="reference")], write={"cells": target}).run()
+    assert target.exists()
+
+
+RUNS = register_type("tests:runs-v1", lambda value: isinstance(value, tuple) and value == ("run0", "run1"))
+
+
+@step("typed_read_runs", inputs={"root": port("annchain:zarr-group")}, outputs={"runs": port(RUNS)})
+def read_runs(root):
+    assert root.read_only
+    return tuple(sorted(root.group_keys()))
+
+
+@step(
+    "typed_consume_runs",
+    inputs={"runs": port((RUNS, "annchain:zarr-group"))},
+    accepts={"runs": RUNS},
+)
+def consume_runs(runs):
+    assert runs == ("run0", "run1")
+
+
+@implementation(consume_runs, name="group", accepts={"runs": "annchain:zarr-group"})
+def consume_group(runs):
+    assert runs.read_only
+    assert tuple(sorted(runs.group_keys())) == ("run0", "run1")
+
+
+def test_named_registered_ports_from_yaml(tmp_path):
+    root = zarr.open_group(tmp_path / "runs.zarr", mode="w")
+    root.create_group("run1")
+    root.create_group("run0")
+    path = tmp_path / "plan.yml"
+    path.write_text("""\
+inputs:
+  root: {type: 'annchain:zarr-group', path: runs.zarr}
+steps:
+  - {step: typed_read_runs, inputs: {root: root}}
+  - {step: typed_consume_runs, inputs: {runs: runs}}
+  - {step: typed_consume_runs, inputs: {runs: root}}
+""")
+    plan = Plan.load(path)
+    assert plan.run()["runs"] == ("run0", "run1")
