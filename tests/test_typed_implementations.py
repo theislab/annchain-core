@@ -1,9 +1,24 @@
 import dask.array as da
 import numpy as np
+import pandas as pd
 import pytest
 import zarr
 
-from annchain import Plan, PlanError, X, anndata, implementation, port, register_implementation, register_type, step
+from annchain import (
+    ALL,
+    Chain,
+    Plan,
+    PlanError,
+    X,
+    anndata,
+    dataframe,
+    implementation,
+    port,
+    register_implementation,
+    register_type,
+    run_step,
+    step,
+)
 from annchain.types import DASK_CSR, NUMPY, SCIPY_CSR
 
 SCALED = ("layers", "scaled")
@@ -66,9 +81,13 @@ def test_selects_lazy_producer_and_materializes_for_eager_consumer(base, adata):
 def test_checks_declared_output_and_persistence(base, tmp_path):
     with pytest.raises(PlanError, match="compatible with later readers"):
         Plan({"cells": base}, [bind(scale), bind(dense_only)]).check()
+    with pytest.raises(PlanError, match="compatible with later readers"):
+        Chain({"main": Plan({"cells": base}, [bind(scale), bind(dense_only)])}).check()
     target = tmp_path / "out.zarr"
     with pytest.raises(PlanError, match="lazy targets"):
         Plan({"cells": base}, [bind(scale)], write={"cells": target}).run()
+    with pytest.raises(TypeError, match="materialize lazy output"):
+        run_step(scale, {"adata": base}, {"adata": target}, {}, impl="stream")
     assert not target.exists()
     Plan({"cells": base}, [bind(scale, impl="reference")], write={"cells": target}).run()
     assert target.exists()
@@ -115,3 +134,13 @@ steps:
 """)
     plan = Plan.load(path)
     assert plan.run()["runs"] == ("run0", "run1")
+
+
+def test_whole_dataframe_read_is_a_copy():
+    @step("typed_review_frame", inputs={"frame": dataframe(reads=ALL)})
+    def inspect_frame(frame):
+        frame.iloc[0, 0] = 4
+
+    frame = pd.DataFrame({"value": [1]})
+    inspect_frame(frame)
+    assert frame.iloc[0, 0] == 1

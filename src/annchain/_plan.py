@@ -262,12 +262,6 @@ class Plan:
         Raises :class:`PlanError` listing every problem, else returns the resolved steps.
         """
         decls, errors, _ = self._simulate()
-        if not errors:
-            for index in range(len(decls)):
-                try:
-                    self._compatible_outputs(index, decls)
-                except PlanError as error:
-                    errors.append(str(error))
         if errors:
             raise PlanError("\n".join(errors))
         return decls
@@ -305,6 +299,12 @@ class Plan:
             decls.append(decl)
             errors += [f"{where}: {e}" for e in self._check_step(s, decl, objs)]
         errors += self._check_write(objs)
+        if not errors:
+            for index in range(len(decls)):
+                try:
+                    self._compatible_outputs(index, decls)
+                except PlanError as error:
+                    errors.append(str(error))
         return decls, errors, objs
 
     @staticmethod

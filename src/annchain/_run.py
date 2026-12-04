@@ -51,6 +51,8 @@ def _in_memory(value) -> Any:
 
 def _restrict(obj, reads, keep_lazy, materialize) -> Any:
     """Give the step only its reads, sharing read-only arrays."""
+    if isinstance(obj, pd.DataFrame):
+        return obj.copy() if reads == ALL else obj[[c for (c,) in reads]].copy()
     if reads == ALL:
         if isinstance(obj, ad.AnnData) and obj.raw is not None:
             raise ValueError(RAW_ERROR)
@@ -59,8 +61,6 @@ def _restrict(obj, reads, keep_lazy, materialize) -> Any:
             if not keep_lazy(f) and _lazy(value := get(obj, f)):
                 put(out, f, materialize(f, value).copy())
         return out
-    if isinstance(obj, pd.DataFrame):
-        return obj[[c for (c,) in reads]].copy()
     out = ad.AnnData(obs=pd.DataFrame(index=obj.obs_names), var=pd.DataFrame(index=obj.var_names))
     for f in reads:
         value = get(obj, f)
@@ -298,6 +298,12 @@ def run_step(
                 put(obj, f, get(streamed, f))
     selected: list[str] = []
     added, new = call(decl, objects, impl=impl, selected=selected)
+    for name, fields in added.items():
+        if any(_lazy(value) for value in fields.values()):
+            raise TypeError(f"{decl.name}: materialize lazy output {name!r} before writing it")
+    for name, obj in new.items():
+        if isinstance(obj, ad.AnnData) and any(_lazy(get(obj, f)) for f in fields_of(obj)):
+            raise TypeError(f"{decl.name}: materialize lazy output {name!r} before writing it")
     read = {
         n: [_fingerprint(str(s)) for s in ([v.base, *v.stores] if isinstance(v, View) else [v])]
         for n, v in inputs.items()
