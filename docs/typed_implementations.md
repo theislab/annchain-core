@@ -30,7 +30,6 @@ register_implementation(
 @implementation(
     scale,
     name="stream",
-    priority=10,
     accepts={"adata": {X: DASK_CSR}},
     produces={"adata": {SCALED: DASK_CSR}},
 )
@@ -44,10 +43,10 @@ Fields without an explicit declaration retain the eager interface. Use `register
 Replace former `backed=True` declarations with accepted forms for the affected
 matrix fields, for example `accepts={"adata": {"use": CPU_ARRAYS + DASK_FORMS}}`.
 
-With no `impl:` in a plan step, AnnChain tries directly matching implementations
-in descending priority order. Ties prefer the reference, then implementation
-name. Known downstream form mismatches can rule candidates out. `impl: stream`
-selects the named implementation explicitly. The planner checks declared edges
+A plan step with alternatives must name an implementation using `impl:`, for
+example `impl: stream` or `impl: reference`. A standalone run uses `--impl`.
+A step with only its reference implementation can omit the choice. A direct
+Python call to the decorated function runs the reference. The planner checks declared edges
 where it has enough information, and execution validates the bound values and
 the implementation’s outputs. A Dask field may pass the graph to another
 lazy reader, or be computed once at its first eager CPU reader. A known CPU

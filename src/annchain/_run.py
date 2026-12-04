@@ -72,51 +72,32 @@ def _cpu_transition(value, forms):
     return accepts(value, DASK_FORMS) and accepts(value._meta, tuple(f for f in forms if f in CPU_ARRAYS))
 
 
-def _select(decl, objects, name, candidates=None):
-    failures = []
-    eager_fallback = []
-    for impl in decl.spec.candidates(name) if candidates is None else candidates:
-        mismatches, needs_eager = [], False
-        for port_name, obj in objects.items():
-            kind = decl.spec.inputs[port_name].kind
-            if kind == "typed":
-                forms = decl.port_forms(impl, "accepts", port_name)
-                if not accepts(obj, forms):
-                    mismatches.append(f"{port_name} is {type(obj).__name__}, expected {forms}")
-            if kind != "anndata":
-                continue
-            fields = decl.reads[port_name]
-            for f in fields_of(obj) if fields == ALL else fields:
-                value = get(obj, f)
-                forms = decl.forms(impl, "accepts", port_name, f)
-                if forms and not accepts(value, forms):
-                    if _cpu_transition(value, forms):
-                        needs_eager = True
-                        continue
-                    mismatches.append(f"{port_name}.{show(f)} is {type(value).__name__}, expected {forms}")
-                elif not forms and _lazy(value):
-                    needs_eager = True
-        if not mismatches:
-            if not needs_eager:
-                return impl
-            eager_fallback.append(impl)
-        else:
-            failures.append(f"{impl.name}: {', '.join(mismatches)}")
-    if eager_fallback:
-        return eager_fallback[0]
-    raise TypeError(f"{decl.name}: no compatible implementation ({'; '.join(failures)})")
+def _check_input_forms(decl, objects, impl):
+    mismatches = []
+    for port_name, obj in objects.items():
+        kind = decl.spec.inputs[port_name].kind
+        if kind == "typed":
+            forms = decl.port_forms(impl, "accepts", port_name)
+            if not accepts(obj, forms):
+                mismatches.append(f"{port_name} is {type(obj).__name__}, expected {forms}")
+        if kind != "anndata":
+            continue
+        fields = decl.reads[port_name]
+        for f in fields_of(obj) if fields == ALL else fields:
+            value = get(obj, f)
+            forms = decl.forms(impl, "accepts", port_name, f)
+            if forms and not accepts(value, forms) and not _cpu_transition(value, forms):
+                mismatches.append(f"{port_name}.{show(f)} is {type(value).__name__}, expected {forms}")
+    if mismatches:
+        raise TypeError(f"{decl.name}/{impl.name}: {'; '.join(mismatches)}")
 
 
 def lazy_fields(decl, name, port_name):
     if decl.reads[port_name] == ALL:
         return ()
+    impl = decl.spec.resolve(name)
     return tuple(
-        f
-        for f in decl.reads[port_name]
-        if any(
-            set(decl.forms(impl, "accepts", port_name, f)).intersection(DASK_FORMS)
-            for impl in decl.spec.candidates(name)
-        )
+        f for f in decl.reads[port_name] if set(decl.forms(impl, "accepts", port_name, f)).intersection(DASK_FORMS)
     )
 
 
@@ -147,10 +128,11 @@ def check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
             raise ValueError(f"{decl.name} would overwrite {clash} of input {name!r}")
 
 
-def call(decl: Declaration, objects: Mapping[str, Any], *, impl=None, cache=None, selected=None, candidates=None):
+def call(decl: Declaration, objects: Mapping[str, Any], *, impl=None, cache=None, selected=None):
     """Run a step against its restricted inputs and validate its outputs."""
     check_inputs(decl, objects)
-    chosen = _select(decl, objects, impl, candidates)
+    chosen = decl.spec.resolve(impl)
+    _check_input_forms(decl, objects, chosen)
     if selected is not None:
         selected.append(chosen.name)
 
@@ -252,7 +234,7 @@ def apply(fn, objects: Mapping[str, Any], params: Mapping[str, Any]):
     decl = declare(fn, params)
     if missing := [n for n in decl.spec.inputs if n not in objects]:
         raise TypeError(f"{decl.name} needs the inputs {missing}")
-    added, new = call(decl, objects)
+    added, new = call(decl, objects, impl="reference")
     for name, fields in added.items():
         for f, value in fields.items():
             put(objects[name], f, value)
@@ -273,6 +255,7 @@ def run_step(
     to and every new output, at the paths ``outputs`` names.
     """
     decl = declare(get_step(fn), params)
+    decl.spec.resolve(impl)
     if missing := [n for n in (*decl.writes, *decl.new) if n not in outputs]:
         raise TypeError(f"{decl.name}: give an output path for {missing}")
     if exist := [str(outputs[n]) for n in (*decl.writes, *decl.new) if Path(outputs[n]).exists()]:

@@ -39,7 +39,6 @@ register_implementation(scale, accepts={"adata": {X: SCIPY_CSR}}, produces={"ada
 @implementation(
     scale,
     name="stream",
-    priority=10,
     accepts={"adata": {X: DASK_CSR}},
     produces={"adata": {SCALED: DASK_CSR}},
 )
@@ -73,19 +72,26 @@ def bind(fn, **extra):
 
 
 def test_selects_lazy_producer_and_materializes_for_eager_consumer(base, adata):
-    result = Plan({"cells": base}, [bind(scale), bind(sum_rows)]).run()["cells"]
+    result = Plan({"cells": base}, [bind(scale, impl="stream"), bind(sum_rows)]).run()["cells"]
     assert isinstance(result.layers["scaled"], da.Array)
     np.testing.assert_array_equal(result.obs["sums"], np.asarray(adata.X.sum(axis=1)).ravel() * 2)
 
 
+def test_requires_impl_for_steps_with_alternatives(base, tmp_path):
+    with pytest.raises(PlanError, match="specify impl"):
+        Plan({"cells": base}, [bind(scale)]).check()
+    with pytest.raises(ValueError, match="specify impl"):
+        run_step(scale, {"adata": base}, {"adata": tmp_path / "out.zarr"}, {})
+
+
 def test_checks_declared_output_and_persistence(base, tmp_path):
     with pytest.raises(PlanError, match="compatible with later readers"):
-        Plan({"cells": base}, [bind(scale), bind(dense_only)]).check()
+        Plan({"cells": base}, [bind(scale, impl="stream"), bind(dense_only)]).check()
     with pytest.raises(PlanError, match="compatible with later readers"):
-        Chain({"main": Plan({"cells": base}, [bind(scale), bind(dense_only)])}).check()
+        Chain({"main": Plan({"cells": base}, [bind(scale, impl="stream"), bind(dense_only)])}).check()
     target = tmp_path / "out.zarr"
     with pytest.raises(PlanError, match="lazy targets"):
-        Plan({"cells": base}, [bind(scale)], write={"cells": target}).run()
+        Plan({"cells": base}, [bind(scale, impl="stream")], write={"cells": target}).run()
     with pytest.raises(TypeError, match="materialize lazy output"):
         run_step(scale, {"adata": base}, {"adata": target}, {}, impl="stream")
     assert not target.exists()
@@ -129,8 +135,8 @@ inputs:
   root: {type: 'annchain:zarr-group', path: runs.zarr}
 steps:
   - {step: typed_read_runs, inputs: {root: root}}
-  - {step: typed_consume_runs, inputs: {runs: runs}}
-  - {step: typed_consume_runs, inputs: {runs: root}}
+  - {step: typed_consume_runs, impl: reference, inputs: {runs: runs}}
+  - {step: typed_consume_runs, impl: group, inputs: {runs: root}}
 """)
     plan = Plan.load(path)
     assert plan.run()["runs"] == ("run0", "run1")

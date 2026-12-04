@@ -276,14 +276,16 @@ The engine converts between forms; a step converts within one. Precisely:
 
 ### 9.1 Rules for several implementations of one step
 
-These rules bind any mechanism for registering a second implementation of a step; none exists yet.
-
-- Every implementation of a step MUST take the step's declaration exactly (inputs, reads, writes, new outputs,
-  parameters and defaults), except whether it accepts the lazy form.
-- The implementation is chosen per step, in the plan (for example `impl: gpu`); without a choice it is the reference,
-  the one registered with `@step`. The planner MUST refuse a choice that is not installed, and MUST decide loading
-  (§6.2) from the forms the chosen implementation accepts. The choice is part of the plan and so of its record
-  (§8.4).
+- Every implementation of a step MUST share its logical declaration (inputs, reads, writes,
+  new outputs, parameters and defaults). Implementations declare their accepted and produced
+  representation forms separately.
+- A plan step with alternatives MUST name an implementation with `impl:`. A step with only
+  its reference implementation MAY omit it. Standalone store execution uses `--impl` under the
+  same rule. A direct Python call to the decorated function uses the reference.
+- The planner MUST reject a missing required choice or an unknown implementation, check compatible
+  forms where they are known from declarations, and decide loading (§6.2) using the selected
+  implementation. The engine MUST validate the observed forms at handoff. The explicit choice is
+  part of the plan record (§8.4).
 - Given the same inputs in the same form, an implementation MUST return, for every array element it writes, the
   reference's element type (dense or sparse, its format) and dtype, and values within a tolerance the step documents
   per field (for PCA: each component equal up to sign, within a stated rtol and atol). A step with several
@@ -303,7 +305,7 @@ These rules bind any mechanism for registering a second implementation of a step
 
 ## Appendix A. Where the current implementation does not conform
 
-- §9.1: each step has one implementation; there is no `impl:` choice.
+- §9.1: compatibility checks for runtime-dependent forms can be completed only at execution.
 
 ## Appendix B. Choices this draft makes
 

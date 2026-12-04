@@ -80,11 +80,10 @@ class Implementation:
     fn: Callable
     accepts: Mapping
     produces: Mapping
-    priority: int = 0
 
 
-def implementation(step, *, name: str, accepts=None, produces=None, priority: int = 0):
-    """Register an alternative. Higher priority wins, with ties ordered by name."""
+def implementation(step, *, name: str, accepts=None, produces=None):
+    """Register an implementation for explicit selection by name."""
     spec = spec_of(get_step(step))
     if name == "reference" or name in spec.alternatives:
         raise ValueError(f"{spec.name}: implementation {name!r} is already registered")
@@ -95,19 +94,17 @@ def implementation(step, *, name: str, accepts=None, produces=None, priority: in
             params = lambda f: [p.replace(annotation=p.empty) for p in inspect.signature(f).parameters.values()]
             if params(fn) != params(spec.fn):
                 raise TypeError(f"{spec.name}: {name!r} must use the reference signature")
-        spec.alternatives[name] = Implementation(name, fn, accepts or {}, produces or {}, priority)
+        spec.alternatives[name] = Implementation(name, fn, accepts or {}, produces or {})
         return fn
 
     return register
 
 
-def register_implementation(step, *, accepts=None, produces=None, priority: int = 0):
+def register_implementation(step, *, accepts=None, produces=None):
     """Declare the reference implementation's forms for an existing step."""
     fn = get_step(step)
     spec = spec_of(fn)
-    fn.__dict__[ATTR] = replace(
-        spec, reference=Implementation("reference", spec.fn, accepts or {}, produces or {}, priority)
-    )
+    fn.__dict__[ATTR] = replace(spec, reference=Implementation("reference", spec.fn, accepts or {}, produces or {}))
 
 
 @dataclass(frozen=True)
@@ -120,13 +117,15 @@ class Spec:
     reference: Implementation | None = None
     alternatives: dict[str, Implementation] = field(default_factory=dict)
 
-    def candidates(self, name=None):
+    def resolve(self, name=None):
         choices = {"reference": self.reference, **self.alternatives}
-        if name is not None:
-            if name not in choices:
-                raise ValueError(f"{self.name}: unknown implementation {name!r}")
-            return (choices[name],)
-        return tuple(sorted(choices.values(), key=lambda impl: (-impl.priority, impl.name != "reference", impl.name)))
+        if name is None:
+            if self.alternatives:
+                raise ValueError(f"{self.name}: specify impl; available implementations: {', '.join(choices)}")
+            name = "reference"
+        if name not in choices:
+            raise ValueError(f"{self.name}: unknown implementation {name!r}; available: {', '.join(choices)}")
+        return choices[name]
 
 
 @dataclass(frozen=True)

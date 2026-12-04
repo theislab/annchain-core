@@ -292,7 +292,7 @@ class Plan:
             where = f"step {i} ({s.name})"
             try:
                 decl = declare(s.step, s.params)
-                decl.spec.candidates(s.impl)
+                decl.spec.resolve(s.impl)
             except (KeyError, TypeError, ValueError) as e:
                 errors.append(f"{where}: {e}")
                 continue
@@ -428,15 +428,13 @@ class Plan:
         added: dict[str, set[Field]] = {n: set() for n in state}
         cache: dict[tuple[int, Field], Any] = {}
         selected: list[str] = []
-        for i, (s, decl) in enumerate(zip(self.steps, decls, strict=True)):
-            candidates = self._compatible_outputs(i, decls)
+        for s, decl in zip(self.steps, decls, strict=True):
             new_fields, new = call(
                 decl,
                 {inp: state[name] for inp, name in s.inputs.items()},
                 impl=s.impl,
                 cache=cache,
                 selected=selected,
-                candidates=candidates,
             )
             for inp, values in new_fields.items():
                 for f, value in values.items():
@@ -501,53 +499,38 @@ class Plan:
         return targets[0].path
 
     def _compatible_outputs(self, index, decls):
-        """Filter alternatives with declared outputs that cannot satisfy a later reader."""
+        """Check declared edges between the selected producers and consumers."""
         step, decl = self.steps[index], decls[index]
-        candidates = decl.spec.candidates(step.impl)
+        producer = decl.spec.resolve(step.impl)
         writes = {(name, f): step.inputs[name] for name, fields in decl.writes.items() for f in fields}
         for name, (kind, fields) in decl.new.items():
-            if kind == "anndata" and not isinstance(fields, same_as):
-                writes.update({(name, f): step.outputs.get(name, name) for f in fields})
+            obj = step.outputs.get(name, name)
+            if kind == "typed":
+                writes[name, None] = obj
+            elif kind == "anndata" and not isinstance(fields, same_as):
+                writes.update({(name, f): obj for f in fields})
         for (port, f), obj in writes.items():
             for reader, read_decl in zip(self.steps[index + 1 :], decls[index + 1 :], strict=True):
+                consumer = read_decl.spec.resolve(reader.impl)
                 for inp, bound in reader.inputs.items():
                     reads = read_decl.reads[inp]
-                    if bound != obj or (reads != ALL and f not in reads):
+                    if bound != obj or (f is not None and reads != ALL and f not in reads):
                         continue
-                    consumers = [
-                        read_decl.forms(impl, "accepts", inp, f) for impl in read_decl.spec.candidates(reader.impl)
-                    ]
-                    if any(not forms for forms in consumers):
-                        continue
-                    allowed = set().union(*consumers)
-                    candidates = tuple(
-                        impl
-                        for impl in candidates
-                        if not (forms := decl.forms(impl, "produces", port, f))
-                        or allowed.intersection(forms)
-                        or any(CPU_FOR_DASK.get(form) in allowed for form in forms)
-                    )
-        for port_name, (kind, _) in decl.new.items():
-            if kind != "typed":
-                continue
-            obj = step.outputs.get(port_name, port_name)
-            for reader, read_decl in zip(self.steps[index + 1 :], decls[index + 1 :], strict=True):
-                for inp, bound in reader.inputs.items():
-                    if bound != obj or read_decl.spec.inputs[inp].kind != "typed":
-                        continue
-                    allowed = {
-                        form
-                        for impl in read_decl.spec.candidates(reader.impl)
-                        for form in read_decl.port_forms(impl, "accepts", inp)
-                    }
-                    candidates = tuple(
-                        impl
-                        for impl in candidates
-                        if allowed.intersection(decl.port_forms(impl, "produces", port_name))
-                    )
-        if not candidates:
-            raise PlanError(f"{decl.name}: no implementation declares outputs compatible with later readers")
-        return candidates
+                    if f is None:
+                        produced = decl.port_forms(producer, "produces", port)
+                        accepted = read_decl.port_forms(consumer, "accepts", inp)
+                    else:
+                        produced = decl.forms(producer, "produces", port, f)
+                        accepted = read_decl.forms(consumer, "accepts", inp, f)
+                    if (
+                        produced
+                        and accepted
+                        and not any(form in accepted or CPU_FOR_DASK.get(form) in accepted for form in produced)
+                    ):
+                        raise PlanError(
+                            f"{decl.name}/{producer.name}: {obj!r} output {f or port!r} declares {produced}, "
+                            f"incompatible with later readers such as {read_decl.name}/{consumer.name} accepting {accepted}"
+                        )
 
     def _needed(self, decls: list[Declaration]) -> tuple[dict[str, Any], dict[str, set[Field]]]:
         """Per input: the fields to load (``"*"`` for all), and those to leave on disk.
@@ -580,13 +563,15 @@ class Plan:
             return None
         if any(_is_typed_source(v) for v in self.inputs.values()):
             return None  # Typed inputs do not yet define resume fingerprints.
-        choices = [[impl.name for impl in spec_of(get_step(s.step)).candidates(s.impl)] for s in self.steps]
+        try:
+            for s in self.steps:
+                spec_of(get_step(s.step)).resolve(s.impl)
+        except (KeyError, TypeError, ValueError):
+            return None  # The plan checker reports invalid implementation declarations.
         record: dict[str, Any] = {
             "plan": plan,
             "read": {k: [_fingerprint(p) for p in _paths(v)] for k, v in self.inputs.items()},
         }
-        if any(len(names) > 1 or names != ["reference"] for names in choices):
-            record["implementation_candidates"] = choices
         return record
 
 
