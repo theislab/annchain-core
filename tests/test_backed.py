@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from annchain import Plan, PlanStep, View, X, anndata, register_implementation, run_step, step
+from annchain import Plan, PlanStep, View, X, _io, anndata, register_implementation, run_step, step
 from annchain.steps import add_mask, add_pca
 from annchain.types import CPU_ARRAYS, DASK_FORMS
 
@@ -59,19 +59,16 @@ def peek_x(adata, *, out):
 register_implementation(peek_x, accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}})
 
 
-def test_a_field_only_backed_steps_read_stays_on_disk(base, tmp_path, monkeypatch):
-    reads = []
-    original = View.read
-    monkeypatch.setattr(
-        View,
-        "read",
-        lambda self, fields="*", backed=False: (
-            reads.append((list(fields), backed)) or original(self, fields, backed=backed)
-        ),
-    )
+def test_a_field_only_backed_steps_read_stays_on_disk(base, monkeypatch):
+    read = _io._read
+
+    def reject_eager_x(elem):
+        assert elem.path != "X"
+        return read(elem)
+
+    monkeypatch.setattr(_io, "_read", reject_eager_x)
     seen.clear()
     Plan({"a": str(base)}, [PlanStep("peek_x", inputs={"adata": "a"}, out=["obs", "p"])]).run()
-    assert reads == [([], False), ([("layers", None)], "dask")]  # nothing loaded; X opened on disk, as dask
     assert seen == ["on disk"]
 
 

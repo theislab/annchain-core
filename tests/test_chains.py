@@ -84,10 +84,8 @@ def test_planner_reports_every_problem_before_running(base, tmp_path):
 
 def test_chain_reads_only_what_its_steps_read(base, tmp_path, monkeypatch):
     read = []
-    original = View.read
-    monkeypatch.setattr(
-        View, "read", lambda self, fields="*", **kw: read.append(fields) or original(self, fields, **kw)
-    )
+    original = View._read
+    monkeypatch.setattr(View, "_read", lambda self, fields, **kw: read.append(fields) or original(self, fields, **kw))
     Plan({"hid": str(base)}, prep_steps()).run()
     assert read == [[("layers", None), ("obs", "drug")]]  # not lognorm, split or is_fit: steps make those
 
@@ -405,3 +403,81 @@ def test_sort_preserves_graphs_and_stable_ties(tmp_path, axis):
     np.testing.assert_array_equal(getattr(actual, pairwise)["graph"].toarray(), matrix[order][:, order])
     np.testing.assert_array_equal(actual.X.toarray(), matrix[order] if axis == "obs" else matrix[:, order])
     assert zarr.open_group(path, mode="r")["X/data"].shards is not None
+
+
+def test_empty_write_target_list_fails_preflight(adata):
+    with pytest.raises(PlanError, match="has no targets"):
+        Plan({"cells": adata}, [], write={"cells": []}).check()
+
+
+def test_same_as_uses_fields_before_the_step_writes(adata):
+    from annchain import ALL, same_as
+
+    @step(
+        "snapshot_before_write",
+        inputs={"adata": anndata(reads=ALL)},
+        outputs={
+            "adata": anndata(writes=[["obs", "new"]]),
+            "snapshot": anndata(fields=same_as("adata")),
+        },
+    )
+    def snapshot(adata):
+        before = adata.copy()
+        adata.obs["new"] = 1
+        return before
+
+    @step("read_snapshot_new", inputs={"adata": anndata(reads=[["obs", "new"]])})
+    def read_new(adata):
+        assert "new" in adata.obs
+
+    first = PlanStep(snapshot, inputs={"adata": "cells"})
+    second = PlanStep(read_new, inputs={"adata": "snapshot"})
+    with pytest.raises(PlanError, match="reads.*new"):
+        Plan({"cells": adata}, [first, second]).check()
+    assert "new" not in Plan({"cells": adata}, [first]).run()["snapshot"].obs
+
+
+def test_projected_dataframe_preserves_index_name(tmp_path):
+    from annchain._io import read_dataframe
+
+    path = tmp_path / "frame.zarr"
+    frame = pd.DataFrame({"value": [1], "unused": [2]}, index=pd.Index(["r0"], name="cell"))
+    write_dataframe(path, frame)
+    pd.testing.assert_frame_equal(read_dataframe(path, ["value"]), frame[["value"]])
+
+
+def test_concurrent_writers_do_not_share_staging(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from annchain._io import _atomic
+
+    output = tmp_path / "out.zarr"
+    first_staged, second_staged, first_published = Event(), Event(), Event()
+
+    def first():
+        try:
+            with _atomic(output) as stage:
+                stage.mkdir()
+                (stage / "first").write_text("complete")
+                first_staged.set()
+                assert second_staged.wait(10)
+        finally:
+            first_published.set()
+
+    def second():
+        assert first_staged.wait(10)
+        with _atomic(output) as stage:
+            stage.mkdir()
+            (stage / "second").write_text("partial")
+            second_staged.set()
+            assert first_published.wait(10)
+            assert (stage / "second").exists()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a, b = pool.submit(first), pool.submit(second)
+        a.result()
+        with pytest.raises(FileExistsError, match="out.zarr"):
+            b.result()
+    assert [path.name for path in output.iterdir()] == ["first"]
+    assert not list(tmp_path.glob(".*partial*"))

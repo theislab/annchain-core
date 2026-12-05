@@ -92,13 +92,13 @@ def _check_input_forms(decl, objects, impl):
         raise TypeError(f"{decl.name}/{impl.name}: {'; '.join(mismatches)}")
 
 
-def lazy_fields(decl, name, port_name):
-    if decl.reads[port_name] == ALL:
+def lazy_fields(decl, port_name):
+    if decl.spec.inputs[port_name].kind != "anndata":
         return ()
-    impl = decl.spec.resolve(name)
-    return tuple(
-        f for f in decl.reads[port_name] if set(decl.forms(impl, "accepts", port_name, f)).intersection(DASK_FORMS)
-    )
+    impl = decl.implementation
+    reads = decl.reads[port_name]
+    fields = (f for f, _ in decl.field_forms(impl, "accepts", port_name) if f is not None) if reads == ALL else reads
+    return tuple(f for f in fields if set(DASK_FORMS).intersection(decl.forms(impl, "accepts", port_name, f)))
 
 
 def _check_output_form(decl, impl, name, f, value):
@@ -128,13 +128,11 @@ def check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
             raise ValueError(f"{decl.name} would overwrite {clash} of input {name!r}")
 
 
-def call(decl: Declaration, objects: Mapping[str, Any], *, impl=None, cache=None, selected=None):
+def call(decl: Declaration, objects: Mapping[str, Any], *, cache=None):
     """Run a step against its restricted inputs and validate its outputs."""
     check_inputs(decl, objects)
-    chosen = decl.spec.resolve(impl)
+    chosen = decl.implementation
     _check_input_forms(decl, objects, chosen)
-    if selected is not None:
-        selected.append(chosen.name)
 
     def prepare(name, obj):
         if decl.spec.inputs[name].kind == "typed":
@@ -231,10 +229,10 @@ def apply(fn, objects: Mapping[str, Any], params: Mapping[str, Any]):
     A step called directly on in-memory objects: added fields go into them (like scanpy), new outputs are returned
     (one object, or a dict for several, or ``None``).
     """
-    decl = declare(fn, params)
+    decl = declare(fn, params).for_impl("reference")
     if missing := [n for n in decl.spec.inputs if n not in objects]:
         raise TypeError(f"{decl.name} needs the inputs {missing}")
-    added, new = call(decl, objects, impl="reference")
+    added, new = call(decl, objects)
     for name, fields in added.items():
         for f, value in fields.items():
             put(objects[name], f, value)
@@ -254,8 +252,7 @@ def run_step(
     One step on stores: AnnData inputs are views, DataFrame inputs paths. Writes one output store per input written
     to and every new output, at the paths ``outputs`` names.
     """
-    decl = declare(get_step(fn), params)
-    decl.spec.resolve(impl)
+    decl = declare(get_step(fn), params).for_impl(impl)
     if missing := [n for n in (*decl.writes, *decl.new) if n not in outputs]:
         raise TypeError(f"{decl.name}: give an output path for {missing}")
     if exist := [str(outputs[n]) for n in (*decl.writes, *decl.new) if Path(outputs[n]).exists()]:
@@ -273,14 +270,8 @@ def run_step(
         view = views[name] = src if isinstance(src, View) else View(src)
         if clash := [show(f) for f in decl.writes.get(name, ()) if f in view.fields]:
             raise ValueError(f"{decl.name} would overwrite {clash} of {view}")
-        lazy = lazy_fields(decl, impl, name)
-        objects[name] = obj = view.read("*" if reads == ALL else [f for f in reads if f not in lazy])
-        if lazy:
-            streamed = view.read(lazy, backed="dask")
-            for f in lazy:
-                put(obj, f, get(streamed, f))
-    selected: list[str] = []
-    added, new = call(decl, objects, impl=impl, selected=selected)
+        objects[name] = view._read(reads, lazy_fields=set(lazy_fields(decl, name)))
+    added, new = call(decl, objects)
     for name, fields in added.items():
         if any(_lazy(value) for value in fields.values()):
             raise TypeError(f"{decl.name}: materialize lazy output {name!r} before writing it")
@@ -292,7 +283,7 @@ def run_step(
         for n, v in inputs.items()
     }
     step, written = (
-        decl.to_json() | {"read": read, "implementation": selected[0]},
+        decl.to_json() | {"read": read, "implementation": decl.implementation.name},
         [],
     )  # what wrote the outputs, and from what (resume, §8.4)
     try:  # none of the outputs existed (checked above): on failure, remove those written

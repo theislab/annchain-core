@@ -46,9 +46,11 @@ matrix fields, for example `accepts={"adata": {"use": CPU_ARRAYS + DASK_FORMS}}`
 A plan step with alternatives must name an implementation using `impl:`, for
 example `impl: stream` or `impl: reference`. A standalone run uses `--impl`.
 A step with only its reference implementation can omit the choice. A direct
-Python call to the decorated function runs the reference. The planner checks declared edges
-where it has enough information, and execution validates the bound values and
-the implementation’s outputs. A Dask field may pass the graph to another
+Python call to the decorated function runs the reference. The planner checks
+known handoffs between the selected implementations. When several steps read
+a field, at least one declared output form must work for all of them. Execution
+validates the actual values. Named typed ports pass their values directly and
+use explicit steps for conversions. A Dask field may pass the graph to another
 lazy reader, or be computed once at its first eager CPU reader. A known CPU
 Dask block type can materialize to its corresponding eager form. The prototype
 does not schedule GPU transfers or layout changes.

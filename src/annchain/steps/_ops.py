@@ -92,4 +92,4 @@ def sort(adata, *, by: str | Sequence[str], axis: str = "obs"):
 @step("materialize", inputs={"adata": anndata(reads=ALL)}, outputs={"materialized": anndata(fields=same_as("adata"))})
 def materialize(adata):
     """The whole object as a new AnnData: written whole, not as an output store."""
-    return adata.copy()
+    return adata  # A whole-object read already owns a copy.

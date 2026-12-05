@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -291,8 +292,7 @@ class Plan:
         for i, s in enumerate(self.steps, 1):
             where = f"step {i} ({s.name})"
             try:
-                decl = declare(s.step, s.params)
-                decl.spec.resolve(s.impl)
+                decl = declare(s.step, s.params).for_impl(s.impl)
             except (KeyError, TypeError, ValueError) as e:
                 errors.append(f"{where}: {e}")
                 continue
@@ -300,9 +300,11 @@ class Plan:
             errors += [f"{where}: {e}" for e in self._check_step(s, decl, objs)]
         errors += self._check_write(objs)
         if not errors:
-            for index in range(len(decls)):
+            targets = {name: self._write_targets(name, objs[name].added) for name in self.write}
+            readers = self._readers(decls)
+            for index, (step, decl) in enumerate(zip(self.steps, decls, strict=True)):
                 try:
-                    self._compatible_outputs(index, decls, objs)
+                    self._compatible_outputs(index, step, decl, objs, targets, readers)
                 except PlanError as error:
                     errors.append(str(error))
         return decls, errors, objs
@@ -331,8 +333,10 @@ class Plan:
                 errors.append(f"input {inp!r}: no object {name!r} (have {sorted(objs)})")
             elif objs[name].kind != d.kind:
                 errors.append(f"input {inp!r}: {name!r} is a {objs[name].kind}, the step takes a {d.kind}")
-            elif d.kind == "typed" and not set(d.types).intersection(objs[name].types):
-                errors.append(f"input {inp!r}: {name!r} has types {objs[name].types}, expected {d.types!r}")
+            elif d.kind == "typed" and not set(objs[name].types).intersection(
+                accepted := decl.port_forms(decl.implementation, "accepts", inp)
+            ):
+                errors.append(f"input {inp!r}: {name!r} has types {objs[name].types}, expected {accepted!r}")
             else:
                 bound[inp] = objs[name]
                 if decl.reads[inp] == ALL and objs[name].has_raw:
@@ -340,12 +344,6 @@ class Plan:
                 reads = decl.requires.get(inp, ()) if decl.reads[inp] == ALL else decl.reads[inp]
                 if missing := [show(f) for f in reads if f not in objs[name].fields]:
                     errors.append(f"reads {missing} of {name!r}, which no input or earlier step provides")
-        for inp, writes in decl.writes.items():
-            if inp in bound:
-                if clash := [show(f) for f in writes if f in bound[inp].fields]:
-                    errors.append(f"would overwrite {clash} of {s.inputs[inp]!r}")
-                bound[inp].fields |= set(writes)
-                bound[inp].added |= set(writes)
         for out, (kind, fields) in decl.new.items():
             if isinstance(fields, same_as):
                 fields = bound[fields.name].fields if fields.name in bound else set()
@@ -353,16 +351,35 @@ class Plan:
                 s.outputs.get(out, out),
                 _Obj(kind, set() if kind == "typed" else set(fields), types=fields if kind == "typed" else ()),
             )
+        for inp, writes in decl.writes.items():
+            if inp in bound:
+                if clash := [show(f) for f in writes if f in bound[inp].fields]:
+                    errors.append(f"would overwrite {clash} of {s.inputs[inp]!r}")
+                bound[inp].fields |= set(writes)
+                bound[inp].added |= set(writes)
         return errors
+
+    def _write_targets(self, name: str, added: set[Field]) -> list[Target]:
+        """Resolve catch-all output stores. Only whole-object targets retain fields=None."""
+        targets = self.write[name]
+        if name not in self.inputs:
+            return targets
+        if not isinstance(self.inputs[name], str | Path | list) and all(t.fields is None for t in targets):
+            return targets
+        named = {f for t in targets for f in t.fields or ()}
+        return [t if t.fields is not None else Target(t.path, tuple(sorted(added - named, key=show))) for t in targets]
 
     def _check_write(self, objs: dict[str, _Obj]) -> list[str]:
         errors: list[str] = []
         paths = [str(Path(t.path).resolve()) for ts in self.write.values() for t in ts]
-        if repeated := sorted({p for p in paths if paths.count(p) > 1}):
+        if repeated := sorted(p for p, count in Counter(paths).items() if count > 1):
             errors.append(f"write: {repeated} are targets more than once")
         for name, targets in self.write.items():
             if name not in objs:
                 errors.append(f"write: no object {name!r}")
+                continue
+            if not targets:
+                errors.append(f"write: {name!r} has no targets; omit the entry or supply a path")
                 continue
             obj = objs[name]
             if obj.kind == "typed":
@@ -380,7 +397,7 @@ class Plan:
             if len(targets) - len(named) > 1:
                 errors.append(f"write: only one target of {name!r} may take every added field")
             listed = [f for t in named for f in t.fields or ()]
-            if repeated_fields := sorted({show(f) for f in listed if listed.count(f) > 1}):
+            if repeated_fields := sorted(show(f) for f, count in Counter(listed).items() if count > 1):
                 errors.append(f"write: {repeated_fields} of {name!r} go to more than one target")
             if not_added := sorted({show(f) for f in listed if f not in obj.added}):
                 errors.append(f"write: {not_added} of {name!r} are not made by this plan")
@@ -417,24 +434,16 @@ class Plan:
             else:
                 view = bases[name] = View(base, stores)
                 want = needed.get(name, [])  # what steps read, minus what earlier steps make
-                on_disk = sorted(lazy[name] & view.fields, key=show)
-                if want == "*" and on_disk:
-                    want = sorted(view.fields - lazy[name], key=show)
-                state[name] = view.read(want if want == "*" else [f for f in want if f in view.fields])
-                if on_disk:
-                    backed = view.read(on_disk, backed="dask")
-                    for f in on_disk:
-                        put(state[name], f, get(backed, f))
+                state[name] = view._read(
+                    want if want == ALL else [f for f in want if f in view.fields], lazy_fields=lazy[name]
+                )
         added: dict[str, set[Field]] = {n: set() for n in state}
         cache: dict[tuple[int, Field], Any] = {}
-        selected: list[str] = []
         for s, decl in zip(self.steps, decls, strict=True):
             new_fields, new = call(
                 decl,
                 {inp: state[name] for inp, name in s.inputs.items()},
-                impl=s.impl,
                 cache=cache,
-                selected=selected,
             )
             for inp, values in new_fields.items():
                 for f, value in values.items():
@@ -447,35 +456,39 @@ class Plan:
         if step is not None and any(
             decl.spec.alternatives or s.impl for s, decl in zip(self.steps, decls, strict=True)
         ):
-            step["implementations"] = selected
-        for name, targets in self.write.items():
+            step["implementations"] = [decl.implementation.name for decl in decls]
+        destinations = {name: self._write_targets(name, added[name]) for name in self.write}
+        for name, targets in destinations.items():
             obj = state[name]
             if isinstance(obj, ad.AnnData):
-                named = {f for target in targets for f in target.fields or ()}
-                if any(target.fields is None for target in targets):
-                    named |= added[name] if name in bases else fields_of(obj)
-                if lazy_outputs := sorted(show(f) for f in named if _lazy(get(obj, f))):
-                    raise PlanError(f"write: {name!r} has lazy targets {lazy_outputs}; materialize them explicitly")
+                for target in targets:
+                    fields = fields_of(obj) if target.fields is None else target.fields
+                    if lazy_outputs := sorted(show(f) for f in fields if _lazy(get(obj, f))):
+                        raise PlanError(
+                            f"write: {target.path!r} has lazy targets {lazy_outputs}; materialize them explicitly"
+                        )
 
         try:
-            for name, targets in self.write.items():
+            for name, targets in destinations.items():
                 obj = state[name]
-                if isinstance(obj, pd.DataFrame):
-                    write_dataframe(targets[0].path, obj, step=step)
-                    written.append(targets[0].path)
-                elif name in bases or (name in self.inputs and any(t.fields is not None for t in targets)):
-                    # an input: its new fields, as output stores
-                    base = bases[name].hash if name in bases else base_hash(obj.obs_names, obj.var_names)
-                    named = {f for t in targets for f in t.fields or ()}
-                    for t in targets:
-                        fields = t.fields if t.fields is not None else sorted(added[name] - named, key=show)
+                base = None
+                for target in targets:
+                    if isinstance(obj, pd.DataFrame):
+                        write_dataframe(target.path, obj, step=step)
+                    elif target.fields is None:
+                        write_base(target.path, obj, step=step)
+                    else:
+                        if base is None:
+                            base = bases[name].hash if name in bases else base_hash(obj.obs_names, obj.var_names)
                         write_store(
-                            t.path, obj.obs_names, obj.var_names, {f: get(obj, f) for f in fields}, base=base, step=step
+                            target.path,
+                            obj.obs_names,
+                            obj.var_names,
+                            {f: get(obj, f) for f in target.fields},
+                            base=base,
+                            step=step,
                         )
-                        written.append(t.path)
-                else:  # a new object, or an in-memory input given one path: whole
-                    write_base(targets[0].path, obj, step=step)
-                    written.append(targets[0].path)
+                    written.append(target.path)
         except BaseException:  # leave nothing of this run behind
             for path in written:
                 shutil.rmtree(path, ignore_errors=True)
@@ -498,52 +511,67 @@ class Plan:
             raise ValueError(f"{name!r} came from memory and is written as stores without a base on disk")
         return targets[0].path
 
-    def _compatible_outputs(self, index, decls, objs):
+    def _readers(self, decls):
+        readers = {}
+        for index, (step, decl) in enumerate(zip(self.steps, decls, strict=True)):
+            for port, obj in step.inputs.items():
+                reads = decl.reads[port]
+                fields = (None,) if decl.spec.inputs[port].kind == "typed" else (ALL,) if reads == ALL else reads
+                for f in fields:
+                    readers.setdefault((obj, f), []).append((index, decl, port))
+        return readers
+
+    def _compatible_outputs(self, index, step, decl, objs, targets, readers):
         """Check declared edges and write targets for the selected producer."""
-        step, decl = self.steps[index], decls[index]
-        producer = decl.spec.resolve(step.impl)
+        producer = decl.implementation
         writes = {(name, f): step.inputs[name] for name, fields in decl.writes.items() for f in fields}
         for name, (kind, fields) in decl.new.items():
             obj = step.outputs.get(name, name)
             if kind == "typed":
                 writes[name, None] = obj
             elif kind == "anndata":
-                writes.update({(name, f): obj for f in (objs[obj].fields if isinstance(fields, same_as) else fields)})
+                original = objs[obj].fields - objs[obj].added if isinstance(fields, same_as) else fields
+                writes.update({(name, f): obj for f in original})
         for (port, f), obj in writes.items():
-            if f is not None:
-                non_eager = NON_EAGER_FORMS.intersection(decl.forms(producer, "produces", port, f))
-                targets = self.write.get(obj, ())
-                if non_eager and targets:
-                    named = next((target for target in targets if f in (target.fields or ())), None)
-                    target = named or next((target for target in targets if target.fields is None), None)
-                    if target is not None:
-                        raise PlanError(
-                            f"write: {target.path!r} selects {obj!r}.{show(f)}, but "
-                            f"{decl.name}/{producer.name} may produce a lazy or on-disk value "
-                            f"({', '.join(sorted(non_eager))}). Select an eager implementation, "
-                            "write the result of an explicit materialization step, or omit the field from write."
-                        )
-            for reader, read_decl in zip(self.steps[index + 1 :], decls[index + 1 :], strict=True):
-                consumer = read_decl.spec.resolve(reader.impl)
-                for inp, bound in reader.inputs.items():
-                    reads = read_decl.reads[inp]
-                    if bound != obj or (f is not None and reads != ALL and f not in reads):
-                        continue
-                    if f is None:
-                        produced = decl.port_forms(producer, "produces", port)
-                        accepted = read_decl.port_forms(consumer, "accepts", inp)
-                    else:
-                        produced = decl.forms(producer, "produces", port, f)
-                        accepted = read_decl.forms(consumer, "accepts", inp, f)
-                    if (
-                        produced
-                        and accepted
-                        and not any(form in accepted or CPU_FOR_DASK.get(form) in accepted for form in produced)
-                    ):
-                        raise PlanError(
-                            f"{decl.name}/{producer.name}: {obj!r} output {f or port!r} declares {produced}, "
-                            f"incompatible with later readers such as {read_decl.name}/{consumer.name} accepting {accepted}"
-                        )
+            produced = (
+                decl.port_forms(producer, "produces", port) if f is None else decl.forms(producer, "produces", port, f)
+            )
+            if not produced:
+                continue
+            if f is not None and (non_eager := NON_EAGER_FORMS.intersection(produced)):
+                target = next((t for t in targets.get(obj, ()) if t.fields is None or f in t.fields), None)
+                if target is not None:
+                    raise PlanError(
+                        f"write: {target.path!r} selects {obj!r}.{show(f)}, but "
+                        f"{decl.name}/{producer.name} may produce a lazy or on-disk value "
+                        f"({', '.join(sorted(non_eager))}). Select an eager implementation, "
+                        "write the result of an explicit materialization step, or omit the field from write."
+                    )
+            edges = readers.get((obj, f), ())
+            if f is not None and (whole := readers.get((obj, ALL), ())):
+                edges = (*edges, *whole)
+            possible = set(produced)
+            for reader_index, read_decl, inp in edges:
+                if reader_index <= index:
+                    continue
+                consumer = read_decl.implementation
+                accepted = (
+                    read_decl.port_forms(consumer, "accepts", inp)
+                    if f is None
+                    else read_decl.forms(consumer, "accepts", inp, f)
+                )
+                if not accepted:
+                    continue
+                possible = {
+                    form
+                    for form in possible
+                    if form in accepted or (f is not None and CPU_FOR_DASK.get(form) in accepted)
+                }
+                if not possible:
+                    raise PlanError(
+                        f"{decl.name}/{producer.name}: {obj!r} output {f or port!r} declares {produced}, "
+                        f"incompatible with later readers through {read_decl.name}/{consumer.name} accepting {accepted}"
+                    )
 
     def _needed(self, decls: list[Declaration]) -> tuple[dict[str, Any], dict[str, set[Field]]]:
         """Per input: the fields to load (``"*"`` for all), and those to leave on disk.
@@ -556,17 +584,13 @@ class Plan:
             for inp, name in s.inputs.items():
                 if name not in load:
                     continue
+                lazy[name].update(lazy_fields(decl, inp))
                 reads = decl.reads[inp]
                 if reads == ALL:
                     load[name] = ALL
-                else:
-                    lazy[name] |= set(lazy_fields(decl, s.impl, inp))
-                    if load[name] != ALL:
-                        load[name] |= set(reads)
-        for n in self.inputs:
-            if load[n] != ALL:
-                load[n] -= lazy[n]
-        return {n: "*" if v == ALL else sorted(v, key=show) for n, v in load.items()}, lazy
+                elif load[name] != ALL:
+                    load[name].update(reads)
+        return {n: ALL if v == ALL else sorted(v, key=show) for n, v in load.items()}, lazy
 
     def _provenance(self) -> dict | None:
         """What wrote a plan's targets: the plan, and what it read (see :func:`_fingerprint`)."""
@@ -740,7 +764,5 @@ def _written_meta(plan: Plan, obj: _Obj, name: str) -> _Obj:
     if obj.kind == "dataframe" or not isinstance(src, str | Path | list):
         plan.written(name)  # raises for an in-memory input written as stores: no base on disk to read them with
         return _Obj(obj.kind, set(obj.fields), obj.has_raw)  # written whole: a new base
-    targets = plan.write[name]
-    named = {f for t in targets for f in t.fields or ()}
-    rest = obj.added - named if any(t.fields is None for t in targets) else set()
-    return _Obj("anndata", (obj.fields - obj.added) | named | rest, obj.has_raw)
+    selected = {f for t in plan._write_targets(name, obj.added) for f in t.fields or ()}
+    return _Obj("anndata", (obj.fields - obj.added) | selected, obj.has_raw)

@@ -8,11 +8,10 @@ data.
 from __future__ import annotations
 
 import hashlib
-import os
-import shutil
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import anndata as ad
@@ -124,10 +123,9 @@ class View:
         dataset, or with ``backed="dask"`` a dask array from anndata's lazy reader (what steps get). Data frames and
         ``uns`` are read. ``.h5ad`` contents are always read.
         """
-        with reading():
-            return self._read(fields, backed=backed)
+        return self._read(fields, backed=backed)
 
-    def _read(self, fields, *, backed: bool | str) -> ad.AnnData:
+    def _read(self, fields, *, backed: bool | str = False, lazy_fields: set[Field] | None = None) -> ad.AnnData:
         if fields == "*" and self.has_raw:
             raise ValueError(RAW_ERROR)
         fields = sorted(self.fields, key=show) if fields == "*" else [afield(f) for f in fields]
@@ -137,25 +135,23 @@ class View:
         by_store: dict[Path, list[Field]] = {}
         for f in fields:
             by_store.setdefault(self.where[f], []).append(f)
-        for path, fs in by_store.items():
-            g = open_group(path)
-            try:
-                for f in fs:
-                    elem = g["X"] if f == X else g[f[0]][f[1]]
-                    lazy = (
-                        backed
-                        and path.suffix not in H5
-                        and f[0] not in ("obs", "var", "uns")
-                        and elem.attrs.get("encoding-type") != "dataframe"
-                    )
-                    put(
-                        adata,
-                        f,
-                        _lazy(elem, backed) if lazy else _read(elem),
-                    )
-            finally:
-                if path.suffix in H5:
-                    g.close()
+        with reading():
+            for path, fs in by_store.items():
+                g = open_group(path)
+                try:
+                    for f in fs:
+                        elem = g["X"] if f == X else g[f[0]][f[1]]
+                        mode = "dask" if lazy_fields and f in lazy_fields else backed
+                        lazy = (
+                            mode
+                            and path.suffix not in H5
+                            and f[0] not in ("obs", "var", "uns")
+                            and elem.attrs.get("encoding-type") != "dataframe"
+                        )
+                        put(adata, f, _lazy(elem, mode) if lazy else _read(elem))
+                finally:
+                    if path.suffix in H5:
+                        g.close()
         return adata
 
 
@@ -229,20 +225,20 @@ def write_base(path: str | Path, adata: ad.AnnData, *, step: dict | None = None)
 def _atomic(path: str | Path):
     """A temporary path next to ``path``, renamed to it once written: ``path`` holds nothing or a complete store."""
     final = _new(path)
-    tmp = final.with_name(f".{final.name}.partial-{os.getpid()}")
-    shutil.rmtree(tmp, ignore_errors=True)
-    try:
+    final.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=f".{final.name}.partial-", dir=final.parent) as stage:
+        tmp = Path(stage) / "store"
         yield tmp
+        _new(final)
         tmp.rename(final)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def read_dataframe(path: str | Path, columns: Iterable[str] | None = None) -> pd.DataFrame:
     g = zarr.open_group(path, mode="r")
     if columns is None:
         return _read(g)
-    index = pd.Index(_read(g[str(g.attrs["_index"])]))
+    key = str(g.attrs["_index"])
+    index = pd.Index(_read(g[key]), name=None if key == "_index" else key)
     return pd.DataFrame({c: _read(g[c]) for c in columns}, index=index)
 
 

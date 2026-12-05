@@ -145,14 +145,29 @@ class Declaration:
     new: dict[str, tuple[str, Any]]
     requires: dict[str, tuple] = field(default_factory=dict)
 
+    _implementation: Implementation | None = None
+
+    def for_impl(self, name: str | None) -> Declaration:
+        """Bind the implementation selected for this invocation."""
+        return replace(self, _implementation=self.spec.resolve(name))
+
+    @property
+    def implementation(self) -> Implementation:
+        """The implementation bound by the caller or the planner."""
+        assert self._implementation is not None
+        return self._implementation
+
     @property
     def name(self) -> str:
         return self.spec.name
 
-    def forms(self, impl, direction, name, key):
+    def field_forms(self, impl, direction, name):
         fields = getattr(impl, direction).get(name, {})
         for selector, forms in fields.items():
-            resolved = self.params.get(selector) if isinstance(selector, str) else selector
+            yield self.params.get(selector) if isinstance(selector, str) else selector, forms
+
+    def forms(self, impl, direction, name, key):
+        for resolved, forms in self.field_forms(impl, direction, name):
             if resolved == key:
                 return (forms,) if isinstance(forms, str) else tuple(forms)
         return ()
