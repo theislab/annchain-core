@@ -86,10 +86,27 @@ steps:
   - {step: read_runs, inputs: {root: root}}
 ```
 
-Typed ports and lazy fields can be passed inside a plan. The current target
-writers still require eager AnnData or DataFrame outputs. Typed inputs opened
-by path do not have resume fingerprints yet. Provider-defined durable writers,
-GPU forms and transfers, and optional output requests are outside this prototype.
+### Writing typed artifacts
+
+Register `writer(value, path)` alongside the predicate and, for reading the
+artifact back, `opener(path)`. The writer receives a temporary path with
+the requested filename. It creates one file or directory there. AnnChain
+publishes it only after the writer succeeds. Bundle any referenced files under
+that directory and store relative paths in manifests.
+
+```python
+RUNS = register_type("example:sorted-runs-v1", is_runs, opener=open_runs, writer=write_runs)
+```
+
+In a plan, write a new typed port using `write: {runs: runs.bundle}`. The
+selected implementation must produce one registered type with a writer. A
+later plan can refer to it via `inputs: {runs: {plan: prepare}}`. Standalone
+execution uses `annchain run make_runs -o runs=runs.bundle`. Pass
+`--input runs example:sorted-runs-v1 runs.bundle` to a standalone consumer,
+or omit the type if its implementation accepts exactly one.
+
+Typed artifact targets are written once. Automatic resume and source
+fingerprints for typed artifacts are outside this prototype.
 
 ## Writing and lifetime
 

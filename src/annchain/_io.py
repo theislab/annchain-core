@@ -8,6 +8,8 @@ data.
 from __future__ import annotations
 
 import hashlib
+import os
+import shutil
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import contextmanager
@@ -31,8 +33,10 @@ from annchain.types import (
     NUMPY,
     SCIPY_CSC,
     SCIPY_CSR,
+    WRITERS,
     ZARR_ARRAY,
     ZARR_GROUP,
+    accepts,
     is_lazy,
 )
 
@@ -306,16 +310,42 @@ def write_base(path: str | Path, adata: ad.AnnData, *, step: dict | None = None)
         zarr.open_group(tmp, mode="r+").attrs[ATTR] = {"step": step}
 
 
+def write_artifact(path: str | Path, value: Any, type_id: str) -> None:
+    """Publish the complete file or directory written by a registered provider."""
+    if not accepts(value, (type_id,)):
+        raise TypeError(f"write: {str(path)!r} expected {type_id!r}, got {type(value).__name__}")
+    with _atomic(path) as tmp:
+        WRITERS[type_id](value, tmp)
+        if tmp.is_symlink() or not (tmp.is_file() or tmp.is_dir()):
+            raise ValueError(f"write: writer for {type_id!r} did not create an artifact at {path}")
+
+
+def remove_written(path: str | Path) -> None:
+    """Roll back an output this invocation published earlier."""
+    path = Path(path)
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 @contextmanager
 def _atomic(path: str | Path):
-    """A temporary path next to ``path``, renamed to it once written: ``path`` holds nothing or a complete store."""
+    """Stage next to the destination and publish the complete file or directory."""
     final = _new(path)
     final.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=f".{final.name}.partial-", dir=final.parent) as stage:
-        tmp = Path(stage) / "store"
+        tmp = Path(stage) / final.name
         yield tmp
-        _new(final)
-        tmp.rename(final)
+        if tmp.is_file():
+            # A hard link publishes a file without replacing a concurrent writer's result.
+            os.link(tmp, final)
+        else:
+            _new(final)
+            tmp.rename(final)
 
 
 def read_dataframe(path: str | Path, columns: Iterable[str] | None = None) -> pd.DataFrame:
@@ -333,13 +363,15 @@ def dataframe_columns(path: str | Path) -> set[Field]:
 
 
 def _new(path) -> Path:
-    if Path(path).exists():
+    if Path(path).exists() or Path(path).is_symlink():
         raise FileExistsError(f"{path} exists")
     return Path(path)
 
 
 def _recorded(path: str | Path) -> Any:
     """What a store records wrote it (a plan and what it read, or a step), if anything."""
+    if not Path(path).is_dir():
+        return None
     try:
         attrs: Any = zarr.open_group(path, mode="r").attrs.get(ATTR, {})
         return attrs.get("step")
@@ -348,6 +380,8 @@ def _recorded(path: str | Path) -> Any:
 
 
 def _paths(src: Any) -> list[str]:
+    if isinstance(src, Mapping) and set(src) == {"type", "path"}:
+        return [str(src["path"])]
     return [str(p) for p in src] if isinstance(src, list) else [str(src)]
 
 

@@ -12,6 +12,7 @@ from anndata.abc import CSCDataset, CSRDataset
 
 TYPES: dict[str, Callable[[Any], bool]] = {}
 OPENERS: dict[str, Callable[[Path], Any]] = {}
+WRITERS: dict[str, Callable[[Any, Path], None]] = {}
 
 
 def register_type(
@@ -19,8 +20,9 @@ def register_type(
     matches: Callable[[Any], bool],
     *,
     opener: Callable[[Path], Any] | None = None,
+    writer: Callable[[Any, Path], None] | None = None,
 ) -> str:
-    """Register a namespaced representation and a metadata-only predicate."""
+    """Register a representation, its metadata-only predicate, and optional artifact I/O."""
     if ":" not in name:
         raise ValueError("use a namespaced type ID, such as 'example:sorted-runs-v1'")
     if name in TYPES and TYPES[name] is not matches:
@@ -28,6 +30,8 @@ def register_type(
     TYPES[name] = matches
     if opener is not None:
         OPENERS[name] = opener
+    if writer is not None:
+        WRITERS[name] = writer
     return name
 
 
@@ -43,10 +47,21 @@ def is_lazy(value: Any) -> bool:
 
 def open_typed(name: str, path: str | Path) -> Any:
     """Open an artifact and verify the advertised type before binding it."""
+    if name not in OPENERS:
+        raise ValueError(f"{path}: type {name!r} has no path opener")
     value = OPENERS[name](Path(path))
     if not accepts(value, (name,)):
         raise TypeError(f"{path}: opener for {name!r} returned {type(value).__name__}, which does not match that type")
     return value
+
+
+def writer_type(forms: tuple[str, ...], where: str) -> str:
+    """Select the declared artifact type before an implementation runs."""
+    if len(forms) != 1:
+        raise ValueError(f"{where} must declare a single produced type to write an artifact, got {forms}")
+    if forms[0] not in WRITERS:
+        raise ValueError(f"{where} is a typed value with no writer for {forms[0]!r}")
+    return forms[0]
 
 
 def _dask_blocks(value: Any, block_type: type | tuple[type, ...]) -> bool:

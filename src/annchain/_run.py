@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import shutil
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -20,12 +19,14 @@ from annchain._io import (
     check_field_write,
     read_dataframe,
     reading,
+    remove_written,
+    write_artifact,
     write_base,
     write_dataframe,
     write_store,
 )
 from annchain._step import ALL, Declaration, declare, get_step, same_as
-from annchain.types import CPU_ARRAYS, DASK_FORMS, accepts, is_lazy
+from annchain.types import CPU_ARRAYS, DASK_FORMS, accepts, is_lazy, open_typed, writer_type
 
 
 def _read_only(value) -> Any:
@@ -226,7 +227,7 @@ def apply(fn, objects: Mapping[str, Any], params: Mapping[str, Any]):
 
 def run_step(
     fn,
-    inputs: Mapping[str, View | str | Path],
+    inputs: Mapping[str, View | str | Path | Mapping[str, str | Path]],
     outputs: Mapping[str, str | Path],
     params: Mapping[str, Any],
     *,
@@ -235,28 +236,47 @@ def run_step(
     """Execute one step on stores.
 
     One step on stores: AnnData inputs are views, DataFrame inputs paths. Writes one output store per input written
-    to and every new output, at the paths ``outputs`` names.
+    to and every new output, at the paths ``outputs`` names. Typed inputs may name their source as
+    ``{type, path}``. A bare path uses the selected implementation's sole accepted type.
     """
     decl = declare(get_step(fn), params).for_impl(impl)
     if missing := [n for n in (*decl.writes, *decl.new) if n not in outputs]:
         raise TypeError(f"{decl.name}: give an output path for {missing}")
     if exist := [str(outputs[n]) for n in (*decl.writes, *decl.new) if Path(outputs[n]).exists()]:
         raise FileExistsError(f"{decl.name}: {exist} exist; outputs are written once")
-    if any(d.kind == "typed" for d in (*decl.spec.inputs.values(), *decl.spec.outputs.values())):
-        raise TypeError(f"{decl.name}: standalone store execution does not stage typed ports")
+    artifacts = {}
     for name in (*decl.writes, *decl.new):
+        if name in decl.new and decl.new[name][0] == "typed":
+            artifacts[name] = writer_type(decl._forms("produces", name), f"{decl.name}: output {name!r}")
+            continue
         for f, forms in decl._field_forms("produces", name):
             check_field_write(
                 f"write: {str(outputs[name])!r} from {decl.name}/{decl.implementation.name}", f, forms=forms
             )
     objects: dict[str, Any] = {}
     views: dict[str, View] = {}
+    typed_sources: dict[str, dict[str, str]] = {}
     for name, d in decl.spec.inputs.items():
         src = inputs[name]
         reads = decl.reads[name]
+        if d.kind == "typed":
+            forms = decl._forms("accepts", name)
+            if isinstance(src, Mapping) and set(src) == {"type", "path"}:
+                type_id, path = str(src["type"]), src["path"]
+            elif isinstance(src, str | Path) and len(forms) == 1:
+                type_id, path = forms[0], src
+            else:
+                raise ValueError(f"{decl.name}: input {name!r} needs a type and path; accepted types are {forms}")
+            if type_id not in forms:
+                raise ValueError(f"{decl.name}: input {name!r} has type {type_id!r}, expected {forms}")
+            objects[name] = open_typed(type_id, path)
+            typed_sources[name] = {"type": type_id, "path": str(path)}
+            continue
         if d.kind == "dataframe":
             objects[name] = read_dataframe(src, None if reads == ALL else [c for (c,) in reads])  # type: ignore[arg-type]
             continue
+        if isinstance(src, Mapping):
+            raise TypeError(f"{decl.name}: input {name!r} needs an AnnData path or view")
         view = views[name] = src if isinstance(src, View) else View(src)
         if clash := [show(f) for f in decl.writes.get(name, ()) if f in view.fields]:
             raise ValueError(f"{decl.name} would overwrite {clash} of {view}")
@@ -266,7 +286,9 @@ def run_step(
         objects[name] = view._read(reads, modes=view._load_modes(requirements, whole=reads == ALL))
     added, new = call(decl, objects)
     read = {
-        n: [_fingerprint(str(s)) for s in ([v.base, *v.stores] if isinstance(v, View) else [v])]
+        n: [typed_sources[n]]
+        if n in typed_sources
+        else [_fingerprint(str(s)) for s in ([v.base, *v.stores] if isinstance(v, View) else [v])]
         for n, v in inputs.items()
     }
     step, written = (
@@ -279,10 +301,13 @@ def run_step(
             write_store(outputs[name], view.obs_names, view.var_names, fields, base=view.hash, step=step)
             written.append(outputs[name])
         for name, obj in new.items():
-            write = write_dataframe if isinstance(obj, pd.DataFrame) else write_base
-            write(outputs[name], obj, step=step)
+            if name in artifacts:
+                write_artifact(outputs[name], obj, artifacts[name])
+            else:
+                write = write_dataframe if isinstance(obj, pd.DataFrame) else write_base
+                write(outputs[name], obj, step=step)
             written.append(outputs[name])
     except BaseException:
         for path in written:
-            shutil.rmtree(path, ignore_errors=True)
+            remove_written(path)
         raise

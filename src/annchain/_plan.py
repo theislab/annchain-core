@@ -11,7 +11,6 @@ earlier plan's object by that same name.
 from __future__ import annotations
 
 import os
-import shutil
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -33,13 +32,15 @@ from annchain._io import (
     dataframe_columns,
     kind_of,
     read_dataframe,
+    remove_written,
+    write_artifact,
     write_base,
     write_dataframe,
     write_store,
 )
 from annchain._run import call
 from annchain._step import ALL, Declaration, _plain, declare, get_step, same_as, spec_of
-from annchain.types import CPU_FOR_DASK, OPENERS, TYPES, open_typed
+from annchain.types import CPU_FOR_DASK, OPENERS, TYPES, open_typed, writer_type
 
 
 class PlanError(ValueError):
@@ -130,6 +131,7 @@ class _Obj:
     view: View | None = None
     reads: set[Field] | str = field(default_factory=set)
     modes: dict[Field, str | bool] = field(default_factory=dict)
+    artifact_type: str | None = None
 
 
 class Plan:
@@ -364,7 +366,11 @@ class Plan:
                 fields = bound[fields.name].fields if fields.name in bound else set()
             objs.setdefault(
                 s.outputs.get(out, out),
-                _Obj(kind, set() if kind == "typed" else set(fields), types=fields if kind == "typed" else ()),
+                _Obj(
+                    kind,
+                    set() if kind == "typed" else set(fields),
+                    types=decl._forms("produces", out) if kind == "typed" else (),
+                ),
             )
         for inp, writes in decl.writes.items():
             if inp in bound:
@@ -398,7 +404,13 @@ class Plan:
                 continue
             obj = objs[name]
             if obj.kind == "typed":
-                errors.append(f"write: {name!r} is a typed value with no plan-target writer")
+                if name in self.inputs or len(targets) != 1 or targets[0].fields is not None:
+                    errors.append(f"write: {name!r} must be a new typed output written whole to one path")
+                else:
+                    try:
+                        obj.artifact_type = writer_type(obj.types, f"write: {name!r}")
+                    except ValueError as error:
+                        errors.append(str(error))
                 continue
             named = [t for t in targets if t.fields is not None]
             if obj.kind == "dataframe" and name in self.inputs:
@@ -474,9 +486,12 @@ class Plan:
         try:
             for name, targets in destinations.items():
                 obj = state[name]
+                artifact_type = objs[name].artifact_type
                 base = None
                 for target in targets:
-                    if isinstance(obj, pd.DataFrame):
+                    if artifact_type is not None:
+                        write_artifact(target.path, obj, artifact_type)
+                    elif isinstance(obj, pd.DataFrame):
                         write_dataframe(target.path, obj, step=step)
                     elif target.fields is None:
                         write_base(target.path, obj, step=step)
@@ -494,15 +509,15 @@ class Plan:
                     written.append(target.path)
         except BaseException:  # leave nothing of this run behind
             for path in written:
-                shutil.rmtree(path, ignore_errors=True)
+                remove_written(path)
             raise
         return state
 
-    def written(self, name: str) -> str | list[str]:
+    def written(self, name: str) -> str | list[str] | dict[str, str]:
         """Where object ``name`` is once the plan has run, from the plan alone; nothing is read.
 
         ``[base, *stores]`` for an input on disk (its stores plus this plan's), or the one path a new object is written
-        whole to.
+        whole to. A typed artifact has a type and path.
         """
         targets = self.write.get(name)
         if not targets:
@@ -512,7 +527,19 @@ class Plan:
             return [*(src if isinstance(src, list) else [src]), *(t.path for t in targets)]
         if name in self.inputs and any(t.fields is not None for t in targets):
             raise ValueError(f"{name!r} came from memory and is written as stores without a base on disk")
+        if type_id := self._artifact_type(name):
+            return {"type": type_id, "path": targets[0].path}
         return targets[0].path
+
+    def _artifact_type(self, name: str) -> str | None:
+        if name not in self.inputs:
+            for step in self.steps:
+                spec = spec_of(get_step(step.step))
+                for port, output in spec.outputs.items():
+                    if output.kind == "typed" and step.outputs.get(port, port) == name:
+                        decl = declare(step.step, step.params).for_impl(step.impl)
+                        return writer_type(decl._forms("produces", port), f"write: {name!r}")
+        return None
 
     def _compatible_outputs(self, index, step, decl, objs, targets, readers):
         """Check declared edges and write targets for the selected producer."""
@@ -654,7 +681,14 @@ class Chain:
         for key, src in plan.inputs.items():
             if _is_ref(src):
                 other = self._earlier(name, key, src, order)
-                src = self.staged.get((name, key)) or self.resolved(other).written(key)
+                upstream = self.resolved(other)
+                staged = self.staged.get((name, key))
+                if staged is None:
+                    src = upstream.written(key)
+                elif isinstance(staged, str | Path) and (type_id := upstream._artifact_type(key)):
+                    src = {"type": type_id, "path": str(staged)}
+                else:
+                    src = staged
             inputs[key] = src
         return Plan(inputs, plan.steps, {k: list(ts) for k, ts in plan.write.items()})
 
@@ -755,6 +789,10 @@ class Chain:
 
 def _written_meta(plan: Plan, obj: _Obj, name: str) -> _Obj:
     """What a later plan sees of object ``name`` once ``plan`` has written it."""
+    if obj.kind == "typed":
+        if obj.artifact_type not in OPENERS:
+            raise ValueError(f"{name!r} has no opener for written type {obj.artifact_type!r}")
+        return _Obj("typed", set(), types=obj.types)
     src = plan.inputs.get(name)
     if obj.kind == "dataframe" or not isinstance(src, str | Path | list):
         plan.written(name)  # raises for an in-memory input written as stores: no base on disk to read them with

@@ -80,7 +80,14 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("run", help="run one step on stores")
     p.add_argument("step")
     p.add_argument("--impl", help="select an implementation")
-    p.add_argument("--input", nargs="+", action="append", default=[], metavar="NAME PATH", help="NAME BASE [STORE ...]")
+    p.add_argument(
+        "--input",
+        nargs="+",
+        action="append",
+        default=[],
+        metavar="NAME PATH",
+        help="NAME BASE [STORE ...] for AnnData; NAME [TYPE] PATH for a typed artifact",
+    )
     p.add_argument("-o", "--output", action="append", default=[], metavar="NAME=PATH")
     sets(p)
     p = sub.add_parser("decl", help="what a step reads and writes with these parameters, as JSON")
@@ -103,8 +110,20 @@ def main(argv: list[str] | None = None) -> None:
         if a.command == "run":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
             kinds = spec_of(get_step(a.step)).inputs
-            inputs = {i[0]: (View(i[1], i[2:]) if kinds[i[0]].kind == "anndata" else i[1]) for i in a.input}
-            run_step(a.step, inputs, _pairs(a.output, "-o"), params, impl=a.impl)
+            store_inputs: dict[str, View | str | dict[str, str]] = {}
+            for name, *paths in a.input:
+                if name not in kinds or not paths:
+                    parser.error(f"give a declared input name and path for {name!r}")
+                kind = kinds[name].kind
+                if kind == "anndata":
+                    store_inputs[name] = View(paths[0], paths[1:])
+                elif kind == "typed" and len(paths) == 2:
+                    store_inputs[name] = {"type": paths[0], "path": paths[1]}
+                elif len(paths) == 1:
+                    store_inputs[name] = paths[0]
+                else:
+                    parser.error(f"input {name!r} needs one path, with an optional type for a typed input")
+            run_step(a.step, store_inputs, _pairs(a.output, "-o"), params, impl=a.impl)
         elif a.command == "decl":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
             print(json.dumps(declare(a.step, params).to_json(), indent=2))
