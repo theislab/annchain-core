@@ -40,6 +40,9 @@ def scale_stream(adata):
 A field selector is a field tuple or a declared field parameter name such as
 `"use"`. A representation is a registered ID or a tuple of alternatives.
 Fields without an explicit declaration retain the eager interface. Use `register_implementation` for the reference function and `@implementation` for alternatives.
+Binding the implementation resolves selectors and checks port names, type IDs,
+and which fields the contract allows. Optional field parameters set to `None`
+are skipped.
 Replace former `backed=True` declarations with accepted forms for the affected
 matrix fields, for example `accepts={"adata": {"use": CPU_ARRAYS + DASK_FORMS}}`.
 
@@ -59,9 +62,10 @@ For an input, `accepts={"adata": {X: DASK_CSR}}` requires a Dask array with
 SciPy CSR blocks. An eager SciPy CSR value cannot satisfy that declaration.
 Use `(SCIPY_CSR, DASK_CSR)` if the implementation handles both. If it also
 accepts an AnnData sparse dataset handle from `open_view()`, include
-`CSR_DATASET` or `CSC_DATASET` for the supported layout. Both describe
-non-eager values. A plan loading a Zarr path uses Dask for fields declared
-with a Dask form, including in a `reads=ALL` step.
+`CSR_DATASET` or `CSC_DATASET` for the supported layout. For stored inputs,
+AnnChain chooses the load mode from the encoding and the readers’ declarations.
+Zarr can supply Dask fields or backed handles for field reads. H5AD supplies
+eager fields. Whole-object reads can use Dask but require a copyable AnnData.
 
 ## Registered ports and Zarr sources
 
@@ -93,8 +97,8 @@ Plan validation rejects a `write:` target if the selected implementation may
 produce a lazy or on-disk field, even when it may also produce an eager value.
 This includes whole-object and catch-all targets. Select an eager implementation,
 write the output of an explicit materialization step, or omit the field from
-`write:`. Providers can mark a registered form `non_eager=True` to participate
-in this check. Execution also checks actual values before writing.
+`write:`. Standalone execution uses the same policy. Both check actual values
+before writing, including lazy arrays nested in `uns` mappings, lists or tuples.
 
 Lazy graphs may borrow read-only data. Keep their sources readable and unchanged
 through their last consumer. A caller that keeps a lazy value returned by

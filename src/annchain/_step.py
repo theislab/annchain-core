@@ -25,7 +25,8 @@ from dataclasses import dataclass, field, replace
 from importlib.metadata import entry_points
 from typing import Any
 
-from annchain._fields import afield, cfield, show
+from annchain._fields import Field, afield, cfield, show
+from annchain.types import TYPES
 
 ATTR = "__annchain__"
 ALL = "*"
@@ -146,10 +147,60 @@ class Declaration:
     requires: dict[str, tuple] = field(default_factory=dict)
 
     _implementation: Implementation | None = None
+    _capabilities: dict[str, dict[str, dict[Field | None, tuple[str, ...]]]] = field(default_factory=dict)
 
     def for_impl(self, name: str | None) -> Declaration:
         """Bind the implementation selected for this invocation."""
-        return replace(self, _implementation=self.spec.resolve(name))
+        impl = self.spec.resolve(name)
+        capabilities: dict[str, dict[str, dict[Field | None, tuple[str, ...]]]] = {}
+        label = f"{self.name}/{impl.name}"
+        for direction, ports in (("accepts", self.spec.inputs), ("produces", self.spec.outputs)):
+            requested = getattr(impl, direction)
+            if not isinstance(requested, Mapping):
+                raise TypeError(f"{label}: {direction} must map port names to forms")
+            if extra := set(requested) - set(ports):
+                raise ValueError(f"{label}: unknown {direction} ports {sorted(map(repr, extra))}")
+            resolved: dict[str, dict[Field | None, tuple[str, ...]]] = {}
+            for port_name, contract in ports.items():
+                if isinstance(contract, port):
+                    forms = _type_ids(requested.get(port_name, contract.types), f"{label}: {direction} {port_name}")
+                    if not set(forms) <= set(_type_ids(contract.types, f"{label}: port {port_name}")):
+                        raise ValueError(f"{label}: port {port_name!r} must use a subset of {contract.types}")
+                    resolved[port_name] = {None: forms}
+                    continue
+                if port_name not in requested:
+                    continue
+                if not isinstance(contract, anndata) or not isinstance(requested[port_name], Mapping):
+                    raise TypeError(f"{label}: {direction} {port_name!r} must map AnnData fields to forms")
+                fields = (
+                    self.reads[port_name]
+                    if direction == "accepts"
+                    else (self.writes[port_name] if port_name in self.writes else self.new[port_name][1])
+                )
+                bound: dict[Field | None, tuple[str, ...]] = {}
+                resolved[port_name] = bound
+                for selector, ids in requested[port_name].items():
+                    forms = _type_ids(ids, f"{label}: {direction} {port_name}.{selector!r}")
+                    if isinstance(selector, str):
+                        if selector not in self.params:
+                            raise ValueError(
+                                f"{label}: unknown {direction} field parameter {selector!r} on {port_name!r}"
+                            )
+                        if (selected := self.params[selector]) is None:
+                            continue
+                    else:
+                        selected = selector
+                    try:
+                        key = afield(selected)
+                    except (AttributeError, TypeError, ValueError) as error:
+                        raise ValueError(f"{label}: invalid field selector {selector!r} on {port_name!r}") from error
+                    if fields != ALL and not isinstance(fields, same_as) and key not in fields:
+                        raise ValueError(f"{label}: {direction} {port_name!r}.{show(key)} is outside the step contract")
+                    if key in bound and set(bound[key]) != set(forms):
+                        raise ValueError(f"{label}: conflicting forms for {port_name!r}.{show(key)}")
+                    bound.setdefault(key, forms)
+            capabilities[direction] = resolved
+        return replace(self, _implementation=impl, _capabilities=capabilities)
 
     @property
     def implementation(self) -> Implementation:
@@ -162,21 +213,11 @@ class Declaration:
         return self.spec.name
 
     def _field_forms(self, direction, name):
-        for selector, forms in getattr(self.implementation, direction).get(name, {}).items():
-            resolved = self.params.get(selector) if isinstance(selector, str) else selector
-            yield resolved, (forms,) if isinstance(forms, str) else tuple(forms)
+        return self._capabilities[direction].get(name, {}).items()
 
     def _forms(self, direction, name, key=None):
         """Forms for one field, or for the whole typed port when no field is given."""
-        if key is not None:
-            return next((forms for f, forms in self._field_forms(direction, name) if f == key), ())
-        ports = self.spec.inputs if direction == "accepts" else self.spec.outputs
-        allowed = ports[name].types
-        forms = getattr(self.implementation, direction).get(name, allowed)
-        forms = (forms,) if isinstance(forms, str) else tuple(forms)
-        if not forms or not set(forms) <= set(allowed):
-            raise ValueError(f"{self.name}/{self.implementation.name}: port {name!r} must use a subset of {allowed}")
-        return forms
+        return self._capabilities[direction].get(name, {}).get(key, ())
 
     def to_json(self) -> dict:
         def j(v):
@@ -193,6 +234,15 @@ class Declaration:
                 for k, (kind, v) in self.new.items()
             },
         }
+
+
+def _type_ids(forms, where: str) -> tuple[str, ...]:
+    forms = (forms,) if isinstance(forms, str) else forms
+    if not isinstance(forms, tuple | list) or not forms or any(not isinstance(form, str) for form in forms):
+        raise TypeError(f"{where} must declare one or more type IDs")
+    if unknown := set(forms) - TYPES.keys():
+        raise ValueError(f"{where}: unknown type IDs {sorted(unknown)}")
+    return tuple(forms)
 
 
 def step(

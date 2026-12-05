@@ -8,6 +8,7 @@ data.
 from __future__ import annotations
 
 import hashlib
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -19,7 +20,21 @@ import pandas as pd
 import zarr
 from anndata.experimental import read_elem_lazy
 
-from annchain._fields import RAW_ERROR, Field, X, afield, put, show
+from annchain._fields import RAW_ERROR, Field, X, afield, fields_of, get, put, show
+from annchain.types import (
+    CPU_FOR_DASK,
+    CSC_DATASET,
+    CSR_DATASET,
+    DASK_CSC,
+    DASK_CSR,
+    DASK_NUMPY,
+    NUMPY,
+    SCIPY_CSC,
+    SCIPY_CSR,
+    ZARR_ARRAY,
+    ZARR_GROUP,
+    is_lazy,
+)
 
 
 def _read(elem) -> Any:
@@ -31,6 +46,13 @@ def _read(elem) -> Any:
 ATTR = "annchain"
 """Attrs key of an output store: ``{fields, base, step}``."""
 H5 = (".h5ad", ".h5")
+_ARRAY_FORMS = {
+    "array": (NUMPY, DASK_NUMPY, ZARR_ARRAY),
+    "csr_matrix": (SCIPY_CSR, DASK_CSR, CSR_DATASET),
+    "csc_matrix": (SCIPY_CSC, DASK_CSC, CSC_DATASET),
+}
+_FIELD_WRITE_FORBIDDEN = {item for _, lazy, backed in _ARRAY_FORMS.values() for item in (lazy, backed)} | {ZARR_GROUP}
+_STORED_ARRAY_FORMS = {item for forms in _ARRAY_FORMS.values() for item in forms} | {ZARR_GROUP}
 
 
 def open_group(path):
@@ -125,7 +147,50 @@ class View:
         """
         return self._read(fields, backed=backed)
 
-    def _read(self, fields, *, backed: bool | str = False, lazy_fields: set[Field] | None = None) -> ad.AnnData:
+    def _load_modes(
+        self, requirements: Mapping[Field, list[tuple[str, tuple[str, ...]]]], *, whole: bool
+    ) -> dict[Field, str | bool]:
+        """Choose load modes from the encodings alone, for all readers of each stored field."""
+        by_store: dict[Path, list[Field]] = defaultdict(list)
+        for f in requirements:
+            if f in self.where:
+                by_store[self.where[f]].append(f)
+        modes: dict[Field, str | bool] = {}
+        for path, fields in by_store.items():
+            group = open_group(path)
+            try:
+                for f in fields:
+                    elem = group["X"] if f == X else group[f[0]][f[1]]
+                    encoding = elem.attrs.get("encoding-type")
+                    eager, lazy, backed = _ARRAY_FORMS.get(encoding, (None, None, None))
+                    readers = requirements[f]
+                    options: list[tuple[str | bool, str | None]] = [(False, eager)]
+                    if eager is not None and _can_back(path, f, encoding):
+                        if lazy is not None and any(lazy in forms for _, forms in readers):
+                            options.insert(0, ("dask", lazy))
+                        if not whole:
+                            options.append((True, backed))
+                    for mode, form in options:
+                        if all(
+                            form in forms
+                            or (mode == "dask" and form is not None and CPU_FOR_DASK.get(form) in forms)
+                            or (not mode and bool(set(forms) - _STORED_ARRAY_FORMS))
+                            for _, forms in readers
+                        ):
+                            modes[f] = mode
+                            break
+                    else:
+                        expected = "; ".join(f"{label} expected {forms}" for label, forms in readers)
+                        available = tuple(form for _, form in options if form is not None) or ("eager value",)
+                        raise ValueError(f"{path}: {show(f)} can load as {available}; {expected}")
+            finally:
+                if path.suffix in H5:
+                    group.close()
+        return modes
+
+    def _read(
+        self, fields, *, backed: bool | str = False, modes: Mapping[Field, bool | str] | None = None
+    ) -> ad.AnnData:
         if fields == "*" and self.has_raw:
             raise ValueError(RAW_ERROR)
         fields = sorted(self.fields, key=show) if fields == "*" else [afield(f) for f in fields]
@@ -141,18 +206,17 @@ class View:
                 try:
                     for f in fs:
                         elem = g["X"] if f == X else g[f[0]][f[1]]
-                        mode = "dask" if lazy_fields and f in lazy_fields else backed
-                        lazy = (
-                            mode
-                            and path.suffix not in H5
-                            and f[0] not in ("obs", "var", "uns")
-                            and elem.attrs.get("encoding-type") != "dataframe"
-                        )
+                        mode = modes.get(f, backed) if modes else backed
+                        lazy = mode and _can_back(path, f, elem.attrs.get("encoding-type"))
                         put(adata, f, _lazy(elem, mode) if lazy else _read(elem))
                 finally:
                     if path.suffix in H5:
                         g.close()
         return adata
+
+
+def _can_back(path: Path, f: Field, encoding: str | None) -> bool:
+    return path.suffix not in H5 and f[0] not in ("obs", "var", "uns") and encoding != "dataframe"
 
 
 def _lazy(elem, backed: bool | str) -> Any:
@@ -185,6 +249,24 @@ def reading():
         yield
 
 
+def check_field_write(where: str, f: Field, *, forms: tuple[str, ...] = (), value: Any = None) -> None:
+    """Apply the same field persistence policy to declarations and actual values."""
+    if forbidden := _FIELD_WRITE_FORBIDDEN.intersection(forms):
+        raise TypeError(
+            f"{where} {show(f)} may produce a lazy or on-disk value ({', '.join(sorted(forbidden))}); "
+            "write the result of an explicit materialization step"
+        )
+    pending = [value]
+    seen: set[int] = set()
+    while pending:
+        item = pending.pop()
+        if is_lazy(item) or isinstance(item, zarr.Group):
+            raise TypeError(f"{where} {show(f)} contains a lazy or on-disk value; materialize lazy output explicitly")
+        if isinstance(item, Mapping | list | tuple) and id(item) not in seen:
+            seen.add(id(item))
+            pending.extend(item.values() if isinstance(item, Mapping) else item)
+
+
 def write_store(
     path: str | Path,
     obs_names: pd.Index,
@@ -201,6 +283,7 @@ def write_store(
     """
     o = ad.AnnData(obs=pd.DataFrame(index=obs_names), var=pd.DataFrame(index=var_names))
     for f, value in fields.items():
+        check_field_write(f"write: {str(path)!r}", f, value=value)
         put(o, f, value)
     with _atomic(path) as tmp, _write_settings():
         o.write_zarr(tmp)
@@ -216,6 +299,8 @@ def write_dataframe(path: str | Path, df: pd.DataFrame, *, step: dict | None = N
 
 def write_base(path: str | Path, adata: ad.AnnData, *, step: dict | None = None) -> None:
     """A new AnnData written whole, as a new base; ``step`` records what wrote it."""
+    for f in fields_of(adata):
+        check_field_write(f"write: {str(path)!r}", f, value=get(adata, f))
     with _atomic(path) as tmp, _write_settings():
         adata.write_zarr(tmp)
         zarr.open_group(tmp, mode="r+").attrs[ATTR] = {"step": step}

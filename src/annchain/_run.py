@@ -14,9 +14,18 @@ import pandas as pd
 import scipy.sparse as sp
 
 from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
-from annchain._io import View, _fingerprint, read_dataframe, reading, write_base, write_dataframe, write_store
+from annchain._io import (
+    View,
+    _fingerprint,
+    check_field_write,
+    read_dataframe,
+    reading,
+    write_base,
+    write_dataframe,
+    write_store,
+)
 from annchain._step import ALL, Declaration, declare, get_step, same_as
-from annchain.types import CPU_ARRAYS, DASK_FORMS, accepts
+from annchain.types import CPU_ARRAYS, DASK_FORMS, accepts, is_lazy
 
 
 def _read_only(value) -> Any:
@@ -33,27 +42,11 @@ def _read_only(value) -> Any:
     return value
 
 
-def _lazy(value) -> bool:
-    import dask.array as da
-    import zarr
-
-    return isinstance(value, da.Array | zarr.Array | ad.abc.CSRDataset | ad.abc.CSCDataset)
-
-
-def lazy_fields(decl, port_name):
-    if decl.spec.inputs[port_name].kind != "anndata":
-        return ()
-    reads = decl.reads[port_name]
-    fields = (f for f, _ in decl._field_forms("accepts", port_name) if f is not None) if reads == ALL else reads
-    lazy = set(DASK_FORMS)
-    return tuple(f for f in fields if lazy.intersection(decl._forms("accepts", port_name, f)))
-
-
 def _check_output_form(decl, name, f, value):
     forms = decl._forms("produces", name, f)
     if forms and not accepts(value, forms):
         raise TypeError(f"{decl.name}/{decl.implementation.name}: {name}.{show(f)} must match {forms}")
-    if not forms and _lazy(value):
+    if not forms and is_lazy(value):
         raise TypeError(
             f"{decl.name}/{decl.implementation.name}: {name}.{show(f)} is lazy or on-disk; declare its output form"
         )
@@ -107,7 +100,7 @@ def call(decl: Declaration, objects: Mapping[str, Any], *, cache=None):
             raise ValueError(RAW_ERROR)
 
         def prepare_field(f, value):
-            if not _lazy(value):
+            if not is_lazy(value):
                 return value
             forms = decl._forms("accepts", name, f)
             if forms and accepts(value, forms):
@@ -129,7 +122,12 @@ def call(decl: Declaration, objects: Mapping[str, Any], *, cache=None):
             return result
 
         if reads == ALL:
-            out = obj.copy()
+            try:
+                out = obj.copy()
+            except NotImplementedError as error:
+                raise TypeError(
+                    f"{decl.name}: whole-object reads need a copyable AnnData; use field reads for backed arrays"
+                ) from error
             for f in fields_of(out):
                 value = get(obj, f)
                 prepared = prepare_field(f, value)
@@ -246,6 +244,11 @@ def run_step(
         raise FileExistsError(f"{decl.name}: {exist} exist; outputs are written once")
     if any(d.kind == "typed" for d in (*decl.spec.inputs.values(), *decl.spec.outputs.values())):
         raise TypeError(f"{decl.name}: standalone store execution does not stage typed ports")
+    for name in (*decl.writes, *decl.new):
+        for f, forms in decl._field_forms("produces", name):
+            check_field_write(
+                f"write: {str(outputs[name])!r} from {decl.name}/{decl.implementation.name}", f, forms=forms
+            )
     objects: dict[str, Any] = {}
     views: dict[str, View] = {}
     for name, d in decl.spec.inputs.items():
@@ -257,14 +260,11 @@ def run_step(
         view = views[name] = src if isinstance(src, View) else View(src)
         if clash := [show(f) for f in decl.writes.get(name, ()) if f in view.fields]:
             raise ValueError(f"{decl.name} would overwrite {clash} of {view}")
-        objects[name] = view._read(reads, lazy_fields=set(lazy_fields(decl, name)))
+        requirements = {
+            f: [(f"{decl.name}/{decl.implementation.name}", forms)] for f, forms in decl._field_forms("accepts", name)
+        }
+        objects[name] = view._read(reads, modes=view._load_modes(requirements, whole=reads == ALL))
     added, new = call(decl, objects)
-    for name, fields in added.items():
-        if any(_lazy(value) for value in fields.values()):
-            raise TypeError(f"{decl.name}: materialize lazy output {name!r} before writing it")
-    for name, obj in new.items():
-        if isinstance(obj, ad.AnnData) and any(_lazy(get(obj, f)) for f in fields_of(obj)):
-            raise TypeError(f"{decl.name}: materialize lazy output {name!r} before writing it")
     read = {
         n: [_fingerprint(str(s)) for s in ([v.base, *v.stores] if isinstance(v, View) else [v])]
         for n, v in inputs.items()

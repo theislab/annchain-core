@@ -19,7 +19,7 @@ from annchain import (
     run_step,
     step,
 )
-from annchain.types import DASK_CSR, NUMPY, SCIPY_CSR
+from annchain.types import CSR_DATASET, DASK_CSR, NUMPY, SCIPY_CSR
 
 SCALED = ("layers", "scaled")
 
@@ -102,7 +102,7 @@ def test_checks_declared_output_and_persistence(base, tmp_path):
         for output in (target, {"path": target, "fields": [SCALED]}):
             with pytest.raises(PlanError, match=rf"out.zarr.*scaled.*typed_scale/{impl}.*explicit materialization"):
                 Plan({"cells": base}, [bind(scale, impl=impl)], write={"cells": output}).check()
-    with pytest.raises(TypeError, match="materialize lazy output"):
+    with pytest.raises(TypeError, match="explicit materialization"):
         run_step(scale, {"adata": base}, {"adata": target}, {}, impl="stream")
     assert not target.exists()
     Plan({"cells": base}, [bind(scale, impl="reference")], write={"cells": target}).run()
@@ -160,3 +160,86 @@ def test_whole_dataframe_read_is_a_copy():
     frame = pd.DataFrame({"value": [1]})
     inspect_frame(frame)
     assert frame.iloc[0, 0] == 1
+
+
+@pytest.mark.parametrize(
+    ("forms", "message"),
+    [
+        ({"cells": {X: SCIPY_CSR}}, "unknown accepts ports"),
+        ({"adata": {"typo": SCIPY_CSR}}, "unknown accepts field parameter 'typo'"),
+        ({"adata": {X: "tests:unknown"}}, "unknown type IDs"),
+        ({"adata": {SCALED: SCIPY_CSR}}, "outside the step contract"),
+        ({"adata": {X: SCIPY_CSR, "use": DASK_CSR}}, "conflicting forms"),
+    ],
+)
+def test_invalid_form_declarations_fail_at_binding(forms, message, adata):
+    @step("typed_bad_forms", inputs={"adata": anndata(reads=["use"])})
+    def consume(adata, *, use=X):
+        raise AssertionError("an invalid implementation must not run")
+
+    register_implementation(consume, accepts=forms)
+    with pytest.raises(PlanError, match=message):
+        Plan({"cells": adata}, [bind(consume)]).check()
+
+
+def test_optional_field_form_is_omitted_when_parameter_is_none(adata):
+    @step("typed_optional_form", inputs={"adata": anndata(reads=["use"])})
+    def consume(adata, *, use=None):
+        assert adata.X is None
+
+    register_implementation(consume, accepts={"adata": {"use": SCIPY_CSR}})
+    Plan({"cells": adata}, [bind(consume)]).run()
+
+
+def test_loads_backed_csr_for_field_reads_and_rejects_impossible_h5ad(base, adata, tmp_path):
+    import anndata as ad
+
+    @step("typed_dataset", inputs={"adata": anndata(reads=[X])})
+    def consume(adata):
+        assert isinstance(adata.X, ad.abc.CSRDataset)
+
+    register_implementation(consume, accepts={"adata": {X: CSR_DATASET}})
+    Plan({"cells": base}, [bind(consume)]).run()
+    run_step(consume, {"adata": base}, {}, {})
+    adata.write_h5ad(path := tmp_path / "cells.h5ad")
+    with pytest.raises(PlanError, match=r"cells.h5ad.*expected.*csr-dataset"):
+        Plan({"cells": path}, [bind(consume)]).check()
+    with pytest.raises(PlanError, match=r"cells.h5ad.*expected.*dask-scipy-csr"):
+        Plan({"cells": path}, [bind(scale, impl="stream")]).check()
+
+
+@pytest.mark.parametrize("standalone", [False, True])
+def test_nested_lazy_output_is_rejected_before_publication(base, tmp_path, standalone):
+    @step(
+        "typed_nested_lazy",
+        inputs={"adata": anndata()},
+        outputs={"adata": anndata(writes=[["uns", "nested"]])},
+    )
+    def produce(adata):
+        adata.uns["nested"] = {"blocks": [da.ones(2)]}
+
+    target = tmp_path / "nested.zarr"
+    with pytest.raises(TypeError, match="nested.*contains a lazy"):
+        if standalone:
+            run_step(produce, {"adata": base}, {"adata": target}, {})
+        else:
+            Plan({"cells": base}, [bind(produce)], write={"cells": target}).run()
+    assert not target.exists()
+
+
+def test_typed_source_checks_its_opener_result(tmp_path):
+    wrong = register_type("tests:wrong-opener", lambda value: isinstance(value, tuple), opener=lambda path: np.zeros(1))
+
+    @step("typed_wrong_opener", inputs={"value": port((wrong, NUMPY))})
+    def consume(value):
+        raise AssertionError("an invalid source must not reach a step")
+
+    source = tmp_path / "input"
+    source.touch()
+    plan = Plan(
+        {"value": {"type": wrong, "path": source}},
+        [{"step": consume, "inputs": {"value": "value"}}],
+    )
+    plan.check()
+    with pytest.raises(TypeError, match="opener for 'tests:wrong-opener' returned ndarray"):
+        plan.run()

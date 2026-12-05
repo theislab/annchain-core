@@ -29,6 +29,7 @@ from annchain._io import (
     _paths,
     _recorded,
     base_hash,
+    check_field_write,
     dataframe_columns,
     kind_of,
     read_dataframe,
@@ -36,9 +37,9 @@ from annchain._io import (
     write_dataframe,
     write_store,
 )
-from annchain._run import _lazy, call, lazy_fields
+from annchain._run import call
 from annchain._step import ALL, Declaration, _plain, declare, get_step, same_as, spec_of
-from annchain.types import CPU_FOR_DASK, NON_EAGER_FORMS, OPENERS, TYPES
+from annchain.types import CPU_FOR_DASK, OPENERS, TYPES, open_typed
 
 
 class PlanError(ValueError):
@@ -126,6 +127,9 @@ class _Obj:
     has_raw: bool = False
     added: set[Field] = field(default_factory=set)
     types: tuple[str, ...] = ()
+    view: View | None = None
+    reads: set[Field] | str = field(default_factory=set)
+    modes: dict[Field, str | bool] = field(default_factory=dict)
 
 
 class Plan:
@@ -211,6 +215,8 @@ class Plan:
         if _is_typed_source(src):
             if src["type"] not in OPENERS:
                 raise ValueError(f"type {src['type']!r} has no path opener")
+            if not Path(src["path"]).exists():
+                raise ValueError(f"{src['path']} does not exist")
             return _Obj("typed", set(), types=(src["type"],))
         if _is_ref(src):
             raise ValueError(f"is plan {src.get('plan')!r}'s; run this plan within an annchain.Chain")
@@ -226,7 +232,7 @@ class Plan:
         if kind_of(base) == "dataframe":
             return _Obj("dataframe", dataframe_columns(base))
         view = View(base, stores)
-        return _Obj("anndata", view.fields, view.has_raw)
+        return _Obj("anndata", view.fields, view.has_raw, view=view)
 
     def done(self) -> bool:
         """Whether every target exists and records this plan, run on the same inputs.
@@ -262,10 +268,13 @@ class Plan:
 
         Raises :class:`PlanError` listing every problem, else returns the resolved steps.
         """
-        decls, errors, _ = self._simulate()
+        return self._checked()[0]
+
+    def _checked(self) -> tuple[list[Declaration], dict[str, _Obj]]:
+        decls, errors, objs = self._simulate()
         if errors:
             raise PlanError("\n".join(errors))
-        return decls
+        return decls, objs
 
     def _simulate(
         self, metas: Mapping[str, _Obj] | None = None
@@ -300,6 +309,7 @@ class Plan:
             errors += [f"{where}: {e}" for e in self._check_step(s, decl, objs)]
         errors += self._check_write(objs)
         if not errors:
+            errors.extend(self._check_loads(decls, objs))
             targets = {name: self._write_targets(name, objs[name].added) for name in self.write}
             steps = list(enumerate(zip(self.steps, decls, strict=True)))
             readers: dict[tuple, list[tuple[int, Declaration, str]]] = defaultdict(list)
@@ -420,28 +430,25 @@ class Plan:
         In-memory inputs are written into, as a step called directly writes into its AnnData; pass copies to keep the
         originals.
         """
-        decls = self.check()
+        decls, objs = self._checked()
         if self.done():
             return {}
-        needed, lazy = self._needed(decls)
         state: dict[str, Any] = {}
         bases: dict[str, View] = {}
         for name, src in self.inputs.items():
             if _is_typed_source(src):
-                state[name] = OPENERS[src["type"]](Path(src["path"]))
+                state[name] = open_typed(src["type"], src["path"])
                 continue
             if not isinstance(src, str | Path | list):
                 state[name] = src
                 continue
-            base, *stores = src if isinstance(src, list) else [src]
-            if kind_of(base) == "dataframe":
-                state[name] = read_dataframe(base)
+            info = objs[name]
+            if info.view is None:
+                state[name] = read_dataframe(src[0] if isinstance(src, list) else src)
             else:
-                view = bases[name] = View(base, stores)
-                want = needed.get(name, [])  # what steps read, minus what earlier steps make
-                state[name] = view._read(
-                    want if want == ALL else [f for f in want if f in view.fields], lazy_fields=lazy[name]
-                )
+                view = bases[name] = info.view
+                want = ALL if info.reads == ALL else sorted(view.fields.intersection(info.reads), key=show)
+                state[name] = view._read(want, modes=info.modes)
         added: dict[str, set[Field]] = {n: set() for n in state}
         cache: dict[tuple[int, Field], Any] = {}
         for s, decl in zip(self.steps, decls, strict=True):
@@ -463,15 +470,6 @@ class Plan:
         ):
             step["implementations"] = [decl.implementation.name for decl in decls]
         destinations = {name: self._write_targets(name, added[name]) for name in self.write}
-        for name, targets in destinations.items():
-            obj = state[name]
-            if isinstance(obj, ad.AnnData):
-                for target in targets:
-                    fields = fields_of(obj) if target.fields is None else target.fields
-                    if lazy_outputs := sorted(show(f) for f in fields if _lazy(get(obj, f))):
-                        raise PlanError(
-                            f"write: {target.path!r} has lazy targets {lazy_outputs}; materialize them explicitly"
-                        )
 
         try:
             for name, targets in destinations.items():
@@ -531,15 +529,17 @@ class Plan:
             produced = decl._forms("produces", port, f)
             if not produced:
                 continue
-            if f is not None and (non_eager := NON_EAGER_FORMS.intersection(produced)):
+            if f is not None:
                 target = next((t for t in targets.get(obj, ()) if t.fields is None or f in t.fields), None)
                 if target is not None:
-                    raise PlanError(
-                        f"write: {target.path!r} selects {obj!r}.{show(f)}, but "
-                        f"{decl.name}/{producer} may produce a lazy or on-disk value "
-                        f"({', '.join(sorted(non_eager))}). Select an eager implementation, "
-                        "write the result of an explicit materialization step, or omit the field from write."
-                    )
+                    try:
+                        check_field_write(
+                            f"write: {target.path!r} selects {obj!r}.{show(f)} from {decl.name}/{producer}",
+                            f,
+                            forms=produced,
+                        )
+                    except TypeError as error:
+                        raise PlanError(str(error)) from error
             edges = readers.get((obj, f), ())
             if f is not None and (whole := readers.get((obj, ALL), ())):
                 edges = (*edges, *whole)
@@ -562,24 +562,30 @@ class Plan:
                         f"accepting {accepted}"
                     )
 
-    def _needed(self, decls: list[Declaration]) -> tuple[dict[str, Any], dict[str, set[Field]]]:
-        """Per input: the fields to load (``"*"`` for all), and those to leave on disk.
-
-        A field can stay lazy until its first eager consumer.
-        """
-        load: dict[str, Any] = {n: set() for n in self.inputs}
-        lazy: dict[str, set[Field]] = {n: set() for n in self.inputs}
+    def _check_loads(self, decls: list[Declaration], objs: dict[str, _Obj]) -> list[str]:
+        """Resolve the load of stored inputs once, including all their readers' requirements."""
+        requirements: dict[str, dict[Field, list[tuple[str, tuple[str, ...]]]]] = defaultdict(lambda: defaultdict(list))
         for s, decl in zip(self.steps, decls, strict=True):
             for inp, name in s.inputs.items():
-                if name not in load:
+                info = objs[name]
+                if info.view is None:
                     continue
-                lazy[name].update(lazy_fields(decl, inp))
                 reads = decl.reads[inp]
                 if reads == ALL:
-                    load[name] = ALL
-                elif load[name] != ALL:
-                    load[name].update(reads)
-        return {n: ALL if v == ALL else sorted(v, key=show) for n, v in load.items()}, lazy
+                    info.reads = ALL
+                elif isinstance(info.reads, set):
+                    info.reads.update(reads)
+                for f, forms in decl._field_forms("accepts", inp):
+                    requirements[name][f].append((f"{decl.name}/{decl.implementation.name}", forms))
+        errors = []
+        for name, by_field in requirements.items():
+            info = objs[name]
+            assert info.view is not None
+            try:
+                info.modes = info.view._load_modes(by_field, whole=info.reads == ALL)
+            except (OSError, ValueError, KeyError) as error:
+                errors.append(f"input {name!r}: {error}")
+        return errors
 
     def _provenance(self) -> dict | None:
         """What wrote a plan's targets: the plan, and what it read (see :func:`_fingerprint`)."""
