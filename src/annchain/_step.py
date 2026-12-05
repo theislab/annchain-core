@@ -161,24 +161,21 @@ class Declaration:
     def name(self) -> str:
         return self.spec.name
 
-    def field_forms(self, impl, direction, name):
-        fields = getattr(impl, direction).get(name, {})
-        for selector, forms in fields.items():
-            yield self.params.get(selector) if isinstance(selector, str) else selector, forms
+    def _field_forms(self, direction, name):
+        for selector, forms in getattr(self.implementation, direction).get(name, {}).items():
+            resolved = self.params.get(selector) if isinstance(selector, str) else selector
+            yield resolved, (forms,) if isinstance(forms, str) else tuple(forms)
 
-    def forms(self, impl, direction, name, key):
-        for resolved, forms in self.field_forms(impl, direction, name):
-            if resolved == key:
-                return (forms,) if isinstance(forms, str) else tuple(forms)
-        return ()
-
-    def port_forms(self, impl, direction, name):
+    def _forms(self, direction, name, key=None):
+        """Forms for one field, or for the whole typed port when no field is given."""
+        if key is not None:
+            return next((forms for f, forms in self._field_forms(direction, name) if f == key), ())
         ports = self.spec.inputs if direction == "accepts" else self.spec.outputs
         allowed = ports[name].types
-        forms = getattr(impl, direction).get(name, allowed)
+        forms = getattr(self.implementation, direction).get(name, allowed)
         forms = (forms,) if isinstance(forms, str) else tuple(forms)
         if not forms or not set(forms) <= set(allowed):
-            raise ValueError(f"{self.name}/{impl.name}: port {name!r} must use a subset of {allowed}")
+            raise ValueError(f"{self.name}/{self.implementation.name}: port {name!r} must use a subset of {allowed}")
         return forms
 
     def to_json(self) -> dict:

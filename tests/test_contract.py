@@ -186,7 +186,7 @@ def store_then_bad_frame(adata, *, out):
 
 
 def test_outputs_and_failures_of_a_single_step(adata, base, tmp_path):
-    with pytest.raises(TypeError, match="lazy or on disk"):
+    with pytest.raises(TypeError, match="lazy or on-disk"):
         run_step("lazy_new", {"adata": base}, {"made": tmp_path / "m.zarr"}, {})
     with pytest.raises(ValueError, match="removed"):
         drop_read(adata, out=["obs", "d"])

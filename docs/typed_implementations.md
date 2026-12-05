@@ -101,6 +101,15 @@ through their last consumer. A caller that keeps a lazy value returned by
 `Plan.run()` must keep its sources available for as long as it uses that value.
 Providers of custom ports own any resource cleanup their values require.
 
+A custom typed port can carry a block stream inside a plan. The provider can
+return an iterable whose `__iter__` opens the source and yields
+`(start, stop, block)` as the consumer asks for rows. For example, register a
+wrapper for CSR row blocks and declare it on both steps. A generator object
+can serve one consumer. For multiple consumers, return a wrapper that creates
+a fresh generator for each iteration. The provider owns block validation and
+resource cleanup. To hand off between plans, write the blocks to a store and
+pass a durable reference.
+
 Resume compares the recorded plan and input information. The user must invalidate
 existing targets after changing implementation code or its environment when the
 results should be recomputed.

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -301,8 +301,15 @@ class Plan:
         errors += self._check_write(objs)
         if not errors:
             targets = {name: self._write_targets(name, objs[name].added) for name in self.write}
-            readers = self._readers(decls)
-            for index, (step, decl) in enumerate(zip(self.steps, decls, strict=True)):
+            steps = list(enumerate(zip(self.steps, decls, strict=True)))
+            readers: dict[tuple, list[tuple[int, Declaration, str]]] = defaultdict(list)
+            for index, (step, decl) in steps:
+                for port, obj in step.inputs.items():
+                    reads = decl.reads[port]
+                    fields = (None,) if decl.spec.inputs[port].kind == "typed" else (ALL,) if reads == ALL else reads
+                    for f in fields:
+                        readers[obj, f].append((index, decl, port))
+            for index, (step, decl) in steps:
                 try:
                     self._compatible_outputs(index, step, decl, objs, targets, readers)
                 except PlanError as error:
@@ -333,9 +340,7 @@ class Plan:
                 errors.append(f"input {inp!r}: no object {name!r} (have {sorted(objs)})")
             elif objs[name].kind != d.kind:
                 errors.append(f"input {inp!r}: {name!r} is a {objs[name].kind}, the step takes a {d.kind}")
-            elif d.kind == "typed" and not set(objs[name].types).intersection(
-                accepted := decl.port_forms(decl.implementation, "accepts", inp)
-            ):
+            elif d.kind == "typed" and not set(objs[name].types).intersection(accepted := decl._forms("accepts", inp)):
                 errors.append(f"input {inp!r}: {name!r} has types {objs[name].types}, expected {accepted!r}")
             else:
                 bound[inp] = objs[name]
@@ -511,19 +516,9 @@ class Plan:
             raise ValueError(f"{name!r} came from memory and is written as stores without a base on disk")
         return targets[0].path
 
-    def _readers(self, decls):
-        readers = {}
-        for index, (step, decl) in enumerate(zip(self.steps, decls, strict=True)):
-            for port, obj in step.inputs.items():
-                reads = decl.reads[port]
-                fields = (None,) if decl.spec.inputs[port].kind == "typed" else (ALL,) if reads == ALL else reads
-                for f in fields:
-                    readers.setdefault((obj, f), []).append((index, decl, port))
-        return readers
-
     def _compatible_outputs(self, index, step, decl, objs, targets, readers):
         """Check declared edges and write targets for the selected producer."""
-        producer = decl.implementation
+        producer = decl.implementation.name
         writes = {(name, f): step.inputs[name] for name, fields in decl.writes.items() for f in fields}
         for name, (kind, fields) in decl.new.items():
             obj = step.outputs.get(name, name)
@@ -533,9 +528,7 @@ class Plan:
                 original = objs[obj].fields - objs[obj].added if isinstance(fields, same_as) else fields
                 writes.update({(name, f): obj for f in original})
         for (port, f), obj in writes.items():
-            produced = (
-                decl.port_forms(producer, "produces", port) if f is None else decl.forms(producer, "produces", port, f)
-            )
+            produced = decl._forms("produces", port, f)
             if not produced:
                 continue
             if f is not None and (non_eager := NON_EAGER_FORMS.intersection(produced)):
@@ -543,7 +536,7 @@ class Plan:
                 if target is not None:
                     raise PlanError(
                         f"write: {target.path!r} selects {obj!r}.{show(f)}, but "
-                        f"{decl.name}/{producer.name} may produce a lazy or on-disk value "
+                        f"{decl.name}/{producer} may produce a lazy or on-disk value "
                         f"({', '.join(sorted(non_eager))}). Select an eager implementation, "
                         "write the result of an explicit materialization step, or omit the field from write."
                     )
@@ -554,12 +547,7 @@ class Plan:
             for reader_index, read_decl, inp in edges:
                 if reader_index <= index:
                     continue
-                consumer = read_decl.implementation
-                accepted = (
-                    read_decl.port_forms(consumer, "accepts", inp)
-                    if f is None
-                    else read_decl.forms(consumer, "accepts", inp, f)
-                )
+                accepted = read_decl._forms("accepts", inp, f)
                 if not accepted:
                     continue
                 possible = {
@@ -569,8 +557,9 @@ class Plan:
                 }
                 if not possible:
                     raise PlanError(
-                        f"{decl.name}/{producer.name}: {obj!r} output {f or port!r} declares {produced}, "
-                        f"incompatible with later readers through {read_decl.name}/{consumer.name} accepting {accepted}"
+                        f"{decl.name}/{producer}: {obj!r} output {f or port!r} declares {produced}, "
+                        f"incompatible with later readers through {read_decl.name}/{read_decl.implementation.name} "
+                        f"accepting {accepted}"
                     )
 
     def _needed(self, decls: list[Declaration]) -> tuple[dict[str, Any], dict[str, set[Field]]]:
