@@ -15,14 +15,11 @@ fast-array-utils and dask. Where this document leaves something to those librari
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Section 9.2 is not normative.
 Appendix A lists where the current implementation does not conform; Appendix B lists the choices this draft makes.
 
-> The typed implementation branch changes the rules for representation declarations,
-> implementation selection, and lazy field handoff. Its current behavior and
-> limits are described in [Typed implementations](typed_implementations.md).
-
 ## 2. Terms
 
-- **Object**: an AnnData or a DataFrame, known in a plan by a name.
-- **Kind**: `anndata` or `dataframe`. There are no others.
+- **Object**: a value known in a plan by a name.
+- **Kind**: how the engine addresses an object. `anndata` and `dataframe` objects are addressed by field; a `typed`
+  object (a step declares it with `port`) only as a whole. There are no others.
 - **Field**: an address in an object. For AnnData, a list `[slot, key]`: `slot` one of `obs`, `var`, `obsm`, `varm`,
   `obsp`, `varp`, `layers`, `uns`; `key` a non-empty string, or `null` with `layers` only, meaning X. This is
   `anndata.acc`'s notation, extended with `uns`. For a DataFrame, a column: `["delta"]`.
@@ -32,18 +29,21 @@ Appendix A lists where the current implementation does not conform; Appendix B l
 - **Base**: a store that holds a whole object: an input given to a chain, or a new object a plan wrote. **Output
   store**: a store holding the obs and var names and only the fields one step or plan added to one AnnData. **View**:
   a base and its output stores, read as one AnnData.
-- **Declaration**: a step's inputs (name, kind, fields read, whether it accepts the lazy form), its outputs (fields
+- **Declaration**: a step's inputs (name, kind, fields read), its outputs (fields
   written to inputs; new objects and their fields) and its parameters with their defaults. A parameter is
   **field-valued** when the declaration names it among the fields read or written; its value is a field. A
   **whole-object read** is an input declared to read every field (`reads="*"`).
-- **Implementation**: the Python function that does a step's work. A step is a name, a declaration and an
-  implementation (§9.1 for several).
+- **Implementation**: a named function with the step's signature, and the forms it accepts and produces per field
+  (and per typed port). A step is a name, a declaration and its implementations: the decorated function is the
+  `reference`, others are registered by name (§9.1).
 - **Plan**: inputs, steps and write targets, run in one process. **Chain**: named plans, a later one reading what an
   earlier one wrote. **Target**: a path, with the fields written there, or without fields (§8.3). **Intermediate**: a
   field a plan adds to an input AnnData that no target takes, or a new object no target takes.
 - **Engine**: the code that runs steps: a plan run, a single-step run (`annchain run`), a direct call. **Planner**: the
   code that checks a plan or chain before anything runs.
-- **Form**: how an array element reaches a step: *in memory* (numpy or scipy sparse) or *lazy* (a dask array).
+- **Form**: a registered type ID naming one representation of a value, with a predicate that recognizes it from
+  metadata alone, and optionally an opener (path to value) and a writer (value to path). Built-in forms are listed in
+  §6.3; packages register their own with namespaced IDs.
 
 ## 3. Fields and elements
 
@@ -156,28 +156,32 @@ otherwise has no effect (§5.2). 5 cannot be checked.
 
 ### 6.2 Loading
 
-When a plan starts, for each input on disk the engine MUST load into memory every field read by a step that does not
-accept the lazy form (every field, for a whole-object read), except fields made by earlier steps of the plan; and MUST
-give every other array element a step reads lazily. Metadata elements are always loaded. A field MUST be loaded into
+When a plan starts, for each input on disk the engine MUST choose one load per field from the stored encoding and the
+forms every reader of that field accepts (every field, for a whole-object read), except fields made by earlier steps of
+the plan: the lazy form when one reader accepts it and every other accepts it or its eager block form; else the eager
+form when every reader takes it; else, for field reads, the backed form when every reader accepts it; else the plan is
+refused before anything runs. Metadata elements are always loaded. A field MUST be loaded into
 memory at most once per plan; a lazy element MAY be read from disk more than once by the step that holds it.
 
 In-memory objects (given to a plan, or to a direct call) are used as given: their lazy elements are loaded for a step
-that does not accept the lazy form and passed as they are (any chunking) to one that does; the fields a plan or call
+that does not accept their form and passed as they are (any chunking) to one that does; the fields a plan or call
 adds are added into them, intermediates included. If a plan fails part-way, the fields its earlier steps added stay
 in those objects, so a rerun needs fresh ones. A single-step run loads the reads the step does not take lazily.
 
 ### 6.3 Forms
 
-  | form      | array elements                                                                                                                                                                                          |
-  | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | in memory | `numpy.ndarray`, scipy sparse CSR or CSC (matrix or array), as anndata reads them                                                                                                                       |
-  | lazy      | `dask.array.Array` from `anndata.experimental.read_elem_lazy`: dense in the stored chunks, CSR in blocks of 1,000 rows, CSC in blocks of 1,000 columns; sparse chunks have int32 indices where they fit |
+  | group  | built-in forms (`annchain.types`)                                                                                                                                                                                                               |
+  | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | eager  | `NUMPY`, `SCIPY_CSR`, `SCIPY_CSC` (matrix or array), as anndata reads them                                                                                                                                                                      |
+  | lazy   | `DASK_NUMPY`, `DASK_CSR`, `DASK_CSC`: a `dask.array.Array` from `anndata.experimental.read_elem_lazy`, dense in the stored chunks, CSR in blocks of 1,000 rows, CSC in blocks of 1,000 columns; sparse chunks have int32 indices where they fit |
+  | backed | `ZARR_ARRAY`, `CSR_DATASET`, `CSC_DATASET` (field reads from zarr only), and `ZARR_GROUP` for typed ports                                                                                                                                       |
 
-- A step declared without `backed` accepts the in-memory form only. One declared with `backed=True` accepts both, and
-  MUST handle both: whether an element arrives lazy depends on the plan (a field made earlier in the plan, or one
-  another step reads in memory, arrives in memory).
-- A step that accepts both forms MUST give the same result in both, within the tolerance it documents (for example by
-  using the same solver: scanpy's PCA picks another default solver for dask input than for numpy).
+- A field an implementation declares no forms for accepts any value except a lazy or backed one, which is computed
+  first (§7). One with declared forms receives only those, except that a lazy element whose blocks have a declared
+  eager form is computed to it once.
+- An implementation that declares several forms for a field MUST handle each, and give the same result for each,
+  within the tolerance it documents (for example by using the same solver: scanpy's PCA picks another default solver
+  for dask input than for numpy).
 - A step SHOULD compute a lazy element with tools that take dask arrays (scanpy, fast-array-utils, dask) rather than
   loops of its own. Rechunking (to row blocks, say) is the step's own conversion (§7).
 - Memory is then about one chunk per worker of the configured dask scheduler, plus what the step keeps. How large a
@@ -191,7 +195,7 @@ in those objects, so a rerun needs fresh ones. A single-step run loads the reads
   each plan boundary frees what nothing else holds.
 - A plan's peak memory is about what it loads, plus what its steps add, plus copies for whole-object reads (§5.2),
   plus the largest step's working memory. The engine does not bound it; the chain's author bounds it by placing plan
-  boundaries and by using steps that accept the lazy form.
+  boundaries and by using implementations that accept lazy forms.
 
 ### 6.5 Writing
 
@@ -311,12 +315,13 @@ The engine converts between forms; a step converts within one. Precisely:
 
 Each could reasonably go the other way.
 
-- The lazy form is dask, from anndata's lazy reader, rather than zarr arrays or anndata's backed sparse datasets; it
-  is what scanpy and dask take, so steps reuse them instead of streaming by hand. `annchain.open_view` still returns
-  zarr arrays and backed sparse datasets, for training loaders (annbatch) that read those.
+- The lazy forms are dask, from anndata's lazy reader; it is what scanpy and dask take, so steps reuse them instead of
+  streaming by hand. Backed forms (zarr arrays, anndata's backed sparse datasets) are for implementations that stream
+  by hand, as training loaders (annbatch) do, and for `annchain.open_view`.
 - `.h5ad` bases are read into memory, though anndata's lazy reader could read them lazily.
 - The engine never changes dtype, sparse layout or chunking (§7), and writes with anndata's defaults (§6.5).
-- A step that accepts the lazy form accepts both forms (§6.3), so the planner never has to keep a field on disk.
+- An implementation receives only the forms it declares (§6.3); the planner refuses a plan no load satisfies rather
+  than converting between lazy and backed forms.
 - The implementation is chosen per step in the plan, not by what is installed (§9.1), so a chain gives the same result
   on every machine.
 - Written elements are in memory (§5.3), so a step cannot write as it goes; a step whose output does not fit in
