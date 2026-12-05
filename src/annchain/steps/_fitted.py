@@ -11,7 +11,7 @@ import scipy.sparse as sp
 
 from annchain._fields import Field, get, mask, put
 from annchain._step import anndata, register_implementation, step
-from annchain.types import CPU_ARRAYS, DASK_FORMS
+from annchain.types import CPU_ARRAYS, CSC_DATASET, CSR_DATASET, DASK_FORMS
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
 
@@ -47,9 +47,9 @@ def add_pca(
     scanpy's PCA (``svd_solver="covariance_eigh"``) of ``use`` over the ``mask_var`` columns, fitted on the
     ``mask_obs`` rows; every row is projected. Writes the projection to ``out`` (an obsm field), the loadings to
     ``varm`` (zero outside ``mask_var``) and the mean and explained variance ratio to ``uns``. Computes in float64 (a
-    float64 copy of ``use`` in memory). A sparse ``use`` stays sparse. One on disk arrives as a dask array and is read
-    in blocks of whole rows of dask's ``array.chunk-size`` (128 MiB by default) per worker; a CSC one is loaded, as its
-    stored blocks each span every row.
+    float64 copy of ``use`` in memory). A sparse ``use`` stays sparse. Dask arrays are read in blocks of whole rows
+    of dask's ``array.chunk-size`` (128 MiB by default) per worker. Dask CSC blocks and an AnnData sparse dataset
+    handle are loaded into memory for the selected columns.
     """
     import scanpy as sc
     from fast_array_utils.stats import mean as col_mean
@@ -88,7 +88,7 @@ def add_pca(
     put(adata, ("uns", out[1]), {"mean": full_mean, "variance_ratio": np.asarray(ratio)})
 
 
-register_implementation(add_pca, accepts={"adata": {"use": CPU_ARRAYS + DASK_FORMS}})
+register_implementation(add_pca, accepts={"adata": {"use": (*CPU_ARRAYS, *DASK_FORMS, CSR_DATASET, CSC_DATASET)}})
 
 
 @step(

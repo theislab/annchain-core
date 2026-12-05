@@ -8,6 +8,7 @@ import dask.array as da
 import numpy as np
 import scipy.sparse as sp
 import zarr
+from anndata.abc import CSCDataset, CSRDataset
 
 TYPES: dict[str, Callable[[Any], bool]] = {}
 OPENERS: dict[str, Callable[[Path], Any]] = {}
@@ -46,6 +47,8 @@ def _dask_blocks(value: Any, block_type: type | tuple[type, ...]) -> bool:
 NUMPY = register_type("annchain:numpy", lambda value: isinstance(value, np.ndarray))
 SCIPY_CSR = register_type("annchain:scipy-csr", lambda value: isinstance(value, sp.csr_matrix | sp.csr_array))
 SCIPY_CSC = register_type("annchain:scipy-csc", lambda value: isinstance(value, sp.csc_matrix | sp.csc_array))
+CSR_DATASET = register_type("annchain:csr-dataset", lambda value: isinstance(value, CSRDataset), non_eager=True)
+CSC_DATASET = register_type("annchain:csc-dataset", lambda value: isinstance(value, CSCDataset), non_eager=True)
 DASK_NUMPY = register_type("annchain:dask-numpy", lambda value: _dask_blocks(value, np.ndarray), non_eager=True)
 DASK_CSR = register_type(
     "annchain:dask-scipy-csr", lambda value: _dask_blocks(value, (sp.csr_matrix, sp.csr_array)), non_eager=True

@@ -57,9 +57,11 @@ does not schedule GPU transfers or layout changes.
 
 For an input, `accepts={"adata": {X: DASK_CSR}}` requires a Dask array with
 SciPy CSR blocks. An eager SciPy CSR value cannot satisfy that declaration.
-Use `(SCIPY_CSR, DASK_CSR)` if the implementation handles both. The current
-disk loader reads whole-object requests eagerly, so `reads=ALL` does not yet
-honor a Dask-only field declaration.
+Use `(SCIPY_CSR, DASK_CSR)` if the implementation handles both. If it also
+accepts an AnnData sparse dataset handle from `open_view()`, include
+`CSR_DATASET` or `CSC_DATASET` for the supported layout. Both describe
+non-eager values. A plan loading a Zarr path uses Dask for fields declared
+with a Dask form, including in a `reads=ALL` step.
 
 ## Registered ports and Zarr sources
 

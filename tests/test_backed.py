@@ -1,4 +1,4 @@
-"""Backed reads: a step declared ``backed`` is handed arrays still on disk and streams them, so memory stays bounded."""
+"""Lazy and on-disk input forms for steps."""
 
 import tracemalloc
 
@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from annchain import Plan, PlanStep, View, X, _io, anndata, register_implementation, run_step, step
+from annchain import Plan, PlanStep, View, X, _io, anndata, open_view, register_implementation, run_step, step
 from annchain.steps import add_mask, add_pca
 from annchain.types import CPU_ARRAYS, DASK_FORMS
 
@@ -34,7 +34,13 @@ def test_pca_in_memory_and_on_disk_is_the_exact_pca(base, tmp_path, layout):
     cols, rows = a.var["shared"].to_numpy(), a.obs["fit"].to_numpy()
     mean = x[rows][:, cols].mean(0)
     _, s, vt = np.linalg.svd(x[rows][:, cols] - mean, full_matrices=False)  # the exact PCA
-    for got in (memory, disk):
+    results = [memory, disk]
+    if layout in ("csr", "csc"):
+        backed = open_view(both, (), X, ("obs", "fit"), ("var", "shared"))
+        assert isinstance(backed.X, ad.abc.CSRDataset if layout == "csr" else ad.abc.CSCDataset)
+        add_pca(backed, **params)
+        results.append(backed)
+    for got in results:
         np.testing.assert_allclose(np.abs(got.varm["pca"][cols]), np.abs(vt[:3].T), atol=1e-8)
         np.testing.assert_allclose(
             np.abs(got.obsm["pca"]), np.abs((x[:, cols] - mean) @ vt[:3].T), rtol=1e-5, atol=1e-5
