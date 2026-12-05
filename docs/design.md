@@ -67,11 +67,11 @@ def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
   a step changing what it reads in place fails), and afterwards refuses undeclared
   writes, missing writes, changed obs or var names and overwrites of existing fields.
 - **Calling a step directly** on an in-memory AnnData works like scanpy (writes into the object), with the same checks.
-- **Streaming steps** declare `anndata(reads=..., backed=True)`: arrays still on disk reach them as dask arrays from
-  anndata's lazy reader (`anndata.experimental.read_elem_lazy`, chunked as stored), and they compute with tools that
-  take dask (scanpy, fast-array-utils), not with loops of their own. A single step (`annchain run`) is handed its reads
-  on disk; in a plan, a field that only backed steps read is never loaded, and one any other step reads is loaded as
-  usual. Memory is then about one stored chunk per dask worker plus what the step keeps, so a store meant to be
+- **Streaming implementations** declare the dask forms they accept (`accepts={"adata": {"use": DASK_FORMS}}`):
+  arrays still on disk reach them as dask arrays from anndata's lazy reader (`anndata.experimental.read_elem_lazy`,
+  chunked as stored), and they compute with tools that take dask (scanpy, fast-array-utils), not with loops of their
+  own. The planner picks one load per field for all its readers (spec §6.2): a field only lazy readers read stays
+  lazy, and a dask field reaching an eager reader is computed once. Memory is then about one stored chunk per dask worker plus what the step keeps, so a store meant to be
   streamed is written in small row chunks. Reads go through zarrs' codec pipeline, which reads only the chunks a slice
   needs. `add_pca` is scanpy's PCA (`svd_solver="covariance_eigh"`), in memory and on dask alike.
 - **Names are flat and say what kind of step it is**:
