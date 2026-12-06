@@ -22,8 +22,14 @@ and this project adheres to [Semantic Versioning][].
 - Resume: a plan whose outputs exist and record that plan, run on the same inputs, is skipped
 - `annchain chain --plan` runs one plan; `--input` / `--write` replace that plan's, references staying references
 - A name means one object: a step's new output takes a name no object has yet
-- Streaming steps: `anndata(reads=..., backed=True)` hands a step arrays still on disk, as dask arrays from anndata's
-  lazy reader; a field only such steps read is never loaded. Reads use zarrs' codec pipeline.
+- Implementations: a step's reference and named alternatives (`register_implementation`, `@implementation`) declare the
+  forms they accept and produce per field (`annchain.types`: in-memory, Dask and backed forms); a plan picks one with
+  `impl:`, and the planner checks each handoff and picks one load per stored field. A field a reader declares no form
+  for reaches it as it is. Reads use zarrs' codec pipeline.
+- Typed objects (`typed`, formerly `port`) passed whole between steps, with forms registered by `register_type`, which
+  may also register an opener (path to value, with per-source `kwargs`) and a writer (value to path)
+- `load_anndata` reads selected fields of an AnnData path into memory, or leaves layers on disk with `impl: backed`;
+  `add_materialized` adds an in-memory copy of a lazy or backed field for the readers that need one
 - `add_pca` and `add_normalized` are scanpy's (`pca` with `covariance_eigh`, `normalize_total`, `log1p`), in memory
   and on dask alike; annchain depends on scanpy and dask.
 - `add_zscore` is scikit-learn's `StandardScaler` (no `epsilon`; a constant column keeps a scale of 1).

@@ -1,3 +1,5 @@
+import re
+
 import anndata as ad
 import numpy as np
 import pytest
@@ -12,8 +14,8 @@ def source(path):
     return {"type": PATH_REFERENCE, "path": str(path)}
 
 
-def load(fields, impl="reference"):
-    return {"step": "load_anndata", "inputs": {"source": "file"}, "impl": impl, "fields": fields}
+def load(fields, impl="reference", **params):
+    return {"step": "load_anndata", "inputs": {"source": "file"}, "impl": impl, "fields": fields, **params}
 
 
 def test_explicit_eager_loader_matches_python_and_implicit_source(base, tmp_path):
@@ -71,3 +73,35 @@ def test_explicit_loader_rejects_an_incompatible_handoff_and_source(base):
     plan = Plan({"file": source(base)}, [load([{"field": X, "form": NUMPY}])])
     with pytest.raises(ValueError, match=r"scipy-csr.*load_anndata expected.*numpy"):
         plan.run()
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ([X, X], "selected more than once"),
+        ([{"field": X}], "use {field, form}"),
+        ([{"field": X, "form": CSR_DATASET}], "requests 'annchain:csr-dataset', expected one of"),
+    ],
+)
+def test_explicit_loader_refuses_an_unclear_selection(base, fields, message):
+    with pytest.raises(PlanError, match=re.escape(message)):
+        Plan({"file": source(base)}, [load(fields)]).check()
+
+
+def test_explicit_loader_reads_overlay_stores(base, tmp_path):
+    overlay = tmp_path / "overlay.zarr"
+    Plan(
+        {"cells": base},
+        [
+            {
+                "step": "add_mask",
+                "inputs": {"adata": "cells"},
+                "use": ["obs", "drug"],
+                "values": ["d0"],
+                "out": ["obs", "picked"],
+            }
+        ],
+        {"cells": overlay},
+    ).run()
+    loaded = Plan({"file": source(base)}, [load([["obs", "picked"]], stores=[str(overlay)])]).run()["adata"]
+    assert list(loaded.obs) == ["picked"]

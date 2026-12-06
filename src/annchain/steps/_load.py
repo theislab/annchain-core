@@ -53,7 +53,9 @@ def load_anndata(source: PathReference, *, fields: Sequence[Any], stores: Sequen
     """Read selected fields of a Zarr or H5AD AnnData into memory.
 
     Describe fields by address, or use a mapping with `field` and `form` to require a specific representation.
-    The returned AnnData retains both axis indices. Optional `stores` are overlays on the base.
+    The returned AnnData retains both axis indices. Optional `stores` are overlays on the base. The `backed`
+    implementation leaves `layers` fields (X included) on disk, as Zarr arrays or sparse datasets; it reads other
+    fields into memory.
     """
     return _load(source, fields, stores, CPU_ARRAYS)
 

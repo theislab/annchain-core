@@ -94,7 +94,7 @@ def sort(adata, *, by: str | Sequence[str], axis: str = "obs"):
 @step("materialize", inputs={"adata": anndata(reads=ALL)}, outputs={"materialized": anndata(fields=same_as("adata"))})
 def materialize(adata):
     """The whole object as a new AnnData: written whole, not as an output store."""
-    return adata.to_memory()
+    return adata.to_memory()  # computes Dask fields; the whole-object read already copied the rest
 
 
 _MATERIALIZE_FROM = {forms[0]: forms for forms in zip(CPU_ARRAYS, DASK_FORMS, BACKED_ARRAYS, strict=True)}
