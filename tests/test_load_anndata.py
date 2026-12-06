@@ -7,11 +7,7 @@ import zarr
 
 from annchain import AnnDataPort, Plan, PlanError, X, register_implementation, step
 from annchain.steps import load_anndata
-from annchain.types import CSR_DATASET, NUMPY, PATH_REFERENCE, SCIPY_CSR, ZARR_ARRAY, PathReference
-
-
-def source(path):
-    return {"type": PATH_REFERENCE, "path": str(path)}
+from annchain.types import CSR_DATASET, NUMPY, SCIPY_CSR, ZARR_ARRAY, PathReference
 
 
 def load(fields, impl="memory", **params):
@@ -31,7 +27,7 @@ def test_explicit_eager_loader_matches_python_and_implicit_source(base, tmp_path
     inspect = {"step": inspect_counts, "inputs": {"adata": "adata"}}
     # Serialize the loader plan alone so the YAML uses only built-in step names.
     file = tmp_path / "load.yml"
-    Plan({"file": source(base)}, [load(fields)]).to_yaml(file)
+    Plan({"file": str(base)}, [load(fields)]).to_yaml(file)
     read = Plan.load(file)
     explicit = Plan(read.inputs, [*read.steps, inspect]).run()["adata"]
     implicit = Plan({"adata": base}, [inspect]).run()["adata"]
@@ -56,21 +52,21 @@ def test_explicit_backed_loader_declares_the_selected_form(adata, tmp_path, spar
 
     register_implementation(inspect, accepts={"adata": {X: form}})
     steps = [load(fields, "backed"), {"step": inspect, "inputs": {"adata": "adata"}}]
-    Plan({"file": source(path)}, steps).run()
+    Plan({"file": str(path)}, steps).run()
 
 
-def test_explicit_loader_rejects_an_incompatible_handoff_and_source(base):
+def test_explicit_loader_rejects_an_incompatible_handoff_and_str(base):
     @step("tests:explicit_load_dense_only", inputs={"adata": AnnDataPort(reads=[X])}, impl="test")
     def dense(adata):
         raise AssertionError("an incompatible reader must not run")
 
     register_implementation(dense, accepts={"adata": {X: NUMPY}})
     read = {"step": dense, "inputs": {"adata": "adata"}}
-    plan = Plan({"file": source(base)}, [load([{"field": X, "form": CSR_DATASET}], "backed"), read])
+    plan = Plan({"file": str(base)}, [load([{"field": X, "form": CSR_DATASET}], "backed"), read])
     with pytest.raises(PlanError, match="incompatible with later readers"):
         plan.check()
 
-    plan = Plan({"file": source(base)}, [load([{"field": X, "form": NUMPY}])])
+    plan = Plan({"file": str(base)}, [load([{"field": X, "form": NUMPY}])])
     with pytest.raises(ValueError, match=r"scipy-csr.*load_anndata expected.*numpy"):
         plan.run()
 
@@ -85,7 +81,7 @@ def test_explicit_loader_rejects_an_incompatible_handoff_and_source(base):
 )
 def test_explicit_loader_refuses_an_unclear_selection(base, fields, message):
     with pytest.raises(PlanError, match=re.escape(message)):
-        Plan({"file": source(base)}, [load(fields)]).check()
+        Plan({"file": str(base)}, [load(fields)]).check()
 
 
 def test_explicit_loader_reads_overlay_stores(base, tmp_path):
@@ -103,5 +99,5 @@ def test_explicit_loader_reads_overlay_stores(base, tmp_path):
         ],
         {"cells": overlay},
     ).run()
-    loaded = Plan({"file": source(base)}, [load([["obs", "picked"]], stores=[str(overlay)])]).run()["adata"]
+    loaded = Plan({"file": str(base)}, [load([["obs", "picked"]], stores=[str(overlay)])]).run()["adata"]
     assert list(loaded.obs) == ["picked"]

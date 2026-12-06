@@ -30,7 +30,6 @@ from annchain._io import View
 from annchain._plan import Chain, Plan, PlanError, PlanStep, Target, _is_ref, _targets
 from annchain._run import run_step
 from annchain._step import declare, get_step, installed, spec_of
-from annchain.types import is_typed_source
 
 
 def _pairs(items: list[str], what: str) -> dict:
@@ -87,7 +86,7 @@ def main(argv: list[str] | None = None) -> None:
         action="append",
         default=[],
         metavar="NAME PATH",
-        help="NAME BASE [STORE ...] for AnnData; NAME [TYPE] PATH or NAME '{type, path, kwargs}' for a typed artifact",
+        help="NAME BASE [STORE ...] for AnnData; NAME PATH otherwise",
     )
     p.add_argument("-o", "--output", action="append", default=[], metavar="NAME=PATH")
     sets(p)
@@ -118,17 +117,10 @@ def main(argv: list[str] | None = None) -> None:
                 kind = kinds[name].kind
                 if kind == "anndata":
                     store_inputs[name] = paths
-                elif kind == "typed" and len(paths) == 2:
-                    store_inputs[name] = {"type": paths[0], "path": paths[1]}
-                elif kind == "typed" and len(paths) == 1 and paths[0].lstrip().startswith("{"):
-                    source = yaml.safe_load(paths[0])
-                    if not is_typed_source(source):
-                        parser.error(f"input {name!r} needs a typed source with type, path and optional kwargs")
-                    store_inputs[name] = dict(source)
                 elif len(paths) == 1:
                     store_inputs[name] = paths[0]
                 else:
-                    parser.error(f"input {name!r} needs one path, with an optional type for a typed input")
+                    parser.error(f"input {name!r} needs one path")
             run_step(a.step, store_inputs, _pairs(a.output, "-o"), params, impl=a.impl)
         elif a.command == "decl":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
@@ -161,8 +153,6 @@ def main(argv: list[str] | None = None) -> None:
                     old_source = target.inputs[key]
                     if _is_ref(old_source):
                         chain.staged[(name, key)] = src
-                    elif is_typed_source(old_source) and isinstance(src, str):
-                        target.inputs[key] = {**old_source, "path": src}
                     else:
                         target.inputs[key] = src
                 for obj, spec in write.items():  # a plain path takes the place of the object's one target

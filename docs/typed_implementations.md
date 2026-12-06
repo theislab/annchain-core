@@ -97,7 +97,7 @@ in-memory fields or `impl: backed` for array handles from Zarr.
 
 ```yaml
 inputs:
-  file: {type: 'annchain:path-reference', path: cells.zarr}
+  file: cells.zarr
 steps:
   - step: annchain:load_anndata
     impl: backed
@@ -121,38 +121,38 @@ stores use the same underlying reader.
 
 Register a namespaced type ID and a predicate that recognizes values without
 loading their payload. Declare whole values with `TypedPort(TYPE)`.
-`TypedPort()` is an alias for `TypedPort()`. An implementation can narrow a port
+An implementation can narrow a port
 with several forms to the subset it supports.
 
 ```python
 from annchain import register_type
 
-RUNS = register_type("example:sorted-runs-v1", is_runs, opener=open_runs, writer=write_runs)
+RUNS = register_type("example:sorted-runs-v1", is_runs, writer=write_runs)
 ```
 
-An opener receives a path and optional keyword arguments. The source below
-calls `open_runs(Path("runs.txt"), delimiter="\t")`. The same mapping works
-in `run_step()` and as the value after the input name in `annchain run --input`.
-Source options may be recorded in standalone output metadata.
+A path bound to a typed input reaches the step as an
+`annchain:path-reference`, and the step opens it: how it opens is one of its
+parameters, so `check()` validates it. `annchain:open_zarr` opens a Zarr group
+or array read-only, `path` selecting one inside it:
 
 ```yaml
 inputs:
-  runs:
-    type: example:sorted-runs-v1
-    path: runs.txt
-    kwargs: {delimiter: "\t"}
+  store: runs.zarr
+steps:
+  - step: annchain:open_zarr
+    inputs: {source: store}
+    outputs: {zarr: runs}
+    path: runs
+  - {step: example:read_runs, inputs: {root: runs}}
 ```
+
+An in-memory value bound to a typed input in Python is checked against the
+registered types and passed as it is; a list there is a value, not paths.
 
 Use `write: {runs: runs.bundle}` to save a typed output. Its implementation
 must declare one produced form with a writer. The writer creates a file or
 directory at a temporary path, and AnnChain publishes it on success. A later
-plan reads it with `{plan: prepare}` and can add `kwargs` for the opener.
-
-A future explicit opener step could accept a typed path reference from an
-earlier step, such as a path selected from a manifest, and return a read-only
-Zarr group. It could reuse the registered Zarr opener and take its options as
-step parameters. Today, paths supplied at the plan boundary use the typed
-source mapping above.
+plan reads it with `{plan: prepare}`, as a path reference to what was written.
 
 The same port can pass an iterable or async iterator between steps in one
 plan. The consumer pulls items and the provider manages cleanup. A generator

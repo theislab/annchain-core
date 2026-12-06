@@ -1,6 +1,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 from threading import Barrier
 
 import anndata as ad
@@ -19,6 +20,7 @@ from annchain import (
 )
 from annchain._cli import main
 from annchain._run import run_step
+from annchain.types import PATH_REFERENCE
 
 
 @dataclass(frozen=True)
@@ -48,15 +50,8 @@ def write_json(value, path):
     path.write_text(json.dumps(value.labels))
 
 
-JSON = register_type(
-    "artifact-tests:json",
-    lambda value: isinstance(value, Runs),
-    opener=read_runs,
-    writer=write_json,
-)
-BUNDLE = register_type(
-    "artifact-tests:bundle", lambda value: isinstance(value, Runs), opener=read_runs, writer=write_bundle
-)
+JSON = register_type("artifact-tests:json", lambda value: isinstance(value, Runs), writer=write_json)
+BUNDLE = register_type("artifact-tests:bundle", lambda value: isinstance(value, Runs), writer=write_bundle)
 
 
 @step("tests:emit_artifact", inputs={}, outputs={"runs": TypedPort((JSON, BUNDLE))}, impl="json")
@@ -70,17 +65,18 @@ implementation(emit, name="bundle", produces={"runs": BUNDLE})(emit.__wrapped__)
 
 @step(
     "tests:read_artifact",
-    inputs={"runs": TypedPort((JSON, BUNDLE))},
+    inputs={"runs": TypedPort(PATH_REFERENCE)},
     outputs={"summary": AnnDataPort(fields=[["uns", "count"]])},
     impl="test",
 )
 def consume(runs):
-    assert runs.labels == ("first", "second")
-    return ad.AnnData(uns={"count": len(runs.labels)})
+    labels = read_runs(Path(runs.path)).labels
+    assert labels == ("first", "second")
+    return ad.AnnData(uns={"count": len(labels)})
 
 
-@pytest.mark.parametrize(("impl", "type_id", "name"), [("json", JSON, "runs.json"), ("bundle", BUNDLE, "runs")])
-def test_artifact_passes_between_plans(tmp_path, impl, type_id, name):
+@pytest.mark.parametrize(("impl", "name"), [("json", "runs.json"), ("bundle", "runs")])
+def test_artifact_passes_between_plans(tmp_path, impl, name):
     artifact = tmp_path / name
     summary = tmp_path / "summary.zarr"
     first = Plan({}, [{"step": emit, "inputs": {}, "impl": impl}], write={"runs": artifact})
@@ -90,7 +86,7 @@ def test_artifact_passes_between_plans(tmp_path, impl, type_id, name):
         write={"summary": summary},
     )
     chain = Chain({"prepare": first, "finish": last})
-    assert first.written("runs") == {"type": type_id, "path": str(artifact)}
+    assert first.written("runs") == str(artifact)
     assert chain.run() == ["prepare", "finish"]
     assert ad.read_zarr(summary).uns["count"] == 2
     with pytest.raises(PlanError, match="outputs are written once"):
@@ -101,63 +97,60 @@ def test_standalone_cli_artifact_round_trip(tmp_path):
     artifact = tmp_path / "runs.json"
     output = tmp_path / "summary.zarr"
     main(["run", "tests:emit_artifact", "--impl", "json", "-o", f"runs={artifact}"])
-    main(["run", "tests:read_artifact", "--input", "runs", JSON, str(artifact), "-o", f"summary={output}"])
+    main(["run", "tests:read_artifact", "--input", "runs", str(artifact), "-o", f"summary={output}"])
     assert ad.read_zarr(output).uns["count"] == 2
 
 
-def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
-    calls = []
+def test_a_path_input_is_opened_by_its_step_with_checked_parameters(tmp_path):
+    @step(
+        "tests:read_delimited_artifact",
+        inputs={"runs": TypedPort(PATH_REFERENCE)},
+        outputs={"summary": AnnDataPort(fields=[["uns", "count"]])},
+        impl="test",
+    )
+    def read_delimited(runs, *, delimiter):
+        labels = Path(runs.path).read_text().split(delimiter)
+        assert labels == ["first", "second"]
+        return ad.AnnData(uns={"count": len(labels)})
 
-    def open_runs(path, *, delimiter):
-        calls.append((path, delimiter))
-        return Runs(tuple(path.read_text().split(delimiter)))
+    source = tmp_path / "runs.txt"
+    source.write_text("first;second")
+    steps = [{"step": "tests:read_delimited_artifact", "inputs": {"runs": "runs"}, "delimiter": ";"}]
+    target = tmp_path / "plan.zarr"
+    plan_file = tmp_path / "plan.yml"
+    Plan({"runs": str(source)}, steps, {"summary": target}).to_yaml(plan_file)
+    assert Plan.load(plan_file).inputs == {"runs": str(source)}
+    Plan.load(plan_file).run()
+
+    standalone = tmp_path / "standalone.zarr"
+    run_step(read_delimited, {"runs": source}, {"summary": standalone}, {"delimiter": ";"})
+    cli = tmp_path / "cli.zarr"
+    main(
+        [
+            "run",
+            "tests:read_delimited_artifact",
+            "--input",
+            "runs",
+            str(source),
+            "--set",
+            "delimiter=;",
+            "-o",
+            f"summary={cli}",
+        ]
+    )
+    override = tmp_path / "override.zarr"
+    main(["chain", "-f", str(plan_file), "--input", f"runs={source}", "--write", f"summary={override}"])
+    for output in (target, standalone, cli, override):
+        assert ad.read_zarr(output).uns["count"] == 2
+
+    with pytest.raises(PlanError, match=r"takes no parameter \['delim'\]"):
+        Plan({"runs": str(source)}, [{**steps[0], "delim": ";"}]).check()
 
     kind = register_type(
         "artifact-tests:delimited",
         lambda value: isinstance(value, Runs),
-        opener=open_runs,
         writer=lambda runs, path: path.write_text(";".join(runs.labels)),
     )
-
-    @step(
-        "tests:read_delimited_artifact",
-        inputs={"runs": TypedPort(kind)},
-        outputs={"summary": AnnDataPort(fields=[["uns", "count"]])},
-        impl="test",
-    )
-    def read_delimited(runs):
-        assert runs.labels == ("first", "second")
-        return ad.AnnData(uns={"count": len(runs.labels)})
-
-    source = tmp_path / "runs.txt"
-    source.write_text("first;second")
-    inputs = {"runs": {"type": kind, "path": str(source), "kwargs": {"delimiter": ";"}}}
-    steps = [{"step": "tests:read_delimited_artifact", "inputs": {"runs": "runs"}}]
-    target = tmp_path / "plan.zarr"
-    plan_file = tmp_path / "plan.yml"
-    plan = Plan(inputs, steps, {"summary": target})
-    plan.to_yaml(plan_file)
-    assert Plan.load(plan_file).inputs == inputs
-    Plan.load(plan_file).check()
-    assert calls == []
-    Plan.load(plan_file).run()
-
-    standalone = tmp_path / "standalone.zarr"
-    run_step(read_delimited, inputs, {"summary": standalone}, {})
-    cli = tmp_path / "cli.zarr"
-    main(
-        ["run", "tests:read_delimited_artifact", "--input", "runs", json.dumps(inputs["runs"]), "-o", f"summary={cli}"]
-    )
-    for output in (target, standalone, cli):
-        assert ad.read_zarr(output).uns["count"] == 2
-
-    override = tmp_path / "override.zarr"
-    main(["chain", "-f", str(plan_file), "--input", f"runs={source}", "--write", f"summary={override}"])
-    assert ad.read_zarr(override).uns["count"] == 2
-    assert calls == [(source, ";")] * 4
-
-    with pytest.raises(PlanError, match="typed input kwargs must be a mapping with string keys"):
-        Plan({"runs": inputs["runs"] | {"kwargs": [";"]}}, steps).check()
 
     @step("tests:write_delimited_artifact", inputs={}, outputs={"runs": TypedPort(kind)}, impl="test")
     def write_delimited():
@@ -167,16 +160,17 @@ def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
     chain = Chain(
         {
             "write": Plan({}, [{"step": write_delimited, "inputs": {}}], {"runs": emitted}),
-            "read": Plan({"runs": {"plan": "write", "kwargs": {"delimiter": ";"}}}, steps),
+            "read": Plan({"runs": {"plan": "write"}}, steps),
         }
     )
     chain.check()
-    assert chain.resolved("read").inputs["runs"] == {**inputs["runs"], "path": str(emitted)}
+    assert chain.resolved("read").inputs["runs"] == str(emitted)
     assert chain.run() == ["write", "read"]
-    assert calls[-1] == (emitted, ";")
+    with pytest.raises(PlanError, match=r"is \{plan: <name>\}"):
+        Chain({"write": chain.plans["write"], "read": Plan({"runs": {"plan": "write", "kwargs": {}}}, steps)}).check()
 
 
-def test_staged_artifact_path_keeps_the_producer_type(tmp_path):
+def test_a_staged_reference_is_the_staged_path(tmp_path):
     source = tmp_path / "staged.json"
     source.write_text(json.dumps(["first", "second"]))
     summary = tmp_path / "summary.zarr"
@@ -193,7 +187,7 @@ def test_staged_artifact_path_keeps_the_producer_type(tmp_path):
         }
     )
     chain.staged["finish", "runs"] = str(source)
-    assert chain.resolved("finish").inputs == {"runs": {"type": JSON, "path": str(source)}}
+    assert chain.resolved("finish").inputs == {"runs": str(source)}
     assert chain.run(only="finish") == ["finish"]
     assert ad.read_zarr(summary).uns["count"] == 2
 
@@ -265,7 +259,7 @@ def test_concurrent_file_artifact_writers_cannot_clobber_one_another(tmp_path):
     assert list(tmp_path.iterdir()) == [target]
 
 
-def test_a_registered_type_keeps_its_opener_and_writer():
+def test_a_registered_type_keeps_its_writer():
     def is_int(value):
         return isinstance(value, int)
 

@@ -162,8 +162,9 @@ def test_named_registered_ports_from_yaml(tmp_path):
     path = tmp_path / "plan.yml"
     path.write_text("""\
 inputs:
-  root: {type: 'annchain:zarr-group', path: runs.zarr}
+  path: runs.zarr
 steps:
+  - {step: annchain:open_zarr, inputs: {source: path}, outputs: {zarr: root}}
   - {step: tests:typed_read_runs, inputs: {root: root}}
   - {step: tests:typed_consume_runs, impl: runs, inputs: {runs: runs}}
   - {step: tests:typed_consume_runs, impl: group, inputs: {runs: root}}
@@ -348,48 +349,37 @@ def test_unsupported_field_fails_in_anndata_and_rolls_back(base, tmp_path):
     assert list(tmp_path.iterdir()) == [base]
 
 
-def test_zarr_opener_options_select_a_read_only_subgroup(tmp_path):
+def test_open_zarr_parameters_select_a_read_only_subgroup_and_are_checked(tmp_path):
     path = tmp_path / "runs.zarr"
     group = zarr.open_group(path, mode="w").create_group("runs")
     group.create_group("run0")
     group.create_group("run1")
 
-    plan = Plan(
-        {"root": {"type": "annchain:zarr-group", "path": path, "kwargs": {"path": "runs"}}},
-        [{"step": read_runs, "inputs": {"root": "root"}}],
-    )
-    assert plan.run()["runs"] == ("run0", "run1")
+    def plan(**params):
+        opened = {"step": "annchain:open_zarr", "inputs": {"source": "path"}, "outputs": {"zarr": "root"}, **params}
+        return Plan({"path": str(path)}, [opened, {"step": read_runs, "inputs": {"root": "root"}}])
 
-
-def test_zarr_sources_stay_read_only(tmp_path):
-    path = tmp_path / "runs.zarr"
-    zarr.open_group(path, mode="w")
-    plan = Plan(
-        {"root": {"type": "annchain:zarr-group", "path": path, "kwargs": {"mode": "r+"}}},
-        [{"step": read_runs, "inputs": {"root": "root"}}],
-    )
-    with pytest.raises(ValueError, match="read-only"):
-        plan.run()
+    assert plan(path="runs").run()["runs"] == ("run0", "run1")  # read_runs asserts the group is read-only
+    with pytest.raises(PlanError, match=r"takes no parameter \['mode'\]"):
+        plan(mode="r+").check()
+    with pytest.raises(PlanError, match="path-reference.*open the path in a step"):
+        Plan({"root": str(path)}, [{"step": read_runs, "inputs": {"root": "root"}}]).check()
 
 
 def test_anndata_field_checks_ignore_unrelated_registered_matchers(base, monkeypatch):
-    monkeypatch.setitem(TYPES, "tests:strings", _Type(lambda value: value.startswith("x"), None, None))
+    monkeypatch.setitem(TYPES, "tests:strings", _Type(lambda value: value.startswith("x"), None))
     Plan({"cells": base}, [bind(scale, impl="scipy")]).run()
 
 
-def test_typed_source_checks_its_opener_result(tmp_path):
-    wrong = register_type("tests:wrong-opener", lambda value: isinstance(value, tuple), opener=lambda path: np.zeros(1))
-
-    @step("tests:typed_wrong_opener", inputs={"value": TypedPort((wrong, NUMPY))}, impl="test")
-    def consume(value):
-        raise AssertionError("an invalid source must not reach a step")
-
-    source = tmp_path / "input"
-    source.touch()
-    plan = Plan(
-        {"value": {"type": wrong, "path": source}},
-        [{"step": consume, "inputs": {"value": "value"}}],
+def test_a_list_read_by_a_typed_input_is_a_value_not_paths():
+    labels = register_type(
+        "tests:labels", lambda value: isinstance(value, list) and all(isinstance(v, str) for v in value)
     )
-    plan.check()
-    with pytest.raises(TypeError, match="opener for 'tests:wrong-opener' returned ndarray"):
-        plan.run()
+
+    @step("tests:typed_labels", inputs={"value": TypedPort(labels)}, impl="test")
+    def consume(value):
+        assert value == ["a"]
+
+    Plan({"value": ["a"]}, [{"step": consume, "inputs": {"value": "value"}}]).run()
+    with pytest.raises(PlanError, match="a list matches no registered type"):
+        Plan({"value": [1]}, [{"step": consume, "inputs": {"value": "value"}}]).check()

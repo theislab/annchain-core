@@ -132,7 +132,7 @@ step.
 The step contract defines the operation, and each implementation declares its forms. The planner checks
 handoffs and targets from declarations and metadata. The runtime validates live values, with the AnnData adapter
 handling field loads. Implementations and explicit conversion steps own conversions of live values.
-Registered openers and writers handle whole typed artifacts.
+Registered writers save whole typed values; a step opens a path it is given, so how is a checked parameter.
 
 A chain is data:
 

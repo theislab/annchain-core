@@ -42,7 +42,7 @@ Appendix A lists where the current implementation does not conform; Appendix B l
 - **Engine**: the code that runs steps: a plan run, a single-step run (`annchain run`), a direct call. **Planner**: the
   code that checks a plan or chain before anything runs.
 - **Form**: a registered type ID naming one representation of a value, with a predicate that recognizes it from
-  metadata alone, and optionally an opener (path to value) and a writer (value to path). Built-in forms are listed in
+  metadata alone, and optionally a writer (value to path). Built-in forms are listed in
   §6.3; packages register their own with namespaced IDs.
 
 ## 3. Fields and elements
@@ -62,8 +62,9 @@ Appendix A lists where the current implementation does not conform; Appendix B l
 
 - AnnData and DataFrame output stores are Zarr v3. A `.h5ad` file MAY be an input base and is read eagerly.
 
-- A whole typed artifact uses its registered writer's format. An opener receives the path and optional input
-  `kwargs`, then the engine checks the returned value against the registered form.
+- A whole typed artifact uses its registered writer's format. A path bound to a typed input reaches the step as an
+  `annchain:path-reference`; the step opens it (`annchain:open_zarr` for Zarr), its options being step parameters.
+  Any other value bound to a typed input is checked against the registered forms.
 
 - A base given to a chain MUST NOT be written to. Every store a plan or step writes is written once and never
   changed.

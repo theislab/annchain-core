@@ -1,26 +1,24 @@
 """Registry of representations exchanged by step implementations."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import UnionType
-from typing import Any, TypeGuard
+from typing import Any
 
 import numpy as np
-import zarr
 from fast_array_utils import types as fau
 
 
 @dataclass(frozen=True)
 class _Type:
     matches: Callable[[Any], bool]
-    opener: Callable[..., Any] | None
     writer: Callable[[Any, Path], None] | None
 
 
 @dataclass(frozen=True)
 class PathReference:
-    """A local path carried as a typed value."""
+    """A path bound to a typed input: the step reading it opens it, so how is one of its checked parameters."""
 
     path: str | Path
 
@@ -28,22 +26,16 @@ class PathReference:
 TYPES: dict[str, _Type] = {}
 
 
-def is_typed_source(src: Any) -> TypeGuard[Mapping[str, Any]]:
-    """Whether a source supplies a registered type ID and a path."""
-    return isinstance(src, Mapping) and {"type", "path"} <= src.keys() <= {"type", "path", "kwargs"}
-
-
 def register_type(
     name: str,
     matches: Callable[[Any], bool],
     *,
-    opener: Callable[..., Any] | None = None,
     writer: Callable[[Any, Path], None] | None = None,
 ) -> str:
-    """Register a representation, its metadata-only predicate, and optional artifact I/O."""
+    """Register a representation, its metadata-only predicate, and an optional writer for a value of it."""
     if ":" not in name:
         raise ValueError("use a namespaced type ID, such as 'example:sorted-runs-v1'")
-    entry = _Type(matches, opener, writer)
+    entry = _Type(matches, writer)
     if TYPES.setdefault(name, entry) != entry:
         raise ValueError(f"type {name!r} is already registered")
     return name
@@ -59,26 +51,11 @@ def forms_of(value: Any) -> tuple[str, ...]:
     return tuple(name for name, entry in TYPES.items() if entry.matches(value))
 
 
-def opener_of(name: str) -> Callable[..., Any]:
-    """Find a registered path opener."""
-    if (entry := TYPES.get(name)) is None or entry.opener is None:
-        raise ValueError(f"type {name!r} has no path opener")
-    return entry.opener
-
-
 def writer_of(name: str, where: str) -> Callable[[Any, Path], None]:
     """Find a registered artifact writer."""
     if (entry := TYPES.get(name)) is None or entry.writer is None:
         raise ValueError(f"{where} is a typed value with no writer for {name!r}")
     return entry.writer
-
-
-def open_typed(name: str, path: str | Path, /, **kwargs: Any) -> Any:
-    """Open an artifact and verify the advertised type before binding it."""
-    value = opener_of(name)(Path(path), **kwargs)
-    if not accepts(value, (name,)):
-        raise TypeError(f"{path}: opener for {name!r} returned {type(value).__name__}, which does not match that type")
-    return value
 
 
 def writer_type(forms: tuple[str, ...], where: str) -> str:
@@ -103,24 +80,9 @@ DASK_CSR = register_type("annchain:dask-scipy-csr", lambda value: _dask_blocks(v
 DASK_CSC = register_type("annchain:dask-scipy-csc", lambda value: _dask_blocks(value, fau.csc_matrix | fau.csc_array))
 
 
-def _open_read_only(open_zarr: Callable[..., Any]) -> Callable[..., Any]:
-    def opener(store: Path, /, **kwargs: Any) -> Any:
-        if "mode" in kwargs:
-            raise ValueError("zarr sources open read-only; remove 'mode' from kwargs")
-        return open_zarr(store, mode="r", **kwargs)
-
-    return opener
-
-
-ZARR_ARRAY = register_type(
-    "annchain:zarr-array", lambda value: isinstance(value, fau.ZarrArray), opener=_open_read_only(zarr.open_array)
-)
-PATH_REFERENCE = register_type(
-    "annchain:path-reference", lambda value: isinstance(value, PathReference), opener=PathReference
-)
-ZARR_GROUP = register_type(
-    "annchain:zarr-group", lambda value: isinstance(value, fau.ZarrGroup), opener=_open_read_only(zarr.open_group)
-)
+ZARR_ARRAY = register_type("annchain:zarr-array", lambda value: isinstance(value, fau.ZarrArray))
+PATH_REFERENCE = register_type("annchain:path-reference", lambda value: isinstance(value, PathReference))
+ZARR_GROUP = register_type("annchain:zarr-group", lambda value: isinstance(value, fau.ZarrGroup))
 DASK_FORMS = (DASK_NUMPY, DASK_CSR, DASK_CSC)
 CPU_ARRAYS = (NUMPY, SCIPY_CSR, SCIPY_CSC)
 BACKED_ARRAYS = (ZARR_ARRAY, CSR_DATASET, CSC_DATASET)

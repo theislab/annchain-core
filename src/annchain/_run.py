@@ -15,7 +15,7 @@ from fast_array_utils import types as fau
 from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
 from annchain._io import View, reading, taken
 from annchain._step import ALL, Declaration, declare, same_as
-from annchain.types import accepts, is_typed_source
+from annchain.types import accepts
 
 
 def _validate_output(value: Any, forms: tuple[str, ...], where: str) -> None:
@@ -191,9 +191,8 @@ def run_step(
 ) -> None:
     """Run a one-step plan with a fresh target for each declared output.
 
-    AnnData inputs can be views, paths, or lists of base and overlay paths.
-    Typed inputs may name their source as ``{type, path, kwargs}`` with optional opener kwargs. A bare path uses
-    the selected implementation's sole accepted type.
+    AnnData inputs can be views, paths, or lists of base and overlay paths. A typed input's path reaches the step
+    as an ``annchain:path-reference``.
     """
     from annchain._plan import Plan, PlanStep
 
@@ -205,20 +204,11 @@ def run_step(
         raise FileExistsError(f"{decl.name}: {existing} exist; outputs are written once")
 
     sources: dict[str, Any] = {}
-    for name, contract in decl.spec.inputs.items():
+    for name in decl.spec.inputs:
         src = inputs[name]
         if isinstance(src, View):
             src = [src.base, *src.stores]
-        if contract.kind == "typed" and not is_typed_source(src):
-            forms = decl._forms("accepts", name)
-            if not isinstance(src, str | Path) or len(forms) != 1:
-                raise ValueError(f"{decl.name}: input {name!r} needs a type and path; accepted types are {forms}")
-            src = {"type": forms[0], "path": str(src)}
-        if not (
-            isinstance(src, str | Path)
-            or (isinstance(src, list) and all(isinstance(path, str | Path) for path in src))
-            or is_typed_source(src)
-        ):
+        if not (isinstance(src, str | Path) or (isinstance(src, list) and all(isinstance(p, str | Path) for p in src))):
             raise TypeError(f"{decl.name}: input {name!r} needs a store path, [base, *stores] or a View")
         sources[name] = src
     step = PlanStep(fn, inputs={name: name for name in sources}, impl=impl)

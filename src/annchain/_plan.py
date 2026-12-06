@@ -38,7 +38,7 @@ from annchain._io import (
 )
 from annchain._run import call
 from annchain._step import ALL, Declaration, _plain, declare, get_step, same_as, spec_of
-from annchain.types import forms_of, is_typed_source, open_typed, opener_of, writer_type
+from annchain.types import PATH_REFERENCE, PathReference, forms_of, writer_type
 
 
 class PlanError(ValueError):
@@ -110,14 +110,7 @@ def _targets(spec: Any) -> list[Target]:
 
 def _is_ref(src: Any) -> bool:
     """An input that is the object of the same name an earlier plan of the chain writes: ``{plan: prep}``."""
-    return isinstance(src, Mapping) and not is_typed_source(src)
-
-
-def _opener_kwargs(src: Mapping) -> Mapping[str, Any]:
-    kwargs = src.get("kwargs", {})
-    if not isinstance(kwargs, Mapping) or any(not isinstance(key, str) for key in kwargs):
-        raise ValueError("typed input kwargs must be a mapping with string keys")
-    return kwargs
+    return isinstance(src, Mapping) and "plan" in src
 
 
 @dataclass
@@ -167,8 +160,6 @@ class Plan:
             return str(p) if folder is None or Path(p).is_absolute() else str(Path(folder) / p)
 
         def src(v):
-            if is_typed_source(v):
-                return {**v, "path": rel(v["path"])}
             return dict(v) if _is_ref(v) else [rel(p) for p in v] if isinstance(v, list) else rel(v)
 
         write = {k: [Target(rel(t.path), t.fields) for t in _targets(v)] for k, v in (d.get("write") or {}).items()}
@@ -188,7 +179,7 @@ class Plan:
         Paths are absolute, or relative to ``relative_to`` (what :meth:`load` expects of a file in that folder).
         """
         for name, src in self.inputs.items():
-            if not (isinstance(src, str | Path | list) or _is_ref(src) or is_typed_source(src)):
+            if not (isinstance(src, str | Path | list) or _is_ref(src)):
                 raise ValueError(f"input {name!r} is an in-memory {type(src).__name__}; write it to a store first")
 
         def where(p) -> str:
@@ -196,8 +187,6 @@ class Plan:
             return str(p) if relative_to is None else os.path.relpath(p, Path(relative_to).resolve())
 
         def place(v):
-            if is_typed_source(v):
-                return {**v, "path": where(v["path"])}
             return dict(v) if _is_ref(v) else [where(p) for p in v] if isinstance(v, list) else where(v)
 
         def target(t: Target):
@@ -212,16 +201,22 @@ class Plan:
         Path(path).write_text(yaml.safe_dump(self.to_dict(relative_to=Path(path).parent), sort_keys=False))
 
     @staticmethod
-    def _meta(src) -> _Obj:
-        """What the planner sees of an input."""
-        if is_typed_source(src):
-            _opener_kwargs(src)
-            opener_of(src["type"])
-            if not Path(src["path"]).exists():
-                raise ValueError(f"{src['path']} does not exist")
-            return _Obj("typed", set(), forms=(src["type"],))
+    def _meta(src, typed: bool = False) -> _Obj:
+        """What the planner sees of an input; ``typed`` when a typed input reads it.
+
+        A path read by a typed input is an ``annchain:path-reference`` that the step opens; any other value there is
+        checked against the registered types.
+        """
         if _is_ref(src):
             raise ValueError(f"is plan {src.get('plan')!r}'s; run this plan within an annchain.Chain")
+        if typed:
+            if isinstance(src, str | Path):
+                if not Path(src).exists():
+                    raise ValueError(f"{src} does not exist")
+                return _Obj("typed", set(), forms=(PATH_REFERENCE,))
+            if found := forms_of(src):
+                return _Obj("typed", set(), forms=found)
+            raise ValueError(f"a {type(src).__name__} matches no registered type")
         if isinstance(src, ad.AnnData):
             return _Obj("anndata", fields_of(src), src.raw is not None)
         if isinstance(src, pd.DataFrame):
@@ -259,15 +254,16 @@ class Plan:
         """
         errors: list[str] = []
         objs: dict[str, _Obj] = {}
-        if bound is None and any(is_typed_source(src) for src in self.inputs.values()):
-            for step in self.steps:
-                try:
-                    get_step(step.step)
-                except (KeyError, TypeError, ValueError):
-                    continue  # Report step errors with their context below.
+        typed: set[str] = set()
+        for step in self.steps:
+            try:
+                ports = spec_of(get_step(step.step)).inputs
+            except (KeyError, TypeError, ValueError):
+                continue  # Report step errors with their context below.
+            typed |= {step.inputs[p] for p, port in ports.items() if port.kind == "typed" and p in step.inputs}
         for name, src in self.inputs.items():
             try:
-                objs[name] = metas[name] if metas and name in metas else self._meta(src)
+                objs[name] = metas[name] if metas and name in metas else self._meta(src, name in typed)
             except (OSError, ValueError, KeyError) as e:
                 errors.append(f"input {name!r}: {e}")
         decls = []
@@ -329,7 +325,12 @@ class Plan:
             elif objs[name].kind != d.kind:
                 errors.append(f"input {inp!r}: {name!r} is a {objs[name].kind}, the step takes a {d.kind}")
             elif d.kind == "typed" and not set(objs[name].forms).intersection(accepted := decl._forms("accepts", inp)):
-                errors.append(f"input {inp!r}: {name!r} has types {objs[name].forms}, expected {accepted!r}")
+                hint = (
+                    "; open the path in a step, such as annchain:open_zarr"
+                    if PATH_REFERENCE in objs[name].forms
+                    else ""
+                )
+                errors.append(f"input {inp!r}: {name!r} has types {objs[name].forms}, expected {accepted!r}{hint}")
             else:
                 bound[inp] = objs[name]
                 if decl.reads[inp] == ALL and objs[name].has_raw:
@@ -428,8 +429,8 @@ class Plan:
         state: dict[str, Any] = {}
         bases: dict[str, View] = {}
         for name, src in self.inputs.items():
-            if is_typed_source(src):
-                state[name] = open_typed(src["type"], src["path"], **_opener_kwargs(src))
+            if objs[name].kind == "typed":
+                state[name] = PathReference(src) if isinstance(src, str | Path) else src
                 continue
             if not isinstance(src, str | Path | list):
                 state[name] = src
@@ -482,7 +483,7 @@ class Plan:
         """Where object ``name`` is once the plan has run, from the plan alone; nothing is read.
 
         ``[base, *stores]`` for an input on disk (its stores plus this plan's), or the one path a new object is written
-        whole to. A typed artifact has a type and path.
+        whole to.
         """
         targets = self.write.get(name)
         if not targets:
@@ -492,22 +493,7 @@ class Plan:
             return [*(src if isinstance(src, list) else [src]), *(t.path for t in targets)]
         if name in self.inputs and any(t.fields is not None for t in targets):
             raise ValueError(f"{name!r} came from memory and is written as stores without a base on disk")
-        if type_id := self._artifact_type(name):
-            return {"type": type_id, "path": targets[0].path}
         return targets[0].path
-
-    def _artifact_type(self, name: str) -> str | None:
-        if name not in self.inputs:
-            for step in self.steps:
-                try:
-                    spec = spec_of(get_step(step.step))
-                except (KeyError, TypeError):
-                    continue  # The upstream plan check reports the unknown step.
-                for port, output in spec.outputs.items():
-                    if output.kind == "typed" and step.outputs.get(port, port) == name:
-                        decl = declare(step.step, step.params).for_impl(step.impl)
-                        return writer_type(decl._forms("produces", port), f"write: {name!r}")
-        return None
 
     def _compatible_outputs(self, index, step, decl, objs, readers):
         """Check declared handoffs for the selected producer."""
@@ -615,29 +601,14 @@ class Chain:
         for key, src in plan.inputs.items():
             if _is_ref(src):
                 other = self._earlier(name, key, src, order)
-                options = src.get("kwargs")
-                upstream = self.resolved(other)
                 staged = self.staged.get((name, key))
-                if staged is None:
-                    src = upstream.written(key)
-                elif isinstance(staged, str | Path) and (type_id := upstream._artifact_type(key)):
-                    src = {"type": type_id, "path": str(staged)}
-                else:
-                    src = staged
-                if options is not None:
-                    if not is_typed_source(src):
-                        raise PlanError(f"plan {name!r}: input {key!r} can only use opener kwargs on a typed artifact")
-                    src = {"kwargs": options, **src}
+                src = self.resolved(other).written(key) if staged is None else staged
             inputs[key] = src
         return Plan(inputs, plan.steps, {k: list(ts) for k, ts in plan.write.items()})
 
     def _earlier(self, name: str, key: str, src: Mapping, order: list[str]) -> str:
-        if not {"plan"} <= src.keys() <= {"plan", "kwargs"}:
+        if set(src) != {"plan"}:
             raise PlanError(f"plan {name!r}: input {key!r} is {{plan: <name>}}, the object of the same name; got {src}")
-        try:
-            _opener_kwargs(src)
-        except ValueError as error:
-            raise PlanError(f"plan {name!r}: input {key!r}: {error}") from error
         other = src["plan"]
         if other not in self.plans or order.index(other) >= order.index(name):
             raise PlanError(f"plan {name!r}: input {key!r} refers to {other!r}, which is not an earlier plan")
@@ -738,9 +709,7 @@ class Chain:
 def _written_meta(plan: Plan, obj: _Obj, name: str) -> _Obj:
     """What a later plan sees of object ``name`` once ``plan`` has written it."""
     if obj.kind == "typed":
-        assert obj.artifact_type is not None
-        opener_of(obj.artifact_type)
-        return _Obj("typed", set(), forms=(obj.artifact_type,))
+        return _Obj("typed", set(), forms=(PATH_REFERENCE,))  # the path it is written to
     src = plan.inputs.get(name)
     if obj.kind == "dataframe" or not isinstance(src, str | Path | list):
         plan.written(name)  # raises for an in-memory input written as stores: no base on disk to read them with

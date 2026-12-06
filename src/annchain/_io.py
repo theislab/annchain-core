@@ -23,7 +23,7 @@ import zarr
 from anndata.experimental import read_elem_lazy
 
 from annchain._fields import RAW_ERROR, Field, X, afield, put, show
-from annchain.types import BACKED_ARRAYS, CPU_ARRAYS, DASK_FORMS, ZARR_GROUP, accepts, is_typed_source, writer_of
+from annchain.types import BACKED_ARRAYS, CPU_ARRAYS, DASK_FORMS, ZARR_GROUP, accepts, writer_of
 
 
 def _read(elem) -> Any:
@@ -347,6 +347,4 @@ def _new(path) -> Path:
 
 
 def _paths(src: Any) -> list[str]:
-    if is_typed_source(src):
-        return [str(src["path"])]
     return [str(p) for p in src] if isinstance(src, list) else [str(src)]
