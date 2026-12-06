@@ -12,15 +12,15 @@ from annchain._cli import main
 from annchain.types import SCIPY_CSR
 
 
-def load(source="raw", **params):
+def load_step(source="raw", **params):
     return {"step": "tests:load", "inputs": {"source": source}, **params}
 
 
-def double(src, out, obj="bag"):
+def double_step(src, out, obj="bag"):
     return {"step": "tests:double", "inputs": {"bag": obj}, "src": src, "out": out}
 
 
-def save(target, fields, obj="bag"):
+def save_step(target, fields, obj="bag"):
     return {"step": "tests:save", "inputs": {"bag": obj}, "target": str(target), "fields": fields}
 
 
@@ -30,7 +30,8 @@ def read(path):
 
 def test_load_steps_and_save_a_target(stored, tmp_path):
     state = Plan(
-        {"raw": stored}, [load(fields=[["a"]]), double(["a"], ["b"]), save(out := tmp_path / "out.json", [["b"]])]
+        {"raw": stored},
+        [load_step(fields=[["a"]]), double_step(["a"], ["b"]), save_step(out := tmp_path / "out.json", [["b"]])],
     ).run()
     assert read(out) == {"b": [2.0, 4.0, 6.0]}
     assert set(state["bag"]) == {("a",), ("b",)}
@@ -41,12 +42,12 @@ def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
     plan = Plan(
         {"raw": stored, "gone": tmp_path / "gone.json"},
         [
-            load(fields=[["a"], ["zz"]]),
-            double(["q"], ["a"]),
+            load_step(fields=[["a"], ["zz"]]),
+            double_step(["q"], ["a"]),
             {"step": "tests:double", "inputs": {"bag": "raw"}, "src": ["a"], "out": ["b"]},
-            save(taken, [["a"]]),
-            save(tmp_path / "twice.json", [["a"]]),
-            save(tmp_path / "twice.json", [["a"]]),
+            save_step(taken, [["a"]]),
+            save_step(tmp_path / "twice.json", [["a"]]),
+            save_step(tmp_path / "twice.json", [["a"]]),
             {"step": "tests:nope", "inputs": {}},
         ],
     )
@@ -71,7 +72,7 @@ def test_the_load_hook_gives_forms_checked_against_readers(stored):
 
     implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces=ANY)(lambda bag: None)
     with pytest.raises(PlanError, match=r"'bag'\[a\] is \('annchain:numpy',\), expected \('annchain:scipy-csr',\)"):
-        Plan({"raw": stored}, [load(), {"step": wants_csr, "inputs": {"bag": "bag"}}]).check()
+        Plan({"raw": stored}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]).check()
 
 
 def test_a_failing_step_publishes_no_target(stored, tmp_path):
@@ -84,7 +85,8 @@ def test_a_failing_step_publishes_no_target(stored, tmp_path):
 
     with pytest.raises(RuntimeError, match="boom"):
         Plan(
-            {"raw": stored}, [load(), save(tmp_path / "early.json", [["a"]]), {"step": fail, "inputs": {"bag": "bag"}}]
+            {"raw": stored},
+            [load_step(), save_step(tmp_path / "early.json", [["a"]]), {"step": fail, "inputs": {"bag": "bag"}}],
         ).run()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["in.json"]
 
@@ -99,7 +101,7 @@ def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
 
 
 def test_yaml_round_trip_keeps_relative_paths(stored, tmp_path):
-    plan = Plan({"raw": stored}, [load(fields=[["a"]]), save(tmp_path / "o.json", [["a"]])])
+    plan = Plan({"raw": stored}, [load_step(fields=[["a"]]), save_step(tmp_path / "o.json", [["a"]])])
     plan.to_yaml(f := tmp_path / "plan.yml")
     text = f.read_text()
     assert "in.json" in text and str(tmp_path) not in text
@@ -111,7 +113,7 @@ def test_a_relative_target_stays_relative_to_the_plan_folder(stored, tmp_path, m
     (elsewhere := tmp_path / "elsewhere").mkdir()
     (tmp_path / "sub").mkdir()
     monkeypatch.chdir(elsewhere)
-    plan = Plan({"raw": stored}, [load(fields=[["a"]]), save("o.json", [["a"]])], folder=tmp_path)
+    plan = Plan({"raw": stored}, [load_step(fields=[["a"]]), save_step("o.json", [["a"]])], folder=tmp_path)
     plan.to_yaml(f := tmp_path / "sub" / "plan.yml")
     Plan.load(f).run()
     assert read(tmp_path / "o.json") == {"a": [1.0, 2.0, 3.0]}
@@ -122,11 +124,15 @@ def chain(stored, tmp_path):
         {
             "prep": {
                 "inputs": {"raw": str(stored)},
-                "steps": [load(), double(["a"], ["b"]), save(tmp_path / "b.json", [["b"]])],
+                "steps": [load_step(), double_step(["a"], ["b"]), save_step(tmp_path / "b.json", [["b"]])],
             },
             "use": {
                 "inputs": {"raw": [str(stored), str(tmp_path / "b.json")]},
-                "steps": [load(fields=[["a"], ["b"]]), double(["b"], ["c"]), save(tmp_path / "c.json", [["c"]])],
+                "steps": [
+                    load_step(fields=[["a"], ["b"]]),
+                    double_step(["b"], ["c"]),
+                    save_step(tmp_path / "c.json", [["c"]]),
+                ],
             },
         }
     )
@@ -143,7 +149,7 @@ def test_a_chain_links_plans_by_paths(stored, tmp_path):
 
 def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
     c = chain(stored, tmp_path)
-    c.plans["use"].steps[1] = PlanStep.from_dict(double(["zz"], ["c"]))
+    c.plans["use"].steps[1] = PlanStep.from_dict(double_step(["zz"], ["c"]))
     with pytest.raises(PlanError, match=r"plan 'use': step 2 .*reads \['\[zz\]'\]"):
         c.check()
 
@@ -168,7 +174,9 @@ def test_a_step_taking_the_whole_value_keeps_what_earlier_steps_added(bag):
     def whole(d: dict): ...
 
     implementation(whole, name="x", accepts=ANY, produces=ANY)(lambda d: None)
-    Plan({"bag": bag}, [double(["a"], ["b"]), {"step": whole, "inputs": {"d": "bag"}}, double(["b"], ["c"])]).check()
+    Plan(
+        {"bag": bag}, [double_step(["a"], ["b"]), {"step": whole, "inputs": {"d": "bag"}}, double_step(["b"], ["c"])]
+    ).check()
 
 
 def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
@@ -234,7 +242,7 @@ def total(bag: Bag):
 def _(bag):
     bag["s",] = np.asarray([bag["a",].sum()])
 """)
-    steps = [load(), {"step": "ext:sum", "inputs": {"bag": "bag"}}, save("s.json", [["s"]])]
+    steps = [load_step(), {"step": "ext:sum", "inputs": {"bag": "bag"}}, save_step("s.json", [["s"]])]
     (f := tmp_path / "chain.yml").write_text(json.dumps({"inputs": {"raw": "in.json"}, "steps": steps}))
     tests = os.path.dirname(__file__)
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(plugin), tests, *sys.path])}

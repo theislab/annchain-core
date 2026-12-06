@@ -49,18 +49,18 @@ def _double(bag, *, src, out):
     bag[out] = bag[src] * 2
 
 
-def _stored(source, *, fields, lazy):
+def _stored(source, *, fields):
     """A bag file's fields from its keys; each is read as numpy."""
     return {tuple(k.split("/")): (NUMPY,) for p in source.paths for k in json.loads(p.read_text())}
 
 
 @step("tests:load", outputs={"bag": (Bag, ["fields"])}, stored=_stored)
-def load(source: PathReference, *, fields: list[Field] = [ALL], lazy: list[Field] = []):  # noqa: B006
+def load(source: PathReference, *, fields: list[Field] = [ALL]):  # noqa: B006
     """A bag from JSON files, ``fields`` of them."""
 
 
 @implementation(load, name="json", accepts=ANY, produces=ANY)
-def _load(source, *, fields, lazy):
+def _load(source, *, fields):
     d = {tuple(k.split("/")): np.asarray(v) for p in source.paths for k, v in json.loads(p.read_text()).items()}
     return Bag({k: v for k, v in d.items() if any(within(k, f) for f in fields)})
 
