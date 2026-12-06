@@ -1,3 +1,5 @@
+from typing import Any
+
 import numpy as np
 import pytest
 import scipy.sparse as sp
@@ -304,3 +306,11 @@ def test_a_type_name_names_one_class():
     register_type(One, name="tests:one")
     with pytest.raises(ValueError, match="'tests:one' already names .*One"):
         register_type(Other, name="tests:one")
+
+
+def test_an_input_annotated_any_takes_anything():
+    @step("tests:anything", outputs={"same": object})
+    def anything(x: Any): ...
+
+    implementation(anything, name="py", accepts={}, produces={})(lambda x: x)
+    assert anything(3) == 3

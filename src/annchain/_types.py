@@ -64,6 +64,7 @@ def register_type(cls: Any, *, name: str, handler: FieldHandler | None = None) -
 def type_of(annotation: Any) -> RegisteredType:
     """The registered type of a class (loading the ``annchain.types`` entry points once); else opaque."""
     global _loaded
+    annotation = object if annotation is Any else annotation
     if annotation not in TYPES and not _loaded:
         _loaded = True
         for ep in entry_points(group="annchain.types"):
