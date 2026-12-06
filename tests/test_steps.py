@@ -232,3 +232,13 @@ def _takes_bag(bag: Bag): ...
 def test_a_declaration_is_checked(declare_it, message):
     with pytest.raises(TypeError, match=message):
         _ = declare_it().inputs
+
+
+def test_forms_are_checked_only_on_the_fields_read():
+    @step("tests:sum_a", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
+    def sum_a(bag: Bag): ...
+
+    implementation(sum_a, name="x", accepts={"bag": NUMPY}, produces=ANY)(lambda bag: bag.__setitem__(("s",), 1))
+    bag = Bag({("a",): np.ones(2), ("m",): sp.csr_matrix(np.ones((2, 2)))})
+    sum_a(bag)
+    assert bag["s",] == 1

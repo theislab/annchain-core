@@ -41,9 +41,9 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
             raise KeyError(f"{decl.label}: input {n!r} lacks {missing}")
         if clash := [show(w) for w in decl.writes.get(n, ()) if any(within(h, w) or within(w, h) for h in have)]:
             raise ValueError(f"{decl.label} would overwrite {clash} of input {n!r}")
-        problems += _form_problems(n, have, decl.accepts.get(n, {}))
         given[n] = t.fields.select(value, decl.reads[n])
         before[n] = t.fields.fields(given[n])
+        problems += _form_problems(n, before[n], decl.accepts.get(n, {}))
     if problems:
         raise TypeError(f"{decl.label}: {'; '.join(problems)}")
 

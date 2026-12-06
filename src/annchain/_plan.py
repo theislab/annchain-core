@@ -261,7 +261,8 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
             if clash := [show(w) for w in ws if any(within(h, w) or (h and within(w, h)) for h in obj.fields)]:
                 errors.append(f"would overwrite {clash} of {name!r}")
         for sel, accepted in decl.accepts.get(inp, {}).items():
-            for f, forms in obj.fields.items():
+            for f in _expand(decl.reads[inp], obj):
+                forms = obj.fields[f]
                 if within(f, sel) and forms and ANY not in accepted and not set(forms) & set(accepted):
                     errors.append(f"input {inp!r}: {name!r}{show(f) if f else ''} is {forms}, expected {accepted}")
 
