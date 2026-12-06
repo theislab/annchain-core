@@ -289,3 +289,17 @@ def test_an_optional_output_path_is_staged_and_published(bag, tmp_path):
     maybe_save(bag, fields=[["a"]], report=tmp_path / "r.json")
     assert read(tmp_path / "r.json") == ["a"]
     maybe_save(bag)  # neither given: reads the whole bag, writes nothing
+
+
+@step("tests:shout", outputs={"loud": str})
+def shout(word: str):
+    """``word`` in capitals."""
+
+
+@implementation(shout, name="py", accepts={}, produces={})
+def _shout(word):
+    return word.upper()
+
+
+def test_a_string_called_in_python_is_a_value_not_a_path():
+    assert shout("world") == "WORLD"
