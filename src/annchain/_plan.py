@@ -160,9 +160,9 @@ class Plan:
     @classmethod
     def load(cls, path: str | Path) -> Plan:
         """A plan from YAML; relative paths are relative to the file. A file of several plans is a :class:`Chain`."""
-        if "plans" in yaml.safe_load(Path(path).read_text()):
+        if "plans" in (d := _read_yaml(path)):
             raise ValueError(f"{path} holds several plans; load it with annchain.Chain.load")
-        return Chain.load(path).plans["main"]
+        return cls.from_dict(d, Path(path).parent)
 
     def to_dict(self, relative_to: str | Path | None = None) -> dict:
         """The plan as plain data; paths absolute, or relative to ``relative_to``."""
@@ -347,6 +347,12 @@ def _stored(decl: BoundStep, inputs: list[_Obj], pending: Mapping[Path, Known]) 
     return out
 
 
+def _read_yaml(path: str | Path) -> dict:
+    if not isinstance(d := yaml.safe_load(Path(path).read_text()), dict):
+        raise ValueError(f"{path} holds no plan")
+    return d
+
+
 def _write_yaml(path: str | Path, d: dict) -> None:
     Path(path).write_text(yaml.safe_dump(d, sort_keys=False))
 
@@ -412,7 +418,7 @@ class Chain:
     @classmethod
     def load(cls, path: str | Path) -> Chain:
         """``plans: {name: {inputs, steps}, ...}``, or one plan (named ``main``); paths relative to the file."""
-        d = yaml.safe_load(Path(path).read_text())
+        d = _read_yaml(path)
         folder = Path(path).parent
         if "plans" not in d:
             return cls({"main": Plan.from_dict(d, folder)})

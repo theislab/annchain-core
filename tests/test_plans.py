@@ -440,3 +440,10 @@ def test_a_same_fields_output_has_the_fields_read(bag):
 def test_the_cli_says_what_is_wrong(argv, message):
     with pytest.raises(SystemExit, match=message):
         main(argv)
+
+
+def test_an_empty_plan_file_is_refused(tmp_path):
+    (f := tmp_path / "plan.yml").write_text("")
+    for load in (Plan.load, Chain.load):
+        with pytest.raises(ValueError, match="holds no plan"):
+            load(f)
