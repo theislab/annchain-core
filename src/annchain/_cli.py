@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 
 from annchain._plan import Chain, Plan, PlanError, PlanStep, _source
-from annchain._step import declare, get_step, installed
+from annchain._step import _path, declare, get_step, installed
 
 
 def _pairs(items: list[str], what: str) -> dict[str, str]:
@@ -115,12 +115,11 @@ def main(argv: list[str] | None = None) -> None:
                     raise SystemExit(f"plan {name!r} has no inputs {unknown}; they are {list(plan.inputs)}")
                 plan.inputs |= {k: _source(v, Path.cwd()) for k, v in inputs.items()}
                 for old, new in _pairs(a.target, "--target").items():
-                    old_path = (Path(plan.folder or ".") / old).resolve()
                     found = [
                         (s, k)
                         for s in plan.steps
                         for k in get_step(s.step).targets
-                        if k in s.params and (Path(plan.folder or ".") / s.params[k]).resolve() == old_path
+                        if s.params.get(k) is not None and _path(s.params[k], plan.folder) == _path(old, plan.folder)
                     ]
                     if not found:
                         raise SystemExit(f"plan {name!r} writes no target {old}")

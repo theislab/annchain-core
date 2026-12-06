@@ -21,7 +21,7 @@ from typing import Any
 import yaml
 
 from annchain._run import call
-from annchain._step import Declaration, Step, _plain, declare, get_step, same_as
+from annchain._step import Declaration, Step, _path, _plain, declare, get_step, same_as
 from annchain.types import ALL, ANY, Field, PathReference, Target, Type, forms_of, show, type_of, within
 
 Fields = dict[Field, tuple[str, ...]]
@@ -80,8 +80,7 @@ class PlanStep:
 def _source(v: Any, folder: str | Path | None = None) -> Any:
     """A plan input: a path or a list of them is a :class:`PathReference`, anything else a value."""
     if isinstance(v, str | Path) or (isinstance(v, list) and v and all(isinstance(p, str | Path) for p in v)):
-        rel = lambda p: (Path(p) if folder is None or Path(p).is_absolute() else Path(folder) / p).resolve()
-        return PathReference(map(rel, v if isinstance(v, list) else [v]))
+        return PathReference(_path(p, folder) for p in (v if isinstance(v, list) else [v]))
     return v
 
 

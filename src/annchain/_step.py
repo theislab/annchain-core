@@ -284,6 +284,12 @@ class Declaration:
         }
 
 
+def _path(p: str | Path | Target, folder: str | Path | None) -> Path:
+    """``p`` as an absolute path, a relative one taken relative to ``folder`` (else the working directory)."""
+    p = p.path if isinstance(p, Target) else Path(p)
+    return (p if folder is None or p.is_absolute() else Path(folder) / p).resolve()
+
+
 def _form_ids(ids: Any, where: str) -> tuple[str, ...]:
     ids = (ids,) if isinstance(ids, str) else ids
     if not isinstance(ids, tuple | list) or not ids or any(not isinstance(i, str) for i in ids):
@@ -329,8 +335,7 @@ def declare(
         params[k] = None if v is None else tuple(by_param[k]) if k in s.lists else by_param[k][0]
     for k in s.targets:
         if params[k] is not None:
-            p = params[k].path if isinstance(params[k], Target) else Path(params[k])
-            params[k] = (p if folder is None or p.is_absolute() else Path(folder) / p).resolve()
+            params[k] = _path(params[k], folder)
     if s.check is not None:  # before fields are formatted with the parameters
         s.check(params)
 
