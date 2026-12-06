@@ -72,7 +72,6 @@
 .. autosummary::
     :toctree: generated
 
-    AnnDataFieldAccess
     load
     write
     select
