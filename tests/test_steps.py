@@ -3,7 +3,7 @@ import pytest
 import scipy.sparse as sp
 from toy import Bag, double
 
-from annchain import PlanError, implementation, step
+from annchain import PlanError, implementation, register_form, step
 from annchain._step import bind
 from annchain.fields import ALL_FIELDS, same_fields_as
 
@@ -249,3 +249,8 @@ def test_forms_are_checked_only_on_the_fields_read():
     bag = Bag({("a",): np.ones(2), ("m",): sp.csr_matrix(np.ones((2, 2)))})
     sum_a(bag)
     assert bag["s",] == 1
+
+
+def test_a_form_is_not_redefined_by_another_function():
+    with pytest.raises(ValueError, match="form 'annchain:numpy' is already registered"):
+        register_form("annchain:numpy", lambda value: True)

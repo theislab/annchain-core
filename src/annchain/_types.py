@@ -83,6 +83,9 @@ def register_form(name: str, matches: Callable[[Any], bool]) -> str:
     """Register form ``name`` and its predicate, which must not load data."""
     if ":" not in name:
         raise ValueError("use a namespaced form ID, such as 'example:sorted-runs-v1'")
+    old = FORMS.get(name)
+    if old is not None and (old.__module__, old.__qualname__) != (matches.__module__, matches.__qualname__):
+        raise ValueError(f"form {name!r} is already registered by {old.__module__}")
     FORMS[name] = matches
     return name
 
