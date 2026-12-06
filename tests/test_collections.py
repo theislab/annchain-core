@@ -3,7 +3,7 @@ import pytest
 from toy import Bag, double
 
 from annchain import ANY, Plan, PlanError, implementation, step
-from annchain.types import NUMPY
+from annchain.types import EVERY_MEMBER, NUMPY, within
 
 
 @step("tests:total_each", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
@@ -54,3 +54,8 @@ def test_the_planner_follows_member_fields():
     )
     with pytest.raises(PlanError, match=r"would overwrite \['\[\*, total\]'\]"):
         plan.check()
+
+
+def test_a_member_named_star_is_one_member():
+    assert within((0, "a"), (EVERY_MEMBER, "a"))
+    assert not within((0, "a"), ("*", "a"))

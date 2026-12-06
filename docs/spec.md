@@ -68,7 +68,7 @@ package’s.
 - **Collections** are registered explicitly:
   `register_type(list[ad.AnnData], name="anndata:list", fields=Collection(list, ad.AnnData))`, and the same for a
   `dict`. A field of a collection is the member (position or key) followed by the member's field. A field declared on
-  a collection means that field of every member: `[obsm, pca]` is `("*", "obsm", "pca")`. A step on a collection gets
+  a collection means that field of every member: `[obsm, pca]` is `(EVERY_MEMBER, "obsm", "pca")`. A step on a collection gets
   the whole collection; the engine never runs a step once per member, and a step taking the member type refuses a
   collection. An error about a missing field names the member.
 - **AnnData** (`annchain-anndata`): a field is `anndata.acc`'s JSON list `[slot, key]`, `slot` one of `obs`, `var`,

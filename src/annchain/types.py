@@ -27,11 +27,12 @@ ALL: Field = ()
 """The empty path: the whole value. ``reads={"adata": [ALL]}`` reads all of it."""
 ANY = "*"
 """``accepts=ANY`` / ``produces=ANY``: an implementation that takes or makes any form."""
+EVERY_MEMBER = object()  # private to Collection: matches any member key in within()
 
 
 def within(f: Field, prefix: Field) -> bool:
-    """Whether field ``f`` is ``prefix`` or under it; ``"*"`` in ``prefix`` matches any one key."""
-    return len(f) >= len(prefix) and all(p == "*" or p == k for p, k in zip(prefix, f, strict=False))
+    """Whether field ``f`` is ``prefix`` or under it; :data:`EVERY_MEMBER` in ``prefix`` matches any member."""
+    return len(f) >= len(prefix) and all(p is EVERY_MEMBER or p == k for p, k in zip(prefix, f, strict=False))
 
 
 def missing(wanted: Iterable[Field], have: Iterable[Field]) -> list[Field]:
@@ -48,7 +49,7 @@ def outside(have: Iterable[Field], declared: Iterable[Field]) -> list[Field]:
 
 def show(f: Field) -> str:
     """``f`` as in messages: ``[obsm, pca]``."""
-    return "[" + ", ".join("null" if k is None else str(k) for k in f) + "]"
+    return "[" + ", ".join("null" if k is None else "*" if k is EVERY_MEMBER else str(k) for k in f) + "]"
 
 
 class Fields(Protocol):
@@ -124,7 +125,7 @@ class Collection:
 
     ``register_type(list[ad.AnnData], name="anndata:list", fields=Collection(list, ad.AnnData))``. A field is the
     member (position or key) then the member's field. A field declared on the collection, such as ``[obsm, pca]``, is
-    that field of every member: ``("*", "obsm", "pca")``.
+    that field of every member: ``(EVERY_MEMBER, "obsm", "pca")``.
     """
 
     def __init__(self, container: type, member: type) -> None:
@@ -145,7 +146,7 @@ class Collection:
 
     def parse(self, f: Any) -> Field:
         """The field of every member."""
-        return ("*", *self._fields.parse(f))
+        return (EVERY_MEMBER, *self._fields.parse(f))
 
     def fields(self, value: Any) -> dict[Field, Any]:
         """Each member's fields, under its position or key."""
@@ -156,7 +157,7 @@ class Collection:
         fields = list(fields)
         out = {}
         for m, v in self._items(value):
-            mine = [f[1:] for f in fields if f[:1] in ((), ("*",), (m,))]
+            mine = [f[1:] for f in fields if len(f) == 0 or f[0] is EVERY_MEMBER or f[0] == m]
             have = self._fields.fields(v)
             if lacking := [show(f) for f in missing(mine, have) if f]:
                 raise KeyError(f"[{m}] has no {lacking}")
