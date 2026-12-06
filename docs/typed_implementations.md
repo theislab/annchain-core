@@ -63,7 +63,7 @@ Implementation names are per step; a package adding one to another package’s s
 
 ```python
 from annchain import PathReference
-from annchain_anndata import load
+from annchain.anndata import load
 
 adata = load(PathReference("cells.zarr"), fields=[X])
 add_filtered(adata, impl="scipy")
@@ -83,9 +83,9 @@ A load is a step that reads paths and makes a new object. Its `stored` hook tell
 which fields that object will have and in which forms; the load’s parameters decide the forms. The planner compares
 each field’s forms with what every later step accepts for it, before any data is read.
 
-The AnnData plugin’s `anndata:load` reads each field into memory unless its `lazy` list names it (a dask array) or its
+`anndata:load` reads each field into memory unless its `lazy` list names it (a dask array) or its
 `backed` list does (left on disk); which fields can be read which way is in the
-[annchain-anndata README](https://github.com/theislab/annchain-anndata#readme). This plan loads X lazily, as a dask
+[AnnData page](anndata.md). This plan loads X lazily, as a dask
 array of CSR blocks, and runs the `dask` implementation:
 
 ```yaml

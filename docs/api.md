@@ -63,12 +63,11 @@
 
 ## AnnData
 
-The `annchain-anndata` package (theislab/annchain-anndata) registers the `anndata:anndata`, `anndata:list` and
-`anndata:dict` types through the `annchain.types` entry points, and these steps through `annchain.steps`.
+`annchain.anndata` registers the `anndata:anndata`, `anndata:list` and `anndata:dict` types, and these steps:
 
 ```{eval-rst}
-.. module:: annchain_anndata
-.. currentmodule:: annchain_anndata
+.. module:: annchain.anndata
+.. currentmodule:: annchain.anndata
 
 .. autosummary::
     :toctree: generated
@@ -79,6 +78,19 @@ The `annchain-anndata` package (theislab/annchain-anndata) registers the `anndat
     select
     sort
     concat
+```
+
+## AnnData analysis steps
+
+The `annchain-anndata` package (theislab/annchain-anndata) adds these through the `annchain.steps` entry points.
+
+```{eval-rst}
+.. module:: annchain_anndata
+.. currentmodule:: annchain_anndata
+
+.. autosummary::
+    :toctree: generated
+
     materialize
     add_materialized
     add_split_labels

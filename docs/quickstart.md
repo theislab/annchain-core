@@ -1,7 +1,8 @@
 # Quickstart
 
 A step declares the fields it reads and adds; the engine gives it only those, read-only, and keeps only what it
-declared. The AnnData steps are the `annchain-anndata` package.
+declared. AnnData’s load, write, select, sort and concat are in `annchain.anndata`; the analysis steps are the
+`annchain-anndata` package.
 
 ```python
 from annchain_anndata import add_mask, add_pca, add_split_labels
@@ -37,7 +38,7 @@ annchain chain -f chain.yml
 
 A load step tells the planner, from metadata alone, which fields its output has and in which form, so each reader is
 checked before anything runs. For what `anndata:load` reads and how (`lazy: [[layers, null]]` for a PCA that streams
-X), see the [annchain-anndata README](https://github.com/theislab/annchain-anndata#load-and-write).
+X), see the [AnnData page](anndata.md).
 
 Split work into plans linked by paths. A later plan reads what an earlier plan writes, a base and its stores as one
 AnnData; the whole file is checked before any plan runs:
@@ -72,7 +73,7 @@ Training code reads a base and its stores the same way, arrays left on disk:
 
 ```python
 from annchain import PathReference
-from annchain_anndata import load
+from annchain.anndata import load
 
 adata = load(
     PathReference(["data/cells.zarr", "prep/pca.zarr"]),

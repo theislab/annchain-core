@@ -27,6 +27,7 @@ notebooks/example
 :maxdepth: 1
 
 api.md
+anndata.md
 spec.md
 ```
 

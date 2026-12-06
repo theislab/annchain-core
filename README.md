@@ -19,8 +19,9 @@ Chained steps that declare the fields they read and write, checked as a whole be
   nothing overwritten, no unknown parameter.
 - The same step runs in Python (in memory, like scanpy), from the `annchain` command, or as a workflow task.
 
-The core knows no data library. Types are registered by plugins: `annchain-anndata` makes AnnData a type whose fields
-are JSON lists (`[obsm, pca]`, `[layers, null]` for X), and adds its load, write and analysis steps.
+Types are registered: `annchain.anndata` makes AnnData a type whose fields are JSON lists (`[obsm, pca]`,
+`[layers, null]` for X), with its load, write, select, sort and concat steps. Analysis steps are plugins, such as
+`annchain-anndata`.
 
 ```bash
 annchain chain --input cells=data/cells.zarr \
@@ -42,8 +43,8 @@ in particular, the [API documentation][].
 
 <!-- TODO  - replace dev version with PyPI version once released -->
 Add `git+https://github.com/theislab/annchain.git` to your dependencies.
-AnnData, its load and write steps and the AnnData steps (`anndata:select`, `anndata:add_pca` and others) are the
-`annchain-anndata` package:
+The AnnData analysis steps (`anndata:add_pca`, `anndata:add_split_labels` and others) are the `annchain-anndata`
+package:
 `annchain-anndata @ git+https://github.com/theislab/annchain-anndata.git`.
 
 For more details, see the [installation][] section in the docs.

@@ -16,7 +16,7 @@ fast-array-utils and dask. Where this document leaves something to those librari
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Section 9.2 is not normative.
 Appendix A lists the choices this draft makes.
 
-The core package, `annchain`, knows no data library. What this document says about AnnData is the `annchain-anndata`
+What this document says about AnnData is `annchain.anndata`’s; its analysis steps are the `annchain-anndata`
 package’s.
 
 ## 2. Terms
@@ -82,7 +82,7 @@ Three things describe what a step gets, at two levels:
   `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member. A step on a
   collection gets the whole collection; the engine never runs a step once per member, and a step taking the member type refuses a
   collection. An error about a missing field names the member.
-- **AnnData** (`annchain-anndata`): a field is a JSON list `[slot, key]`, `slot` one of `obs`, `var`,
+- **AnnData** (`annchain.anndata`): a field is a JSON list `[slot, key]`, `slot` one of `obs`, `var`,
   `obsm`, `varm`, `obsp`, `varp`, `layers`, `uns`, and `key` a non-empty string, or `null` with `layers` only,
   meaning X. `[slot]` is every field of that slot. A field MUST be a list (a tuple in Python too); a string such as
   `"obsm.pca"` or an `anndata.acc` reference MUST be refused.
@@ -90,7 +90,7 @@ Three things describe what a step gets, at two levels:
   X, a layer, or an `obsm`, `varm`, `obsp` or `varp` entry. Every other element (`obs` and `var` columns, `uns`
   entries, DataFrames under `obsm`) is a **metadata element**.
 - A mask is an `obs` or `var` field of numpy dtype `bool`. The implementation taking it MUST refuse anything else,
-  pandas' nullable `boolean` included (`annchain-anndata`'s `mask` helper does). The planner does not check it.
+  pandas' nullable `boolean` included (`annchain.anndata`'s `mask` helper does). The planner does not check it.
 
 ### 3.3 Forms
 
@@ -100,13 +100,13 @@ Three things describe what a step gets, at two levels:
   "annchain:scipy-csr")}}`. An unknown ID MUST be refused when the step is bound.
 - Built-in forms: `annchain:numpy`, `annchain:scipy-csr`, `annchain:scipy-csc` (matrix or array) in memory;
   `annchain:dask-numpy`, `annchain:dask-scipy-csr`, `annchain:dask-scipy-csc`, dask arrays of numpy, CSR or CSC
-  blocks; `annchain:zarr-array`. `annchain-anndata` adds `anndata:csr-dataset` and `anndata:csc-dataset`, anndata's
+  blocks; `annchain:zarr-array`. `annchain.anndata` adds `anndata:csr-dataset` and `anndata:csc-dataset`, anndata's
   backed sparse datasets.
 - Forms are checked per field: an implementation's forms for a field apply to every element under it.
 
 ## 4. Storage
 
-The core knows no storage format: how a path is read or written is a step’s.
+The engine knows no storage format: how a path is read or written is a step’s.
 
 - Data MUST enter a plan only through load steps and leave it only through write steps. The engine reads and writes no
   data itself.
@@ -117,8 +117,7 @@ The core knows no storage format: how a path is read or written is a step’s.
 - The engine MUST stage each target next to its path and publish it only once the plan's last step has succeeded
   (§8.6).
 
-How AnnData is stored, and what its load and write steps read and write, is the AnnData plugin’s: see the
-[annchain-anndata README](https://github.com/theislab/annchain-anndata#readme).
+How AnnData is stored, and what its load and write steps read and write: see the [AnnData page](anndata.md).
 
 ## 5. Steps
 
@@ -243,8 +242,8 @@ and the step’s parameters, and returns the fields of that output and their for
   declares that is not stored MUST be refused, and each field's forms are checked against later readers (§6.3).
 - The load's parameters decide the forms; the planner checks them and chooses nothing for the readers. A lazy reader
   MAY read its source more than once.
-- The AnnData plugin's load reads each field into memory, lazily as a dask array, or left on disk, per its `lazy` and
-  `backed` parameters: see the [annchain-anndata README](https://github.com/theislab/annchain-anndata#readme).
+- `anndata:load` reads each field into memory, lazily as a dask array, or left on disk, per its `lazy` and
+  `backed` parameters: see the [AnnData page](anndata.md).
 
 ### 6.3 Forms at handoff
 
@@ -275,7 +274,7 @@ and the step’s parameters, and returns the fields of that output and their for
   convert elements on the way.
 - Write steps run in plan order like any other step; a lazy field is computed when a write step writes it, so its
   sources MUST stay readable until then.
-- The AnnData plugin's write: see the [annchain-anndata README](https://github.com/theislab/annchain-anndata#readme).
+- `anndata:write`: see the [AnnData page](anndata.md).
 
 ## 7. Conversions
 

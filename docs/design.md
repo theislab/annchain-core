@@ -1,7 +1,7 @@
 # annchain: design
 
-Status: agreed in discussion, December 2026. Implemented: §2–§7 (types, steps, plans, chains), collections and the
-AnnData plugin; not yet: shape checks and the Nextflow modules (§8, see the demo repository).
+Status: agreed in discussion, December 2026. Implemented: §2–§7 (types, steps, plans, chains), collections and
+AnnData; not yet: shape checks and the Nextflow modules (§8, see the demo repository).
 
 What must hold (data passing, forms, conversions, implementations) is in the [specification](spec.md); this document
 explains the design.
@@ -12,8 +12,8 @@ Steps on data that **declare what they read and add, and add only that, never ch
 workflows that are checked as a whole before anything runs. One declaration serves Python (in memory), the command line
 and Nextflow.
 
-The core knows no data library. In scope: data to data, through registered types (AnnData is the `annchain-anndata`
-plugin). Out of scope, as the project’s own commands reading annchain outputs: **training** (writes model folders) and
+In scope: data to data, through registered types (AnnData is `annchain.anndata`; its analysis steps are the
+`annchain-anndata` plugin). Out of scope, as the project’s own commands reading annchain outputs: **training** (writes model folders) and
 **plots and reports**.
 
 ## 2. Types, fields and forms
@@ -46,8 +46,7 @@ plugin). Out of scope, as the project’s own commands reading annchain outputs:
 - Data leaves through a **write step**: a step with a parameter annotated `Target`. The engine refuses a target that
   exists, gives the step a staged path next to it, and publishes every target of the plan together once all its steps
   have run; a failure leaves none.
-- The AnnData plugin's load and write (a base and its stores, lazy and backed fields): see the
-  [annchain-anndata README](https://github.com/theislab/annchain-anndata#load-and-write).
+- AnnData's load and write (a base and its stores, lazy and backed fields): see the [AnnData page](anndata.md).
 
 ## 4. Steps
 
@@ -125,7 +124,8 @@ into its model folder.
 
 ## 5. AnnData steps
 
-The `annchain-anndata` package:
+`load`, `write`, `select`, `sort` and `concat` are in `annchain.anndata`; the others are the `annchain-anndata`
+package:
 
   | step                                     | does                                                                                                                                                                                                                                                                                              |
   | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -258,8 +258,9 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
   before running it.
 - **Caching**: bases and stores are written once and never modified, so Nextflow's default cache keys are safe; no content hashing of
   large zarr stores.
-- **Environments**: the core depends on numpy and pyyaml only, so it installs in every model's environment;
-  AnnData and its steps are the `annchain-anndata` package. A plan whose
+- **Environments**: the core depends on anndata and its I/O (numpy, scipy, pandas, dask, zarr, h5py) and pyyaml, so it
+  installs in every model's environment; the analysis steps (scanpy, scikit-learn) are the `annchain-anndata`
+  package. A plan whose
   steps need another environment (e.g. scConcept's pinned torch) runs there.
 - Generating the Nextflow workflow from `chain.yml` (as Viash generates modules from a config) is worth it only once
   chains have many plans; until then one generic `ANNCHAIN_CHAIN` process, given `--plan` (and `--input` / `--target` for staged files), covers prep. One plan is
@@ -273,7 +274,7 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
   rename, condition vocabularies, groups to hold out) and writes `chain.yml` with every value resolved. It takes the input
   paths and the output path from the user; running is always annchain's job. The written chain records exactly how the
   data was prepared and reruns without the project's code.
-- **Training commands** read a base and its stores with `annchain_anndata.load(PathReference([base, *stores]),
+- **Training commands** read a base and its stores with `annchain.anndata.load(PathReference([base, *stores]),
   fields=[...], backed=[...])`, arrays left on disk for streaming.
 - **Notebook steps**: `@step` and `@implementation` in a notebook work for in-memory and Python runs. Exporting a chain that uses a step
   defined in `__main__` is flagged: it cannot rerun outside that session.
