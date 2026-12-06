@@ -97,7 +97,11 @@ def test_a_failing_step_publishes_no_target(stored, tmp_path):
     with pytest.raises(RuntimeError, match="boom"):
         Plan(
             {"raw": InputPaths(stored)},
-            [load_step(), save_step(tmp_path / "early.json", [["a"]]), {"step": fail, "inputs": {"bag": "bag"}}],
+            [
+                load_step(),
+                save_step(tmp_path / "new" / "early.json", [["a"]]),
+                {"step": fail, "inputs": {"bag": "bag"}},
+            ],
         ).run()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["in.json"]
 

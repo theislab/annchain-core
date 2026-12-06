@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import shutil
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -354,34 +354,46 @@ def _write_yaml(path: str | Path, d: dict) -> None:
 def _staging() -> Iterator[Callable[[Path], Path]]:
     """Stage targets next to their paths; publish them all when the block succeeds, else leave nothing."""
     staged: dict[Path, Path] = {}
-    with ExitStack() as stack:
+    made: list[Path] = []  # folders made for targets
+    try:
+        with ExitStack() as stack:
 
-        def stage(path: Path) -> Path:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            folder = stack.enter_context(TemporaryDirectory(prefix=f".{path.name}.partial-", dir=path.parent))
-            staged[path] = Path(folder) / path.name
-            return staged[path]
+            def stage(path: Path) -> Path:
+                made.extend(p for p in path.parents if not p.exists())
+                path.parent.mkdir(parents=True, exist_ok=True)
+                folder = stack.enter_context(TemporaryDirectory(prefix=f".{path.name}.partial-", dir=path.parent))
+                staged[path] = Path(folder) / path.name
+                return staged[path]
 
-        yield stage
+            yield stage
+            _publish(staged)
+    except BaseException:
+        for p in sorted(made, key=lambda p: -len(p.parts)):
+            with suppress(OSError):  # not empty: someone else wrote there
+                p.rmdir()
+        raise
+
+
+def _publish(staged: Mapping[Path, Path]) -> None:
+    for final, tmp in staged.items():
+        if tmp.is_symlink() or not (tmp.is_file() or tmp.is_dir()):
+            raise ValueError(f"nothing was written to {final}")
+        if _taken(final):
+            raise FileExistsError(f"{final} exists")
+    published: list[Path] = []
+    try:  # link and mkdir fail on an existing path: a concurrent writer's result is never replaced
         for final, tmp in staged.items():
-            if tmp.is_symlink() or not (tmp.is_file() or tmp.is_dir()):
-                raise ValueError(f"nothing was written to {final}")
-            if _taken(final):
-                raise FileExistsError(f"{final} exists")
-        published: list[Path] = []
-        try:  # link and mkdir fail on an existing path: a concurrent writer's result is never replaced
-            for final, tmp in staged.items():
-                if tmp.is_file():
-                    os.link(tmp, final)
-                    published.append(final)
-                else:
-                    os.mkdir(final)
-                    published.append(final)
-                    tmp.rename(final)
-        except BaseException:
-            for p in published:
-                shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
-            raise
+            if tmp.is_file():
+                os.link(tmp, final)
+                published.append(final)
+            else:
+                os.mkdir(final)
+                published.append(final)
+                tmp.rename(final)
+    except BaseException:
+        for p in published:
+            shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+        raise
 
 
 class Chain:
