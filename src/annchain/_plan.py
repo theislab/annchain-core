@@ -311,6 +311,10 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
             errors.append(f"{k}: {path} exists; targets are written once")
         elif path in pending or path in written:
             errors.append(f"{k}: {path} is written twice")
+        elif nested := [p for p in (*pending, *written) if path.is_relative_to(p) or p.is_relative_to(path)]:
+            errors.append(f"{k}: {path} and {nested[0]}, also written, are nested")
+        elif inside := [n for n, o in objs.items() if o.ref and any(path.is_relative_to(p) for p in o.ref.paths)]:
+            errors.append(f"{k}: {path} is inside input {inside[0]!r}; a plan does not write to its inputs")
         fields = {
             f: ()
             for i, obj in bound.items()
