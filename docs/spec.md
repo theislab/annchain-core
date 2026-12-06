@@ -35,7 +35,7 @@ Appendix A lists where the current implementation does not conform; Appendix B l
   **whole-object read** is an input declared to read every field (`reads="*"`).
 - **Implementation**: a named function with the step's signature, and the forms it accepts and produces per field
   (and per typed port). A step is a name, a declaration and its implementations: the decorated function is the
-  step's own implementation, named with `@step(..., impl=...)` or unnamed; others are registered by name (§9.1).
+  step's own implementation, named with `@step(..., impl=...)`; others are registered by name (§9.1).
 - **Plan**: inputs, steps and write targets, run in one process. **Chain**: named plans, a later one reading what an
   earlier one wrote. **Target**: a path, with the fields written there, or without fields (§8.3). **Intermediate**: a
   field a plan adds to an input AnnData that no target takes, or a new object no target takes.

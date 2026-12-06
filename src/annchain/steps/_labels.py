@@ -37,6 +37,7 @@ def _check_split(p) -> None:
     inputs={"adata": anndata(reads=[lambda p: [["obs", c] for c in (*p["group_by"], *(p["shared"] or {}))]])},
     outputs={"adata": anndata(writes=["out"])},
     check=_check_split,
+    impl="numpy",
 )
 def add_split_labels(
     adata,
@@ -78,7 +79,11 @@ def _check_mask(p) -> None:
 
 
 @step(
-    "add_mask", inputs={"adata": anndata(reads=["use"])}, outputs={"adata": anndata(writes=["out"])}, check=_check_mask
+    "add_mask",
+    inputs={"adata": anndata(reads=["use"])},
+    outputs={"adata": anndata(writes=["out"])},
+    check=_check_mask,
+    impl="numpy",
 )
 def add_mask(adata, *, use: Field, values: Collection, out: Field) -> None:
     """A boolean obs or var field: where ``use`` (a column of the same axis) is one of ``values``."""

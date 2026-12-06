@@ -27,6 +27,7 @@ def _check_select(p) -> None:
     inputs={"adata": anndata(reads=[ALL, "mask"])},
     outputs={"selected": anndata(fields=same_as("adata"))},
     check=_check_select,
+    impl="anndata",
 )
 def select(
     adata,
@@ -82,7 +83,10 @@ def _sort_fields(params):
 
 
 @step(
-    "sort", inputs={"adata": anndata(reads=[ALL, _sort_fields])}, outputs={"sorted": anndata(fields=same_as("adata"))}
+    "sort",
+    inputs={"adata": anndata(reads=[ALL, _sort_fields])},
+    outputs={"sorted": anndata(fields=same_as("adata"))},
+    impl="anndata",
 )
 def sort(adata, *, by: str | Sequence[str], axis: str = "obs"):
     """Stably order cells or features by metadata columns, preserving ties in source order."""
@@ -91,7 +95,12 @@ def sort(adata, *, by: str | Sequence[str], axis: str = "obs"):
     return _select_axis(adata, axis, order)
 
 
-@step("materialize", inputs={"adata": anndata(reads=ALL)}, outputs={"materialized": anndata(fields=same_as("adata"))})
+@step(
+    "materialize",
+    inputs={"adata": anndata(reads=ALL)},
+    outputs={"materialized": anndata(fields=same_as("adata"))},
+    impl="anndata",
+)
 def materialize(adata):
     """The whole object as a new AnnData: written whole, not as an output store."""
     return adata.to_memory()  # computes Dask fields; the whole-object read already copied the rest
@@ -112,6 +121,7 @@ def _check_materialized(p) -> None:
     inputs={"adata": anndata(reads=["use"])},
     outputs={"adata": anndata(writes=["out"])},
     check=_check_materialized,
+    impl="anndata",
 )
 def add_materialized(adata, *, use: Field, out: Field, form: str) -> None:
     """Load one array into memory as a new field, preserving its layout and dtype."""

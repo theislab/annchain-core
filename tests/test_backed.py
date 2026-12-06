@@ -56,6 +56,7 @@ seen: list[str] = []
     "peek_x",
     inputs={"adata": anndata(reads=[["layers", None]])},
     outputs={"adata": anndata(writes=["out"])},
+    impl="test",
 )
 def peek_x(adata, *, out):
     seen.append("on disk" if isinstance(adata.X, da.Array) else type(adata.X).__name__)

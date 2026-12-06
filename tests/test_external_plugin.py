@@ -21,7 +21,7 @@ from annchain import X, anndata, implementation, step
 from annchain.types import DASK_CSR
 
 @step("external_total", inputs={"adata": anndata(reads=[X])},
-      outputs={"adata": anndata(writes=[["uns", "total"]])})
+      outputs={"adata": anndata(writes=[["uns", "total"]])}, impl="test")
 def total(adata):
     raise AssertionError("the plan selects the streaming implementation")
 
@@ -34,7 +34,7 @@ def stream(adata):
 from annchain import anndata, step
 
 @step("external_mean", inputs={"adata": anndata(reads=[["uns", "total"]])},
-      outputs={"adata": anndata(writes=[["uns", "mean"]])})
+      outputs={"adata": anndata(writes=[["uns", "mean"]])}, impl="test")
 def mean(adata):
     adata.uns["mean"] = adata.uns["total"] / (adata.n_obs * adata.n_vars)
 """)

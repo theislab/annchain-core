@@ -58,7 +58,12 @@ register_implementation(emit, produces={"runs": JSON})
 implementation(emit, name="bundle", produces={"runs": BUNDLE})(emit.__wrapped__)
 
 
-@step("read_artifact", inputs={"runs": port((JSON, BUNDLE))}, outputs={"summary": anndata(fields=[["uns", "count"]])})
+@step(
+    "read_artifact",
+    inputs={"runs": port((JSON, BUNDLE))},
+    outputs={"summary": anndata(fields=[["uns", "count"]])},
+    impl="test",
+)
 def consume(runs):
     assert runs.labels == ("first", "second")
     return ad.AnnData(uns={"count": len(runs.labels)})
@@ -105,7 +110,10 @@ def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
     )
 
     @step(
-        "read_delimited_artifact", inputs={"runs": port(kind)}, outputs={"summary": anndata(fields=[["uns", "count"]])}
+        "read_delimited_artifact",
+        inputs={"runs": port(kind)},
+        outputs={"summary": anndata(fields=[["uns", "count"]])},
+        impl="test",
     )
     def read_delimited(runs):
         assert runs.labels == ("first", "second")
@@ -139,7 +147,7 @@ def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
     with pytest.raises(PlanError, match="typed input kwargs must be a mapping with string keys"):
         Plan({"runs": inputs["runs"] | {"kwargs": [";"]}}, steps).check()
 
-    @step("write_delimited_artifact", inputs={}, outputs={"runs": port(kind)})
+    @step("write_delimited_artifact", inputs={}, outputs={"runs": port(kind)}, impl="test")
     def write_delimited():
         return Runs(("first", "second"))
 
@@ -181,11 +189,11 @@ def test_staged_artifact_path_keeps_the_producer_type(tmp_path):
 def test_writer_must_be_unambiguous_and_registered(tmp_path):
     unwritten = register_type("artifact-tests:transient", lambda value: isinstance(value, int))
 
-    @step("transient_artifact", inputs={}, outputs={"value": port(unwritten)})
+    @step("transient_artifact", inputs={}, outputs={"value": port(unwritten)}, impl="test")
     def transient():
         return 42
 
-    @step("ambiguous_artifact", inputs={}, outputs={"value": port((JSON, BUNDLE))})
+    @step("ambiguous_artifact", inputs={}, outputs={"value": port((JSON, BUNDLE))}, impl="test")
     def ambiguous():
         raise AssertionError("an ambiguous writer must be rejected before the implementation runs")
 
@@ -207,7 +215,7 @@ def test_failed_writer_removes_partial_and_preceding_artifacts(tmp_path, standal
 
     broken = register_type(f"artifact-tests:broken-{standalone}", lambda value: isinstance(value, Runs), writer=fail)
 
-    @step("failed_artifact", inputs={}, outputs={"first": port(JSON), "second": port(broken)})
+    @step("failed_artifact", inputs={}, outputs={"first": port(JSON), "second": port(broken)}, impl="test")
     def produce():
         return {"first": Runs(("first",)), "second": Runs(("second",))}
 
@@ -230,7 +238,7 @@ def test_concurrent_file_artifact_writers_cannot_clobber_one_another(tmp_path):
 
     form = register_type("artifact-tests:race", lambda value: isinstance(value, int), writer=write)
 
-    @step("race_artifact", inputs={}, outputs={"artifact": port(form)})
+    @step("race_artifact", inputs={}, outputs={"artifact": port(form)}, impl="test")
     def produce(*, value):
         return value
 

@@ -49,6 +49,7 @@ Two kinds of objects flow through a chain. There is no plugin mechanism for kind
     "add_pca",
     inputs={"adata": anndata(reads=["use", "mask_var", "mask_obs"])},
     outputs={"adata": anndata(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
+    impl="scanpy",
 )
 def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
 ```
@@ -73,6 +74,10 @@ def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
   - `add_*` only adds fields: `add_split_labels`, `add_mask`, `add_pca`, `add_zscore`, `add_whitening`,
     `add_normalized`;
   - plain verbs change rows or columns and make a new base: `select`, `concat`, `materialize`.
+- **Implementations**: `impl=` names the decorated function's implementation, after how it computes (`scanpy`,
+  `numpy`). It runs when a plan gives no `impl:`, so a package adding another implementation to a step changes no
+  existing plan. Implementation names are per step; one added to another package's step can be prefixed
+  (`rapids:gpu`).
 - **Registration**: `@step("name", ...)` registers by name; two packages registering one name is an error. Packages
   expose steps through the entry point group `annchain.steps`, so the command line and Nextflow find them by name.
   `annchain list` shows what is installed.

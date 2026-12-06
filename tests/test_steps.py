@@ -100,17 +100,17 @@ def test_direct_calls_are_checked(adata):
         add_pca(adata, use="X", out=["obsm", "pca"])
 
 
-@step("sloppy", inputs={"adata": anndata(reads=["use"])}, outputs={"adata": anndata(writes=["out"])})
+@step("sloppy", inputs={"adata": anndata(reads=["use"])}, outputs={"adata": anndata(writes=["out"])}, impl="test")
 def sloppy(adata, *, use, out):
     adata.obsm["extra"] = np.zeros((adata.n_obs, 1))
 
 
-@step("lazy", inputs={"adata": anndata(reads=["use"])}, outputs={"adata": anndata(writes=["out"])})
+@step("lazy", inputs={"adata": anndata(reads=["use"])}, outputs={"adata": anndata(writes=["out"])}, impl="test")
 def lazy(adata, *, use, out):
     pass
 
 
-@step("peek", inputs={"adata": anndata(reads=[])}, outputs={"adata": anndata(writes=["out"])})
+@step("peek", inputs={"adata": anndata(reads=[])}, outputs={"adata": anndata(writes=["out"])}, impl="test")
 def peek(adata, *, out):
     adata.obs[out[1]] = adata.X is None  # the step only sees what it declared
 
@@ -128,9 +128,9 @@ def test_engine_refuses_undeclared_and_missing_writes(adata):
 
 def test_decorator_checks_its_declaration():
     with pytest.raises(TypeError, match="parameters before"):
-        step("bad", inputs={"a": anndata()})(lambda b, *, x: None)
+        step("bad", inputs={"a": anndata()}, impl="test")(lambda b, *, x: None)
     with pytest.raises(TypeError, match="is anndata\\(fields"):
-        step("bad2", inputs={"a": anndata()}, outputs={"new": anndata(writes=["x"])})(lambda a, *, x: None)
+        step("bad2", inputs={"a": anndata()}, outputs={"new": anndata(writes=["x"])}, impl="test")(lambda a, *, x: None)
 
 
 def test_select_by_names_reorders_and_renames(adata):

@@ -21,6 +21,7 @@ given: dict = {}
     "keep_what_it_gets",
     inputs={"adata": anndata(reads=[["layers", None], ["uns", "lst"], ["obsm", "df"]])},
     outputs={"adata": anndata(writes=["out"])},
+    impl="test",
 )
 def keep_what_it_gets(adata, *, out):
     given.update(x=adata.X, lst=adata.uns["lst"], df=adata.obsm["df"])
@@ -40,13 +41,23 @@ def test_a_step_gets_arrays_shared_read_only_and_everything_else_as_a_copy(adata
     assert adata.uns["lst"] == [1, 2] and adata.obsm["df"].iloc[0, 0] == 0.0
 
 
-@step("replace_x", inputs={"adata": anndata(reads=[["layers", None]])}, outputs={"adata": anndata(writes=["out"])})
+@step(
+    "replace_x",
+    inputs={"adata": anndata(reads=[["layers", None]])},
+    outputs={"adata": anndata(writes=["out"])},
+    impl="test",
+)
 def replace_x(adata, *, out):
     adata.X = adata.X.copy()
     adata.obs[out[1]] = 1
 
 
-@step("touch_other", inputs={"a": anndata(reads=[]), "b": anndata(reads=[])}, outputs={"a": anndata(writes=["out"])})
+@step(
+    "touch_other",
+    inputs={"a": anndata(reads=[]), "b": anndata(reads=[])},
+    outputs={"a": anndata(writes=["out"])},
+    impl="test",
+)
 def touch_other(a, b, *, out):
     a.obs[out[1]] = 1
     b.obs["sneaky"] = 1  # b is not written to
@@ -56,6 +67,7 @@ def touch_other(a, b, *, out):
     "two_frames",
     inputs={"adata": anndata(reads=[])},
     outputs={"d": dataframe(columns=[["v"]]), "e": dataframe(columns=[["v"]])},
+    impl="test",
 )
 def two_frames(adata):
     frame = pd.DataFrame({"v": [1]})
@@ -66,6 +78,7 @@ def two_frames(adata):
     "lazy_out",
     inputs={"adata": anndata(reads=[["layers", None]])},
     outputs={"adata": anndata(writes=["out"])},
+    impl="test",
 )
 def lazy_out(adata, *, out):
     adata.layers[out[1]] = adata.X  # lazy from disk; anndata computes it when writing
@@ -85,7 +98,12 @@ def test_the_engine_refuses_what_breaks_the_contract(adata, base, tmp_path):
     np.testing.assert_array_equal(ad.read_zarr(tmp_path / "o.zarr").layers["copy"].toarray(), adata.X.toarray())
 
 
-@step("needs_memory", inputs={"adata": anndata(reads=[["layers", None]])}, outputs={"adata": anndata(writes=["out"])})
+@step(
+    "needs_memory",
+    inputs={"adata": anndata(reads=[["layers", None]])},
+    outputs={"adata": anndata(writes=["out"])},
+    impl="test",
+)
 def needs_memory(adata, *, out):
     given["x"] = adata.X
     adata.obs[out[1]] = 1
@@ -129,7 +147,7 @@ def test_standalone_takes_stores_not_objects(tmp_path):
 def test_standalone_rejects_duplicate_targets_before_calling_the_step(tmp_path):
     output = anndata(fields=[["uns", "v"]])
 
-    @step("standalone_duplicate_targets", inputs={}, outputs={"left": output, "right": output})
+    @step("standalone_duplicate_targets", inputs={}, outputs={"left": output, "right": output}, impl="test")
     def produce():
         raise AssertionError("an invalid target layout must not run the implementation")
 
@@ -152,7 +170,12 @@ def test_standalone_binds_once_and_preserves_dataframe_projection(tmp_path, monk
     monkeypatch.setattr(plan_module, "read_dataframe", read)
     checked = []
 
-    @step("standalone_dataframe_projection", inputs={"frame": dataframe(reads=[["needed"]])}, check=checked.append)
+    @step(
+        "standalone_dataframe_projection",
+        inputs={"frame": dataframe(reads=[["needed"]])},
+        check=checked.append,
+        impl="test",
+    )
     def consume(frame):
         assert list(frame.columns) == ["needed"]
 
@@ -187,6 +210,7 @@ def test_a_failed_write_leaves_no_targets(base, tmp_path, monkeypatch):
     "lazy_new",
     inputs={"adata": anndata(reads=[["layers", None]])},
     outputs={"made": anndata(fields=[["layers", None]])},
+    impl="test",
 )
 def lazy_new(adata):
     return ad.AnnData(adata.X)  # lazy from disk; anndata computes it when writing
@@ -195,13 +219,18 @@ def lazy_new(adata):
 register_implementation(lazy_new, accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}})
 
 
-@step("drop_read", inputs={"adata": anndata(reads=[["obs", "drug"]])}, outputs={"adata": anndata(writes=["out"])})
+@step(
+    "drop_read",
+    inputs={"adata": anndata(reads=[["obs", "drug"]])},
+    outputs={"adata": anndata(writes=["out"])},
+    impl="test",
+)
 def drop_read(adata, *, out):
     del adata.obs["drug"]
     adata.obs[out[1]] = 1
 
 
-@step("stray_return", inputs={"adata": anndata(reads=[])}, outputs={"adata": anndata(writes=["out"])})
+@step("stray_return", inputs={"adata": anndata(reads=[])}, outputs={"adata": anndata(writes=["out"])}, impl="test")
 def stray_return(adata, *, out):
     adata.obs[out[1]] = 1
     return adata
@@ -211,6 +240,7 @@ def stray_return(adata, *, out):
     "store_then_bad_frame",
     inputs={"adata": anndata(reads=[])},
     outputs={"adata": anndata(writes=["out"]), "table": dataframe(columns=[["v"]])},
+    impl="test",
 )
 def store_then_bad_frame(adata, *, out):
     adata.obs[out[1]] = 1

@@ -81,7 +81,7 @@ port = typed
 
 @dataclass(frozen=True)
 class Implementation:
-    name: str | None
+    name: str
     fn: Callable
     accepts: Mapping
     produces: Mapping
@@ -123,8 +123,7 @@ class Spec:
     alternatives: dict[str, Implementation] = field(default_factory=dict)
 
     def implementations(self) -> dict[str, Implementation]:
-        """The implementations selectable by name; an unnamed decorated function runs when impl is omitted."""
-        return ({} if self.main.name is None else {self.main.name: self.main}) | self.alternatives
+        return {self.main.name: self.main, **self.alternatives}
 
     def resolve(self, name=None):
         """The implementation ``name``; with none given, the decorated function, so a plugin adding one changes no plan."""
@@ -158,15 +157,14 @@ class Declaration:
 
     @property
     def label(self) -> str:
-        """The step, and the selected implementation where it has a name: ``add_pca/dask``."""
-        name = self.implementation.name
-        return self.name if name is None else f"{self.name}/{name}"
+        """The step and the selected implementation: ``add_pca/scanpy``."""
+        return f"{self.name}/{self.implementation.name}"
 
     def for_impl(self, name: str | None) -> Declaration:
         """Bind the implementation selected for this invocation."""
         impl = self.spec.resolve(name)
         capabilities: dict[str, dict[str, dict[Field | None, tuple[str, ...]]]] = {}
-        label = self.name if impl.name is None else f"{self.name}/{impl.name}"
+        label = f"{self.name}/{impl.name}"
         for direction, ports in (("accepts", self.spec.inputs), ("produces", self.spec.outputs)):
             requested = getattr(impl, direction)
             if not isinstance(requested, Mapping):
@@ -267,13 +265,13 @@ def step(
     inputs: Mapping,
     outputs: Mapping | None = None,
     check: Callable[[dict[str, Any]], None] | None = None,
-    impl: str | None = None,
+    impl: str,
 ) -> Callable:
     """Declare and register a step; see the module docs. Calling the result checks it like a chain would.
 
     ``check`` gets the resolved parameters and raises on a bad combination, so the planner reports it before any data
-    is read (e.g. a mask of the wrong axis). ``impl`` names the decorated function as an implementation, so others can
-    be added with :func:`implementation`; a direct call always runs the decorated function.
+    is read (e.g. a mask of the wrong axis). ``impl`` names the decorated function's implementation, which runs when a plan
+    gives no ``impl:`` and on a direct call; others are added with :func:`implementation`.
     """
 
     def register(fn: Callable) -> Callable:

@@ -33,6 +33,7 @@ def _rows(adata, mask_obs: Field | None) -> np.ndarray:
     "add_pca",
     inputs={"adata": anndata(reads=["use", "mask_var", "mask_obs"])},
     outputs={"adata": anndata(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
+    impl="scanpy",
 )
 def add_pca(
     adata,
@@ -96,6 +97,7 @@ register_implementation(add_pca, accepts={"adata": {"use": (*CPU_ARRAYS, *DASK_F
     "add_zscore",
     inputs={"adata": anndata(reads=["use", "mask_obs"])},
     outputs={"adata": anndata(writes=["out", ["uns", "{out[1]}"]])},
+    impl="sklearn",
 )
 def add_zscore(adata, *, use: Field, out: Field, mask_obs: Field | None = None) -> None:
     """``(x - mean) / std`` per column, fitted on the ``mask_obs`` rows.
@@ -118,6 +120,7 @@ register_implementation(add_zscore, accepts={"adata": {"use": CPU_ARRAYS}})
     "add_whitening",
     inputs={"adata": anndata(reads=["use", "mask_obs"])},
     outputs={"adata": anndata(writes=["out", ["uns", "{out[1]}"]])},
+    impl="numpy",
 )
 def add_whitening(
     adata, *, use: Field, out: Field, method: str = "zca", mask_obs: Field | None = None, epsilon: float = 1e-8

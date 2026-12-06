@@ -9,7 +9,12 @@ from annchain._step import anndata, register_implementation, step
 from annchain.types import CPU_ARRAYS
 
 
-@step("add_normalized", inputs={"adata": anndata(reads=["use"])}, outputs={"adata": anndata(writes=["out"])})
+@step(
+    "add_normalized",
+    inputs={"adata": anndata(reads=["use"])},
+    outputs={"adata": anndata(writes=["out"])},
+    impl="scanpy",
+)
 def add_normalized(adata, *, use: Field, out: Field, target_sum: float = 1e4, log1p: bool = True) -> None:
     """Each row scaled to ``target_sum`` total counts, then ``log1p`` (scanpy's); sparse stays sparse."""
     import anndata as ad
