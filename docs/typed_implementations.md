@@ -100,10 +100,11 @@ must declare one produced form with a writer. The writer creates a file or
 directory at a temporary path, and AnnChain publishes it on success. A later
 plan reads it with `{plan: prepare}` and can add `kwargs` for the opener.
 
-When a step returns a `PathReference` of form `annchain:path-reference`, the
-built-in `open_group` step can open it as a read-only Zarr group. Bind the
-path reference to its `source` port and pass opener options as `kwargs`.
-It uses the same opener as a typed Zarr plan input.
+A future explicit opener step could accept a typed path reference from an
+earlier step, such as a path selected from a manifest, and return a read-only
+Zarr group. It could reuse the registered Zarr opener and take its options as
+step parameters. Today, paths supplied at the plan boundary use the typed
+source mapping above.
 
 The same port can pass an iterable or async iterator between steps in one
 plan. The consumer pulls items and the provider manages cleanup. A generator

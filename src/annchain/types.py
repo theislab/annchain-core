@@ -18,13 +18,6 @@ class _Type:
     writer: Callable[[Any, Path], None] | None
 
 
-@dataclass(frozen=True)
-class PathReference:
-    """A path carried as a value between steps."""
-
-    path: str | Path
-
-
 TYPES: dict[str, _Type] = {}
 
 
@@ -105,9 +98,6 @@ ZARR_ARRAY = register_type(
     "annchain:zarr-array",
     lambda value: isinstance(value, fau.ZarrArray),
     opener=lambda store, /, **kwargs: zarr.open_array(store, mode="r", **kwargs),
-)
-PATH_REFERENCE = register_type(
-    "annchain:path-reference", lambda value: isinstance(value, PathReference), opener=PathReference
 )
 ZARR_GROUP = register_type(
     "annchain:zarr-group",

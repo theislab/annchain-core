@@ -5,12 +5,10 @@ from threading import Barrier
 
 import anndata as ad
 import pytest
-import zarr
 
 from annchain import Chain, Plan, PlanError, anndata, implementation, port, register_implementation, register_type, step
 from annchain._cli import main
 from annchain._run import run_step
-from annchain.types import PATH_REFERENCE, ZARR_GROUP, PathReference
 
 
 @dataclass(frozen=True)
@@ -156,29 +154,6 @@ def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
     assert chain.resolved("read").inputs["runs"] == {**inputs["runs"], "path": str(emitted)}
     assert chain.run() == ["write", "read"]
     assert calls[-1] == (emitted, ";")
-
-
-def test_step_opens_a_group_from_a_path_reference(tmp_path):
-    path = tmp_path / "runs.zarr"
-    zarr.open_group(path, mode="w").create_group("runs").attrs["count"] = 2
-
-    @step("choose_group_store", inputs={}, outputs={"source": port(PATH_REFERENCE)})
-    def choose():
-        return PathReference(path)
-
-    @step("check_open_group", inputs={"group": port(ZARR_GROUP)})
-    def check(group):
-        assert group.read_only
-        assert group.path == "runs"
-        assert group.attrs["count"] == 2
-
-    steps = [
-        {"step": choose, "inputs": {}},
-        {"step": "open_group", "inputs": {"source": "source"}, "kwargs": {"path": "runs"}},
-        {"step": check, "inputs": {"group": "group"}},
-    ]
-    Plan({}, steps).run()
-    Plan({"group": {"type": ZARR_GROUP, "path": path, "kwargs": {"path": "runs"}}}, steps[-1:]).run()
 
 
 def test_staged_artifact_path_keeps_the_producer_type(tmp_path):

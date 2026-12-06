@@ -18,7 +18,6 @@
     steps.sort
     steps.select
     steps.materialize
-    steps.open_group
 ```
 
 ## Declaring steps

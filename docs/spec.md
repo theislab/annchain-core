@@ -122,8 +122,8 @@ An implementation:
 3. MUST NOT change an element it was given in place, including structural changes to a sparse matrix (an assignment
    at a structural zero, sorting its indices); one that needs another layout copies first;
 4. MUST give written elements in a form its implementation declares for them, or in memory where it declares none;
-5. MUST read only its inputs and parameters. A step may open a resource named by a typed path input.
-   The implementation MUST NOT keep references to its inputs after returning. A written element or new output MAY share memory with what the step was given (an AnnData
+5. MUST read only its inputs and parameters. The implementation MUST NOT keep references to its inputs after
+   returning. A written element or new output MAY share memory with what the step was given (an AnnData
    view of an input, an input array as a new layer): it is read-only, and anndata copies it where a later change
    needs to.
 
