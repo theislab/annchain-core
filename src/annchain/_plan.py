@@ -20,9 +20,10 @@ from typing import Any
 
 import yaml
 
+from annchain._fieldpaths import show, under, within
 from annchain._run import call
 from annchain._step import Declaration, Step, _path, _plain, declare, get_step, same_as
-from annchain.fields import ALL_FIELDS, Field, show, under, within
+from annchain.fields import ALL_FIELDS, Field
 from annchain.types import PathReference, Target, Type, forms_of, type_of
 
 Known = dict[Field, tuple[str, ...]]

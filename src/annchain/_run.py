@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from annchain._fieldpaths import missing, outside, show, within
 from annchain._step import Declaration, same_as
-from annchain.fields import ALL_FIELDS, Field, missing, outside, show, within
+from annchain.fields import ALL_FIELDS, Field
 from annchain.types import Target, matches, type_of
 
 

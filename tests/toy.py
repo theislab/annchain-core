@@ -11,7 +11,8 @@ from annchain import (
     register_type,
     step,
 )
-from annchain.fields import ALL_FIELDS, Collection, Field, under
+from annchain._fieldpaths import under
+from annchain.fields import ALL_FIELDS, Collection, Field
 
 
 class Bag(dict):

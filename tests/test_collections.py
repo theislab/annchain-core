@@ -3,7 +3,7 @@ import pytest
 from toy import Bag, double
 
 from annchain import Plan, PlanError, implementation, step
-from annchain.fields import EVERY_MEMBER, within
+from annchain._fieldpaths import EVERY_MEMBER, within
 
 
 @step("tests:total_each", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})

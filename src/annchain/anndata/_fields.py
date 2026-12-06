@@ -16,7 +16,8 @@ import pandas as pd
 from fast_array_utils import types as fau
 
 from annchain import register_form, register_type
-from annchain.fields import ALL_FIELDS, Collection, Field, show, under
+from annchain._fieldpaths import show, under
+from annchain.fields import ALL_FIELDS, Collection, Field
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
 RAW_ERROR = "Whole-object reads do not support AnnData.raw. Explicitly remove .raw from a copy to continue."

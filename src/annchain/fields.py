@@ -9,39 +9,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any, Protocol
 
+from annchain._fieldpaths import EVERY_MEMBER, missing, show
 from annchain.types import type_of
 
 Field = tuple
 ALL_FIELDS: Field = ()
 """The empty path: the whole value. ``reads={"adata": [ALL_FIELDS]}`` reads all of it."""
-EVERY_MEMBER = object()  # private to Collection: matches any member key in within()
-
-
-def within(f: Field, prefix: Field) -> bool:
-    """Whether field ``f`` is ``prefix`` or under it; :data:`EVERY_MEMBER` in ``prefix`` matches any member."""
-    return len(f) >= len(prefix) and all(p is EVERY_MEMBER or p == k for p, k in zip(prefix, f, strict=False))
-
-
-def under(f: Field, prefixes: Iterable[Field]) -> bool:
-    """Whether ``f`` is one of ``prefixes`` or under one."""
-    return any(within(f, p) for p in prefixes)
-
-
-def missing(wanted: Iterable[Field], have: Iterable[Field]) -> list[Field]:
-    """The fields of ``wanted`` with none of ``have`` under them."""
-    have = list(have)
-    return [w for w in wanted if not any(within(h, w) for h in have)]
-
-
-def outside(have: Iterable[Field], declared: Iterable[Field]) -> list[Field]:
-    """The fields of ``have`` under none of ``declared``."""
-    declared = list(declared)
-    return [h for h in have if not under(h, declared)]
-
-
-def show(f: Field) -> str:
-    """``f`` as in messages: ``[obsm, pca]``."""
-    return "[" + ", ".join("null" if k is None else "*" if k is EVERY_MEMBER else str(k) for k in f) + "]"
 
 
 class FieldAccess(Protocol):

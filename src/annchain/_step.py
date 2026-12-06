@@ -37,7 +37,8 @@ from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
-from annchain.fields import ALL_FIELDS, Field, FieldAccess, show, under
+from annchain._fieldpaths import show, under
+from annchain.fields import ALL_FIELDS, Field, FieldAccess
 from annchain.types import FORMS, Target, Type, type_of
 
 STEPS: dict[str, Step] = {}

@@ -20,8 +20,9 @@ import zarr
 from anndata.experimental import read_elem_lazy
 
 from annchain import PathReference, Target, implementation, step
+from annchain._fieldpaths import outside, show, under, within
 from annchain.anndata._fields import RAW_ERROR, READ_FORMS, put
-from annchain.fields import ALL_FIELDS, Field, outside, show, under, within
+from annchain.fields import ALL_FIELDS, Field
 
 ATTR = "annchain"
 """Attrs key of a written store: ``{base}``, the hash of the obs and var names it was written for."""
