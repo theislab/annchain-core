@@ -45,6 +45,25 @@
     CollectionHandler
 ```
 
+### Field utilities
+
+Helpers for writing a {class}`~annchain.fields.FieldHandler`: matching fields against prefixes, as the planner does,
+and formatting them for messages.
+
+```{eval-rst}
+.. module:: annchain.fields.utils
+.. currentmodule:: annchain.fields.utils
+
+.. autosummary::
+    :toctree: generated
+
+    field_is_under
+    field_is_under_any
+    fields_under_none
+    fields_not_provided
+    format_field
+```
+
 ## Plans and chains
 
 ```{eval-rst}

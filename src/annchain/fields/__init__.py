@@ -10,8 +10,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from annchain._fieldpaths import EVERY_MEMBER, missing, show
 from annchain._types import type_of
+from annchain.fields.utils import EVERY_MEMBER, fields_not_provided, format_field
+
+__all__ = ["ALL_FIELDS", "CollectionHandler", "Field", "FieldHandler", "same_fields_as"]
 
 Field = tuple
 ALL_FIELDS: Field = ()
@@ -80,7 +82,7 @@ class CollectionHandler:
         for m, v in self._items(value):
             mine = [f[1:] for f in fields if len(f) == 0 or f[0] is EVERY_MEMBER or f[0] == m]
             have = self._handler.fields(v)
-            if lacking := [show(f) for f in missing(mine, have) if f]:
+            if lacking := [format_field(f) for f in fields_not_provided(mine, have) if f]:
                 raise KeyError(f"[{m}] has no {lacking}")
             out[m] = self._handler.select(v, mine)
         return out if isinstance(value, dict) else [out[i] for i in range(len(value))]

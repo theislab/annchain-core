@@ -5,10 +5,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from annchain._fieldpaths import missing, outside, show, under, within
 from annchain._step import BoundStep
 from annchain._types import OutputPath, forms_of, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields.utils import (
+    field_is_under,
+    field_is_under_any,
+    fields_not_provided,
+    fields_under_none,
+    format_field,
+)
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -21,10 +27,10 @@ Forms = Mapping[Field, tuple[str, ...] | None]
 
 def _form_problems(port: str, have: Forms, expected: Mapping[Field, tuple[str, ...]]) -> list[str]:
     return [
-        f"{port}{show(f) if f else ''} is {', '.join(forms)}, expected {ids}"
+        f"{port}{format_field(f) if f else ''} is {', '.join(forms)}, expected {ids}"
         for sel, ids in expected.items()
         for f, forms in have.items()
-        if within(f, sel) and forms is not None and not set(forms) & set(ids)
+        if field_is_under(f, sel) and forms is not None and not set(forms) & set(ids)
     ]
 
 
@@ -35,11 +41,13 @@ def input_problems(decl: BoundStep, inp: str, name: str, have: Forms) -> list[st
     """
     reads, writes = decl.reads[inp], decl.writes.get(inp, ())
     out = []
-    if lacking := [] if ALL_FIELDS in have else missing([f for f in reads if f != ALL_FIELDS], have):
-        out.append(f"reads {list(map(show, lacking))} of {name!r}, which no input or earlier step provides")
-    if clash := [show(w) for w in writes if any(within(h, w) or (h and within(w, h)) for h in have)]:
+    if lacking := [] if ALL_FIELDS in have else fields_not_provided([f for f in reads if f != ALL_FIELDS], have):
+        out.append(f"reads {list(map(format_field, lacking))} of {name!r}, which no input or earlier step provides")
+    if clash := [
+        format_field(w) for w in writes if any(field_is_under(h, w) or (h and field_is_under(w, h)) for h in have)
+    ]:
         out.append(f"would overwrite {clash} of {name!r}")
-    read = {f: forms for f, forms in have.items() if under(f, reads)}
+    read = {f: forms for f, forms in have.items() if field_is_under_any(f, reads)}
     return out + _form_problems(f"input {inp!r}: {name!r}", read, decl.accepts.get(inp, {}))
 
 
@@ -72,13 +80,13 @@ def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outpu
     for n, old in before.items():
         now = type_of(s.inputs[n]).handler.fields(given[n])  # type: ignore[union-attr]
         writes = decl.writes.get(n, ())
-        if removed := sorted(map(show, old.keys() - now.keys())):
+        if removed := sorted(map(format_field, old.keys() - now.keys())):
             raise ValueError(f"{decl.label} removed {removed} of {n!r}, which it read; a step only adds fields")
-        extra = sorted(map(show, outside(now.keys() - old.keys(), writes)))
-        absent = sorted(map(show, missing(writes, now)))
+        extra = sorted(map(format_field, fields_under_none(now.keys() - old.keys(), writes)))
+        absent = sorted(map(format_field, fields_not_provided(writes, now)))
         if extra or absent:
             raise ValueError(f"{decl.label}: wrote undeclared {extra}, did not write {absent}")
-        if replaced := sorted(show(f) for f in old if not _same(now[f], old[f])):
+        if replaced := sorted(format_field(f) for f in old if not _same(now[f], old[f])):
             raise ValueError(f"{decl.label} replaced {replaced} of {n!r}, which it read; a step only adds fields")
         added[n] = {f: now[f] for f in now.keys() - old.keys()}
         problems += _form_problems(n, _forms_of(added[n]), decl.produces.get(n, {}))
@@ -103,11 +111,11 @@ def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outpu
         elif ALL_FIELDS in fields:
             undeclared, lacking = set(), set()
         else:
-            undeclared, lacking = set(outside(have, fields)), set(missing(fields, have))
+            undeclared, lacking = set(fields_under_none(have, fields)), set(fields_not_provided(fields, have))
         if undeclared or lacking:
             raise ValueError(
-                f"{decl.label}: output {o!r} has {sorted(map(show, undeclared))} undeclared, "
-                f"lacks {sorted(map(show, lacking))}"
+                f"{decl.label}: output {o!r} has {sorted(map(format_field, undeclared))} undeclared, "
+                f"lacks {sorted(map(format_field, lacking))}"
             )
         problems += _form_problems(o, _forms_of(have), decl.produces.get(o, {}))
     if problems:

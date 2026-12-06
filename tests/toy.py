@@ -11,8 +11,8 @@ from annchain import (
     register_type,
     step,
 )
-from annchain._fieldpaths import under
 from annchain.fields import ALL_FIELDS, CollectionHandler, Field
+from annchain.fields.utils import field_is_under_any
 
 
 class Bag(dict):
@@ -31,7 +31,7 @@ class BagFieldHandler:
     def select(self, value, fields):
         out = Bag()
         for k, x in value.items():
-            if under(k, fields):
+            if field_is_under_any(k, fields):
                 x = x.view()
                 x.flags.writeable = False
                 out[k] = x
@@ -71,7 +71,7 @@ def load(source: InputPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B0
 @implementation(load, name="json", accepts={}, produces={})
 def _load(source, *, fields):
     d = {tuple(k.split("/")): np.asarray(v) for p in source.paths for k, v in json.loads(p.read_text()).items()}
-    return Bag({k: v for k, v in d.items() if under(k, fields)})
+    return Bag({k: v for k, v in d.items() if field_is_under_any(k, fields)})
 
 
 @step("tests:save", reads={"bag": ["fields"]})

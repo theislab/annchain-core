@@ -3,8 +3,8 @@ import pytest
 from toy import Bag, double
 
 from annchain import Plan, PlanError, PlanStep, implementation, step
-from annchain._fieldpaths import EVERY_MEMBER, within
 from annchain._step import bind
+from annchain.fields.utils import EVERY_MEMBER, field_is_under
 
 
 @step("tests:total_each", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
@@ -73,8 +73,8 @@ def test_a_member_field_written_on_one_member_is_refused():
 
 
 def test_a_member_named_star_is_one_member():
-    assert within((0, "a"), (EVERY_MEMBER, "a"))
-    assert not within((0, "a"), ("*", "a"))
+    assert field_is_under((0, "a"), (EVERY_MEMBER, "a"))
+    assert not field_is_under((0, "a"), ("*", "a"))
 
 
 @step("tests:copy_each", reads={"bags": ["src"]}, writes={"bags": ["out"]})

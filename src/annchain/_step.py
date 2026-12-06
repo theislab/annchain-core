@@ -37,9 +37,9 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any
 
-from annchain._fieldpaths import EVERY_MEMBER, show, under
 from annchain._types import FORMS, OutputPath, RegisteredType, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
+from annchain.fields.utils import EVERY_MEMBER, field_is_under_any, format_field
 
 STEPS: dict[str, Step] = {}
 
@@ -402,10 +402,12 @@ def bind(
                 else:
                     keys = [ALL_FIELDS if sel == ALL_FIELDS else fs.parse(sel)]  # type: ignore[union-attr]
                 for k in keys:
-                    if k != ALL_FIELDS and allowed is not None and not under(k, allowed):
-                        raise ValueError(f"{label}: {direction} {port!r}.{show(k)} is outside the step contract")
+                    if k != ALL_FIELDS and allowed is not None and not field_is_under_any(k, allowed):
+                        raise ValueError(
+                            f"{label}: {direction} {port!r}.{format_field(k)} is outside the step contract"
+                        )
                     if bound.setdefault(k, ids) != ids:
-                        raise ValueError(f"{label}: conflicting forms for {port!r}.{show(k)}")
+                        raise ValueError(f"{label}: conflicting forms for {port!r}.{format_field(k)}")
         return out
 
     accepts = bind(chosen.accepts, {n: (t.handler, reads[n]) for n, t in types.items()}, "accepts")
