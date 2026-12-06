@@ -6,20 +6,27 @@
 [badge-tests]: https://img.shields.io/github/actions/workflow/status/theislab/annchain/test.yaml?branch=main
 [badge-docs]: https://app.readthedocs.org/projects/annchain/badge/
 
-Chained steps on AnnData that declare the fields they read and write, and write only those.
+Chained steps that declare the fields they read and write, checked as a whole before anything runs.
 
-- A step gets only the fields it declares and may add only the fields it declares; it never writes into its input.
-  On disk, what it adds goes to a small *output store* next to the untouched data.
-- Fields are `anndata.acc` JSON lists everywhere: `["obsm", "pca"]`, `["layers", null]` for X.
-- A chain is checked as a whole before anything runs: every read provided, nothing overwritten, no unknown
-  parameter.
+- A step is a contract: its data inputs and their types, the fields it reads and adds, its new outputs. Its code is
+  one or more named implementations, each declaring the forms it takes and makes (in memory, dask, backed).
+- A step gets only the fields it reads, its arrays read-only, and may add only the fields it declares.
+- Data enters a plan through a load step and leaves through a write step; targets are published together once every
+  step has run, and never overwritten.
+- A chain is checked as a whole before anything runs: every read provided, every handoff's forms compatible,
+  nothing overwritten, no unknown parameter.
 - The same step runs in Python (in memory, like scanpy), from the `annchain` command, or as a workflow task.
 
+The core knows no data library. Types are registered by plugins: `annchain-anndata` makes AnnData a type whose fields
+are `anndata.acc` JSON lists (`[obsm, pca]`, `[layers, null]` for X), and adds its load, write and analysis steps.
+
 ```bash
-annchain chain --input hid=data/hid.zarr --write hid=prep.zarr \
-  then annchain:add_split_labels adata=hid group_by='[drug]' out='[obs, split]' \
-  then annchain:add_mask adata=hid use='[obs, split]' values='[train]' out='[obs, is_fit]' \
-  then scanpy:add_pca adata=hid use='[layers, null]' mask_obs='[obs, is_fit]' out='[obsm, pca]'
+annchain chain --input cells=data/cells.zarr \
+  then anndata:load source=cells fields='[[obs, drug], [var, shared], [layers, null]]' \
+  then anndata:add_split_labels adata=adata group_by='[drug]' out='[obs, split]' \
+  then anndata:add_mask adata=adata use='[obs, split]' values='[train]' out='[obs, is_fit]' \
+  then anndata:add_pca adata=adata use='[layers, null]' mask_obs='[obs, is_fit]' out='[obsm, pca]' \
+  then anndata:write adata=adata target=pca.zarr fields='[[obs, split], [obsm, pca], [varm, pca], [uns, pca]]'
 ```
 
 See the [quickstart][] and the [design][].
@@ -33,7 +40,8 @@ in particular, the [API documentation][].
 
 <!-- TODO  - replace dev version with PyPI version once released -->
 Add `git+https://github.com/theislab/annchain.git` to your dependencies.
-The AnnData steps (`annchain:select`, `scanpy:add_pca` and others) are the `annchain-anndata` package:
+AnnData, its load and write steps and the AnnData steps (`anndata:select`, `anndata:add_pca` and others) are the
+`annchain-anndata` package:
 `annchain-anndata @ git+https://github.com/theislab/annchain-anndata.git`.
 
 For more details, see the [installation][] section in the docs.

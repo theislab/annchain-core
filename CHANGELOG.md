@@ -12,29 +12,25 @@ and this project adheres to [Semantic Versioning][].
 
 ### Added
 
-- Steps that declare the fields they read and write (`@annchain.step` with the ports `AnnDataPort`, `DataFramePort` and `TypedPort`), the AnnData and DataFrame kinds, output stores
-  and views, the planner and in-memory plans (`annchain.Plan`), the `annchain` command, and the built-in step
-  `annchain:open_zarr`; step names are namespaced (`package:name`), like type IDs
-- The AnnData steps (`annchain:select`, `annchain:sort`, `annchain:materialize`, `annchain:add_materialized`,
-  `annchain:load_anndata`, `annchain:add_split_labels`, `annchain:add_mask`) and the scanpy-like ones
-  (`scanpy:add_normalized`, `scanpy:add_pca`, `scanpy:add_zscore`, `scanpy:add_whitening`) are the separate
-  `annchain-anndata` package, so the core depends on neither scanpy nor scikit-learn
-- `write:` targets that name fields (`{path, fields}`); fields a plan adds that no target takes are intermediates
-- Chains of plans (`annchain.Chain`, `plans:` in a chain file): a later plan reads `{plan: <name>}`, the object of that
-  name an earlier plan wrote; the whole chain is checked before any plan runs
-- Targets are written once: a plan with an existing target is refused before it runs; reruns are left to the
-  workflow (Nextflow's `-resume` with one plan per task, `annchain chain --plan`)
-- `annchain chain --plan` runs one plan; `--input` / `--write` replace that plan's, references staying references
-- A name means one object: a step's new output takes a name no object has yet
-- Implementations: a step's own implementation (named by the required `@step(..., impl=...)`) and named alternatives
-  (`register_implementation`, `@implementation`) declare the forms they accept and produce per field (`annchain.types`:
-  in-memory, Dask and backed forms); a plan picks one with `impl:` and otherwise runs the step's own, and the planner checks each handoff and picks one load per stored field. A field a reader declares no form
-  for reaches it as it is. Reads use zarrs' codec pipeline.
-- Typed objects (`TypedPort`) passed whole between steps, with forms registered by `register_type`, which
-  may also register a writer (value to path); a path bound to a typed input is an `annchain:path-reference` that the
-  step opens, with `annchain:open_zarr` for Zarr groups and arrays
-- `load_anndata` reads selected fields of an AnnData path into memory, or leaves layers on disk with `impl: backed`;
-  `add_materialized` adds an in-memory copy of a lazy or backed field for the readers that need one
-- `add_pca` and `add_normalized` are scanpy's (`pca` with `covariance_eigh`, `normalize_total`, `log1p`), in memory
-  and on dask alike; annchain depends on scanpy and dask.
-- `add_zscore` is scikit-learn's `StandardScaler` (no `epsilon`; a constant column keeps a scale of 1).
+- Steps that declare the fields they read and add, checked as a whole plan before anything runs. A step is a contract
+  (`@annchain.step`, its body a docstring): data inputs are its annotated positional parameters, `reads` / `writes` /
+  `outputs` its fields, `check` its parameter checks, `default` its default implementation. Step names are namespaced
+  (`package:name`) and found through the `annchain.steps` entry points.
+- Implementations (`@annchain.implementation(step, name=, accepts=, produces=)`) declare the forms they take and make
+  per field (`annchain.types`: in-memory, dask and backed forms; `register_form` for more); a plan picks one with
+  `impl:`. The planner checks every handoff, and the engine checks the values.
+- Types are Python classes registered with `register_type(cls, name=, fields=)` (and the `annchain.types` entry
+  points). `Fields` (`parse`, `fields`, `select`, `put`) is the only type protocol; a step gets only the fields it
+  reads, arrays shared read-only. Fields are tuple paths and a prefix holds what is under it. Other classes are opaque,
+  passed whole. Collections of a fielded type are registered explicitly with `Collection`.
+- Load steps read `PathReference` inputs; their `stored=` hook gives their fields and forms at check time. Write steps
+  take `Target` parameters: a target is written once, and a plan's targets are published together once every step has
+  run. `annchain:open_zarr` opens a zarr group or array.
+- Plans (`annchain.Plan`) and chains of plans linked by paths (`annchain.Chain`, `plans:` in a chain file); the whole
+  chain is checked before any plan runs. Reruns and provenance are the workflow's (`annchain chain --plan` per task,
+  `--input` / `--target` for staged files).
+- The `annchain` command: `decl`, `check`, `chain` (from a file or inline) and `list`.
+- AnnData is the separate `annchain-anndata` package: the `anndata:anndata` type and its fields (`anndata.acc` JSON
+  lists), `anndata:load` (each field in memory, lazy or backed) and `anndata:write`, and the steps `select`, `sort`,
+  `concat`, `materialize`, `add_materialized`, `add_split_labels`, `add_mask`, `add_normalized` and `add_pca`
+  (scanpy), `add_zscore` (scikit-learn) and `add_whitening`. The core depends on neither anndata, pandas nor scanpy.

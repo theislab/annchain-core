@@ -1,54 +1,63 @@
 # Quickstart
 
-A step declares the fields it reads and writes; the engine gives it only those and keeps only what it declared.
+A step declares the fields it reads and adds; the engine gives it only those, read-only, and keeps only what it
+declared. The AnnData steps are the `annchain-anndata` package.
 
 ```python
-import annchain
-from annchain_anndata import add_mask, add_pca, add_split_labels  # the annchain-anndata package
+from annchain_anndata import add_mask, add_pca, add_split_labels
 
-# in memory, like scanpy: written into the AnnData, checked
+# in memory, like scanpy: added to the AnnData, checked
 add_split_labels(adata, group_by=["drug"], shared={"drug": "control"}, out=["obs", "split"])
 add_mask(adata, use=["obs", "split"], values=["train", "all"], out=["obs", "is_fit"])
 add_pca(adata, use=["layers", None], mask_obs=["obs", "is_fit"], out=["obsm", "pca"], n_comps=30)
 ```
 
-The same as a chain on a store, checked as a whole before anything runs. The store is only read; the new fields are
-written next to it as one small output store:
+The same as a plan on a store, checked as a whole before anything runs. Data enters through `anndata:load`, which reads
+only the fields it lists, and leaves through `anndata:write`, which writes only the fields it lists to a new store
+next to the untouched data:
 
 ```yaml
 # chain.yml
-inputs: {hid: data/hid.zarr}
+inputs: {cells: data/cells.zarr}
 steps:
-  - {step: annchain:add_split_labels, inputs: {adata: hid}, group_by: [drug], shared: {drug: control}, out: [obs, split]}
-  - {step: annchain:add_mask, inputs: {adata: hid}, use: [obs, split], values: [train, all], out: [obs, is_fit]}
-  - {step: scanpy:add_pca, inputs: {adata: hid}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 30}
-write: {hid: prep/hid.prep.zarr}
+  - {step: "anndata:load", inputs: {source: cells}, fields: [[obs, drug], [layers, null]]}
+  - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [drug], shared: {drug: control}, out: [obs, split]}
+  - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, split], values: [train, all], out: [obs, is_fit]}
+  - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 30}
+  - {step: "anndata:write", inputs: {adata: adata}, target: prep/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
 ```
+
+`obs/is_fit` is an intermediate: used, never written. A target is written once: a plan whose target exists is refused
+before it runs, and every target of a plan is published only once all its steps have run.
 
 ```bash
 annchain check chain.yml
 annchain chain -f chain.yml
-annchain fields data/hid.zarr prep/hid.prep.zarr   # where each field is
 ```
 
-Write only what you need, and split work into plans that pass data through their stores. Each plan runs in memory;
-the whole file is checked before any plan runs, and a plan whose outputs already exist is skipped:
+A load reads each field into memory, or `lazy` (dask) or `backed` (left on disk as a zarr array or sparse dataset).
+The planner checks the resulting form against each reader before anything runs, for example
+`lazy: [[layers, null]]` for a PCA that streams X.
+
+Split work into plans linked by paths. A later plan reads what an earlier plan writes, a base and its stores as one
+AnnData; the whole file is checked before any plan runs:
 
 ```yaml
 plans:
   prep:
-    inputs: {hid: data/hid.zarr}
+    inputs: {cells: data/cells.zarr}
     steps:
-      - {step: annchain:add_split_labels, inputs: {adata: hid}, group_by: [drug], out: [obs, split]}
-      - {step: annchain:add_mask, inputs: {adata: hid}, use: [obs, split], values: [train], out: [obs, is_fit]}
-      - {step: scanpy:add_pca, inputs: {adata: hid}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca]}
-    write:  # obs/is_fit is an intermediate: used, never written
-      hid: {path: prep/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
+      - {step: "anndata:load", inputs: {source: cells}, fields: [[obs, drug], [layers, null]], lazy: [[layers, null]]}
+      - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [drug], out: [obs, split]}
+      - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, split], values: [train], out: [obs, is_fit]}
+      - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca]}
+      - {step: "anndata:write", inputs: {adata: adata}, target: prep/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
   scaled:
-    inputs: {hid: {plan: prep}}  # = [data/hid.zarr, prep/pca.zarr]
+    inputs: {cells: [data/cells.zarr, prep/pca.zarr]}
     steps:
-      - {step: scanpy:add_zscore, inputs: {adata: hid}, use: [obsm, pca], out: [obsm, pca_z]}
-    write: {hid: prep/scaled.zarr}
+      - {step: "anndata:load", inputs: {source: cells}, fields: [[obsm, pca]]}
+      - {step: "anndata:add_zscore", inputs: {adata: adata}, use: [obsm, pca], out: [obsm, pca_z]}
+      - {step: "anndata:write", inputs: {adata: adata}, target: prep/scaled.zarr, fields: [[obsm, pca_z], [uns, pca_z]]}
 ```
 
 ```bash
@@ -56,30 +65,34 @@ annchain chain -f chain.yml                 # both plans
 annchain chain -f chain.yml --plan scaled   # one plan, e.g. as one workflow task
 ```
 
-Training code reads the base and its output stores as one AnnData, arrays left on disk:
-`annchain.open_view("data/hid.zarr", ["prep/hid.prep.zarr"], A.X, A.obsm["pca"], A.obs["split"])`.
+A workflow engine that stages files elsewhere replaces a plan’s inputs and targets:
+`--input cells='[cells.zarr, pca.zarr]' --target prep/scaled.zarr=scaled.zarr`.
+
+Training code reads a base and its stores the same way, arrays left on disk:
+
+```python
+from annchain import PathReference
+from annchain_anndata import load
+
+adata = load(
+    PathReference(["data/cells.zarr", "prep/pca.zarr"]),
+    fields=[["obsm", "pca"], ["obs", "split"]],
+    backed=[["obsm", "pca"]],
+)
+```
 
 The {doc}`design <design>` explains the model behind this; the {doc}`API reference <api>` lists every function.
 
-## Ordering and memory
+## Ordering
 
-Use the built-in sort step to order cells by one or more obs columns.
-For features, set `axis: var` and name var columns instead.
-Ties keep their input order; pairwise matrices follow the permutation on both axes.
+`anndata:sort` orders cells by obs columns (or features by var columns, with `axis: var`); ties keep their input order
+and pairwise matrices follow on both axes. It reads the whole object and makes a new one, so load every field it
+should carry:
 
 ```yaml
 inputs: {cells: cells.zarr}
 steps:
-  - step: annchain:sort
-    inputs: {adata: cells}
-    axis: obs
-    by: [split, sample]
-write: {sorted: ordered.zarr}
+  - {step: "anndata:load", inputs: {source: cells}}
+  - {step: "anndata:sort", inputs: {adata: adata}, by: [split, sample]}
+  - {step: "anndata:write", inputs: {adata: sorted}, target: ordered.zarr}
 ```
-
-`Plan.run()` and `annchain chain` execute eagerly. Removing `write:` keeps
-the result in the Python return value; adding it also persists the named result.
-A whole-object step such as sort needs the object in memory. To persist between
-steps, run them individually with `annchain run` or as separate Nextflow tasks.
-For training, `open_view(..., backed=True)` keeps eligible Zarr arrays on disk;
-`backed=False` loads the requested fields into memory.

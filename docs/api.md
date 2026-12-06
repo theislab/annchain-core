@@ -1,5 +1,55 @@
 # API
 
+## Declaring steps
+
+```{eval-rst}
+.. module:: annchain
+.. currentmodule:: annchain
+
+.. autosummary::
+    :toctree: generated
+
+    step
+    implementation
+    same_as
+    Step
+    declare
+    Declaration
+    get_step
+```
+
+## Types
+
+```{eval-rst}
+.. currentmodule:: annchain
+
+.. autosummary::
+    :toctree: generated
+
+    register_type
+    register_form
+    Fields
+    Collection
+    PathReference
+    Target
+    ALL
+    ANY
+```
+
+## Plans and chains
+
+```{eval-rst}
+.. currentmodule:: annchain
+
+.. autosummary::
+    :toctree: generated
+
+    Plan
+    PlanStep
+    Chain
+    PlanError
+```
+
 ## Steps
 
 ```{eval-rst}
@@ -12,9 +62,10 @@
     steps.open_zarr
 ```
 
-## AnnData steps
+## AnnData
 
-The `annchain-anndata` package (theislab/annchain-anndata) registers these through the `annchain.steps` entry points.
+The `annchain-anndata` package (theislab/annchain-anndata) registers the `anndata:anndata`, `anndata:list` and
+`anndata:dict` types through the `annchain.types` entry points, and these steps through `annchain.steps`.
 
 ```{eval-rst}
 .. module:: annchain_anndata
@@ -23,64 +74,18 @@ The `annchain-anndata` package (theislab/annchain-anndata) registers these throu
 .. autosummary::
     :toctree: generated
 
+    AnnDataFields
+    load
+    write
+    select
+    sort
+    concat
+    materialize
+    add_materialized
     add_split_labels
     add_mask
-    add_materialized
-    sort
-    select
-    load_anndata
-    materialize
     add_normalized
     add_pca
     add_zscore
     add_whitening
-```
-
-## Declaring steps
-
-```{eval-rst}
-.. currentmodule:: annchain
-
-.. autosummary::
-    :toctree: generated
-
-    step
-    anndata
-    dataframe
-    typed
-    register_type
-    register_implementation
-    implementation
-    same_as
-    declare
-    Declaration
-    get_step
-```
-
-## Chains
-
-```{eval-rst}
-.. currentmodule:: annchain
-
-.. autosummary::
-    :toctree: generated
-
-    Plan
-    PlanStep
-    Target
-    Chain
-    PlanError
-```
-
-## Stores
-
-```{eval-rst}
-.. currentmodule:: annchain
-
-.. autosummary::
-    :toctree: generated
-
-    View
-    open_view
-    run_step
 ```
