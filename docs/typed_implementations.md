@@ -69,6 +69,36 @@ through, including a Dask array or a backed handle. Declare an in-memory form
 if your implementation needs one.
 See [forms and conversion rules](spec.md#63-forms).
 
+## Load an AnnData explicitly
+
+Start a file-based plan with `load_anndata`. It loads the fields listed in
+`fields` and keeps both axis indices. Use `impl: reference` for in-memory
+fields or `impl: backed` for array handles from Zarr.
+
+```yaml
+inputs:
+  file: {type: 'annchain:path-reference', path: cells.zarr}
+steps:
+  - step: load_anndata
+    impl: backed
+    inputs: {source: file}
+    outputs: {adata: cells}
+    fields:
+      - {field: [layers, null], form: 'annchain:csr-dataset'}
+      - [obs, sample]
+```
+
+With a form specified, the loader checks the store encoding before reading
+the field. A bare layer address uses the forms supported by the selected
+implementation. Metadata fields load in memory. An explicit form can also
+request backing for arrays in slots such as `obsm`.
+
+Python callers who already have an AnnData can bind it as `cells` and start
+with the first analysis step. Existing path inputs that refer to AnnData
+stores use the same underlying reader. The explicit loader’s path is a typed
+input, so plans using it currently follow the write-once policy for typed
+inputs without automatic resume.
+
 ## Whole typed values
 
 Register a namespaced type ID and a predicate that recognizes values without

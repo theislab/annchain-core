@@ -17,6 +17,7 @@
     steps.add_whitening
     steps.sort
     steps.select
+    steps.load_anndata
     steps.materialize
 ```
 

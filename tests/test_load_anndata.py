@@ -1,0 +1,73 @@
+import anndata as ad
+import numpy as np
+import pytest
+import zarr
+
+from annchain import Plan, PlanError, X, anndata, register_implementation, step
+from annchain.steps import load_anndata
+from annchain.types import CSR_DATASET, NUMPY, PATH_REFERENCE, SCIPY_CSR, ZARR_ARRAY, PathReference
+
+
+def source(path):
+    return {"type": PATH_REFERENCE, "path": str(path)}
+
+
+def load(fields, impl="reference"):
+    return {"step": "load_anndata", "inputs": {"source": "file"}, "impl": impl, "fields": fields}
+
+
+def test_explicit_eager_loader_matches_python_and_implicit_source(base, tmp_path):
+    drug = ("obs", "drug")
+    fields = [{"field": X, "form": SCIPY_CSR}, drug]
+    shape = ad.read_zarr(base).shape
+
+    @step("inspect_loaded_counts", inputs={"adata": anndata(reads=[X, drug])})
+    def inspect_counts(adata):
+        assert adata.shape == shape
+        assert list(adata.obs) == ["drug"]
+
+    inspect = {"step": inspect_counts, "inputs": {"adata": "adata"}}
+    # Serialize the loader plan alone so the YAML uses only built-in step names.
+    file = tmp_path / "load.yml"
+    Plan({"file": source(base)}, [load(fields)]).to_yaml(file)
+    read = Plan.load(file)
+    explicit = Plan(read.inputs, [*read.steps, inspect]).run()["adata"]
+    implicit = Plan({"adata": base}, [inspect]).run()["adata"]
+    direct = load_anndata(PathReference(base), fields=fields)
+    for result in (explicit, direct):
+        np.testing.assert_array_equal(result.X.toarray(), implicit.X.toarray())
+        assert result.obs.equals(implicit.obs)
+
+
+@pytest.mark.parametrize("sparse", [True, False])
+def test_explicit_backed_loader_declares_the_selected_form(adata, tmp_path, sparse):
+    form = CSR_DATASET if sparse else ZARR_ARRAY
+    if not sparse:
+        adata.X = adata.X.toarray()
+    path = tmp_path / "cells.zarr"
+    adata.write_zarr(path)
+    fields = [{"field": X, "form": form}]
+
+    @step("inspect_backed_loader", inputs={"adata": anndata(reads=[X])})
+    def inspect(adata):
+        assert isinstance(adata.X, ad.abc.CSRDataset if sparse else zarr.Array)
+
+    register_implementation(inspect, accepts={"adata": {X: form}})
+    steps = [load(fields, "backed"), {"step": inspect, "inputs": {"adata": "adata"}}]
+    Plan({"file": source(path)}, steps).run()
+
+
+def test_explicit_loader_rejects_an_incompatible_handoff_and_source(base):
+    @step("explicit_load_dense_only", inputs={"adata": anndata(reads=[X])})
+    def dense(adata):
+        raise AssertionError("an incompatible reader must not run")
+
+    register_implementation(dense, accepts={"adata": {X: NUMPY}})
+    read = {"step": dense, "inputs": {"adata": "adata"}}
+    plan = Plan({"file": source(base)}, [load([{"field": X, "form": CSR_DATASET}], "backed"), read])
+    with pytest.raises(PlanError, match="incompatible with later readers"):
+        plan.check()
+
+    plan = Plan({"file": source(base)}, [load([{"field": X, "form": NUMPY}])])
+    with pytest.raises(ValueError, match=r"scipy-csr.*load_anndata expected.*numpy"):
+        plan.run()

@@ -88,7 +88,7 @@ class Implementation:
 
 
 def implementation(step, *, name: str, accepts=None, produces=None):
-    """Register an implementation for explicit selection by name."""
+    """Register a named implementation. An AnnData port can resolve forms from its bound parameters."""
     spec = spec_of(get_step(step))
     if name == "reference" or name in spec.alternatives:
         raise ValueError(f"{spec.name}: implementation {name!r} is already registered")
@@ -106,7 +106,7 @@ def implementation(step, *, name: str, accepts=None, produces=None):
 
 
 def register_implementation(step, *, accepts=None, produces=None):
-    """Declare the reference implementation's forms for an existing step."""
+    """Declare the reference implementation's forms, optionally from bound parameters per AnnData port."""
     fn = get_step(step)
     spec = spec_of(fn)
     fn.__dict__[ATTR] = replace(spec, reference=Implementation("reference", spec.fn, accepts or {}, produces or {}))
@@ -174,7 +174,10 @@ class Declaration:
                     continue
                 if port_name not in requested:
                     continue
-                if not isinstance(contract, anndata) or not isinstance(requested[port_name], Mapping):
+                field_forms = requested[port_name]
+                if isinstance(contract, anndata) and callable(field_forms):
+                    field_forms = field_forms(self.params)
+                if not isinstance(contract, anndata) or not isinstance(field_forms, Mapping):
                     raise TypeError(f"{label}: {direction} {port_name!r} must map AnnData fields to forms")
                 fields = (
                     self.reads[port_name]
@@ -183,7 +186,7 @@ class Declaration:
                 )
                 bound: dict[Field | None, tuple[str, ...]] = {}
                 resolved[port_name] = bound
-                for selector, ids in requested[port_name].items():
+                for selector, ids in field_forms.items():
                     forms = _type_ids(ids, f"{label}: {direction} {port_name}.{selector!r}")
                     if isinstance(selector, str):
                         if selector not in self.params:
