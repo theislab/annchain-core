@@ -83,7 +83,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs): ...
   without their defaults. `accepts` and `produces` are required, per input and field or for the whole value, `ANY` for
   anything, or a callable of the parameters. Implementations are named after the library they call (`scanpy`,
   `sklearn`, `numpy`, `anndata`); names are per step, and another package adds its own under its prefix
-  (`rapids:gpu`). A plan picks one with `impl:`; otherwise the step's `default=`, or its only one.
+  (`rapids:gpu`). A plan names one with `impl:`, unless the step has only one.
 - **The engine** gives each input holding only its declared reads (`select`: shared, not copied, read-only), and
   afterwards refuses undeclared writes, missing writes, removed or replaced fields, overwrites and forms other than
   declared; only then are the added fields put into the input.

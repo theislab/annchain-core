@@ -21,7 +21,7 @@ from annchain_anndata import X
 FILTERED = ("layers", "filtered")
 
 
-@step("example:add_filtered", reads={"adata": [X]}, writes={"adata": [FILTERED]}, default="scipy")
+@step("example:add_filtered", reads={"adata": [X]}, writes={"adata": [FILTERED]})
 def add_filtered(adata: ad.AnnData, *, min_count: float = 2):
     """X with counts below ``min_count`` set to zero, as ``layers["filtered"]``."""
 
@@ -58,8 +58,8 @@ The step’s body is only its docstring; the code is in the implementations. An 
 parameters, without their defaults. `meta` tells dask that each block of the result is a CSR matrix. The `dask`
 implementation adds a dask graph; anndata computes it when a write step writes the field.
 
-Which implementation runs is named, never guessed from the data: `impl:` in a plan, `impl=` in a direct call, else the
-step’s `default`, else its only implementation. A step with several implementations and no `default` needs `impl`.
+Which implementation runs is named, never guessed from the data: `impl:` in a plan, `impl=` in a direct call. Only a
+step with a single implementation may be used without naming it.
 Implementation names are per step; a package adding one to another package’s step prefixes it, as in `rapids:gpu`.
 
 ```python
@@ -67,7 +67,7 @@ from annchain import PathReference
 from annchain_anndata import load
 
 adata = load(PathReference("cells.zarr"), fields=[X])
-add_filtered(adata)  # scipy, the default
+add_filtered(adata, impl="scipy")
 lazy = load(PathReference("cells.zarr"), fields=[X], lazy=[X])
 add_filtered(lazy, impl="dask")
 ```
@@ -97,7 +97,7 @@ steps:
   - {step: "anndata:write", inputs: {adata: adata}, target: filtered.zarr, fields: [[layers, filtered]]}
 ```
 
-Without `impl: dask` the default runs, and the plan is refused before anything is read:
+With `impl: scipy` instead, the plan is refused before anything is read:
 
 ```text
 step 2 (example:add_filtered/scipy): input 'adata': 'adata'[layers, null] is ('annchain:dask-scipy-csr',), expected ('annchain:scipy-csr',)

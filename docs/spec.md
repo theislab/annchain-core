@@ -136,7 +136,7 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   in `reads`; or `same_as(input)`, a new object with exactly the fields of that input. A new output MUST NOT be named
   like an input; a step adds fields to an input with `writes`.
 - `check` gets the bound parameters and raises on a bad combination, so the planner reports it before any data is
-  read. `default` names the implementation that runs when none is named. `stored`, for a load step with one new
+  read. `stored`, for a load step with one new
   output, gets the step's inputs as path references and its parameters, and returns the fields of the new output and
   their forms from metadata alone.
 - Step names MUST be namespaced (`anndata:add_pca`). Registering a name twice from different functions MUST be
@@ -152,8 +152,8 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   for the whole value (`{"runs": RUNS}`), as one form ID or a tuple of them. Either the whole mapping or one input's
   entry MAY be a callable taking the parameters and returning it. A field outside the step's reads or writes, an
   unknown form ID, or two forms for one field MUST be refused when the step is bound.
-- The implementation that runs is the one the plan names (`impl:`), else the step's `default`, else its only one. A
-  step with several implementations and no `default` MUST be given `impl`.
+- The implementation that runs is the one the plan names (`impl:`). Only a step with a single implementation MAY be
+  used without `impl`.
 
 ### 5.3 Calling convention
 
@@ -287,7 +287,7 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - The planner MUST refuse a plan in which:
   - an input path does not exist and no earlier plan writes it;
   - a parameter is unknown or missing, or fails the step's `check`;
-  - an implementation is unknown, or several exist and none is named or the default;
+  - an implementation is unknown, or several exist and none is named;
   - a step input is unbound, bound to no object, or bound to an object of another type (such as a path bound to an
     AnnData input), or one object is bound to two inputs of a step;
   - a step reads a field no input or earlier step provides, or writes one that exists;
@@ -332,21 +332,21 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 
 - Every implementation of a step shares its contract (inputs, reads, writes, new outputs, parameters and defaults);
   only the forms differ.
-- A plan step without `impl` runs the step's `default`, or its only implementation. A step that other packages may add
-  implementations to SHOULD declare a `default`, so that adding one changes no plan. When a named implementation is
+- A plan step without `impl` runs the step's only implementation; once another package adds one, the plan must name
+  it. When a named implementation is
   not registered, every `annchain.steps` entry point is loaded, so a package can add implementations to another
   package's step.
 - The planner MUST refuse an unknown implementation and check forms where they are known (§6.3); the engine MUST check
   the forms it finds when each step runs. [Typed implementations](typed_implementations.md) shows the forms and checks.
 - Given the same inputs in the same form, an implementation MUST return, for every array element it writes, the
-  default implementation's element type (dense or sparse, its format) and dtype, and values within a tolerance the
+  same element type (dense or sparse, its format) and dtype as the step's other implementations, and values within a tolerance the
   step documents per field (for PCA: each component equal up to sign, within a stated rtol and atol). A step with
   several implementations MUST have a test that runs every installed one on the same inputs and checks this.
 
 ### 9.2 Expected fit of what is not designed (not normative)
 
 - **GPU**: a device form (CuPy arrays, or dask arrays of CuPy blocks) can be registered, produced by a step and passed
-  to later steps that accept it. This needs the type rule of §9.1 relaxed to "the default implementation's type, on
+  to later steps that accept it. This needs the type rule of §9.1 relaxed to "the other implementations' type, on
   the device". Read-only cannot be enforced on device.
 - **Compiled code in the same process** (Rust through PyO3 and rust-numpy, C++): the Python function is the
   implementation and receives the forms of §3.3; borrowing arrays read-only and releasing the GIL is its business.
@@ -360,5 +360,5 @@ Each could reasonably go the other way.
 
 - Data enters and leaves only through steps, so how a path is read or written is a checked parameter.
 - The engine never changes dtype, sparse layout or chunking (§7).
-- The implementation is named in the plan or by the step's `default`, not chosen by what is installed or by the forms
+- The implementation is named in the plan, not chosen by what is installed or by the forms
   a load gives (§9.1), so a chain gives the same result on every machine.

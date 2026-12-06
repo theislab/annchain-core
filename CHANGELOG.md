@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning][].
 
 - Steps that declare the fields they read and add, checked as a whole plan before anything runs. A step is a contract
   (`@annchain.step`, its body a docstring): data inputs are its annotated positional parameters, `reads` / `writes` /
-  `outputs` its fields, `check` its parameter checks, `default` its default implementation. Step names are namespaced
+  `outputs` its fields, `check` its parameter checks. Step names are namespaced
   (`package:name`) and found through the `annchain.steps` entry points.
 - Implementations (`@annchain.implementation(step, name=, accepts=, produces=)`) declare the forms they take and make
   per field (`annchain.types`: in-memory, dask and backed forms; `register_form` for more); a plan picks one with

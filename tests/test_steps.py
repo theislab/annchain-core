@@ -73,21 +73,21 @@ def test_an_implementation_takes_the_step_parameters_without_defaults():
         implementation(defaults, name="x", accepts=ANY, produces=ANY)(lambda bag, *, k=1: None)
 
 
-def test_an_implementation_is_chosen_by_name_default_or_as_the_only_one(bag):
-    @step("tests:two_ways", writes={"bag": [["n"]]}, default="ones")
+def test_an_implementation_is_chosen_by_name(bag):
+    @step("tests:two_ways", writes={"bag": [["n"]]})
     def two_ways(bag: Bag): ...
 
     implementation(two_ways, name="ones", accepts=ANY, produces=ANY)(lambda bag: bag.__setitem__(("n",), np.ones(1)))
     implementation(two_ways, name="zeros", accepts=ANY, produces=ANY)(lambda bag: bag.__setitem__(("n",), np.zeros(1)))
     two_ways(b := Bag(), impl="zeros")
     assert b["n",][0] == 0
-    two_ways(b := Bag())
+    two_ways(b := Bag(), impl="ones")
     assert b["n",][0] == 1
     with pytest.raises(ValueError, match="unknown implementation 'gpu'"):
         two_ways(Bag(), impl="gpu")
 
 
-def test_a_step_with_several_implementations_and_no_default_needs_impl():
+def test_a_step_with_several_implementations_needs_impl():
     @step("tests:undecided")
     def undecided(bag: Bag): ...
 
