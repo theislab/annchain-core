@@ -4,10 +4,11 @@ import subprocess
 import sys
 
 import pytest
+import toy
 import zarr
 from toy import Bag
 
-from annchain import ANY, Chain, Plan, PlanError, PlanStep, Target, implementation, step
+from annchain import ANY, Chain, PathReference, Plan, PlanError, PlanStep, Target, implementation, step
 from annchain._cli import main
 
 
@@ -214,3 +215,7 @@ def _(bag):
     )
     assert run.returncode == 0, run.stderr
     assert read(tmp_path / "s.json") == {"s": [6.0]}
+
+
+def test_a_path_reference_made_by_hand_takes_strings(stored):
+    assert set(toy.load(PathReference(str(stored)))) == {("a",), ("m", "x")}

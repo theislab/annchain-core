@@ -80,7 +80,7 @@ def _source(v: Any, folder: str | Path | None = None) -> Any:
     """A plan input: a path or a list of them is a :class:`PathReference`, anything else a value."""
     if isinstance(v, str | Path) or (isinstance(v, list) and v and all(isinstance(p, str | Path) for p in v)):
         rel = lambda p: (Path(p) if folder is None or Path(p).is_absolute() else Path(folder) / p).resolve()
-        return PathReference(tuple(map(rel, v if isinstance(v, list) else [v])))
+        return PathReference(map(rel, v if isinstance(v, list) else [v]))
     return v
 
 

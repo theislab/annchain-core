@@ -183,6 +183,10 @@ class PathReference:
 
     paths: tuple[Path, ...]
 
+    def __init__(self, paths: str | Path | Iterable[str | Path]) -> None:
+        paths = [paths] if isinstance(paths, str | Path) else paths
+        object.__setattr__(self, "paths", tuple(Path(p) for p in paths))
+
     @property
     def path(self) -> Path:
         """The one path."""
