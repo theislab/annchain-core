@@ -216,3 +216,19 @@ def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
     implementation(formatted, name="x", accepts=ANY, produces=ANY)(lambda bag, *, keys: None)
     with pytest.raises(ValueError, match="keys is empty"):
         declare(formatted, {"keys": ()})
+
+
+def _takes_bag(bag: Bag): ...
+
+
+@pytest.mark.parametrize(
+    ("declare_it", "message"),
+    [
+        (lambda: step("tests:opaque_fields", outputs={"n": (int, [["k"]])})(_takes_bag), "int, which has no fields"),
+        (lambda: step("tests:reserved")(lambda bag, *, impl: None), r"\['impl'\] name what a plan step binds"),
+        (lambda: implementation(double, name="y", accepts=ANY, produces=ANY)(lambda b: None), r"\(bag, \*, src, out\)"),
+    ],
+)
+def test_a_declaration_is_checked(declare_it, message):
+    with pytest.raises(TypeError, match=message):
+        _ = declare_it().inputs

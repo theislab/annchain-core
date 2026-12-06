@@ -111,11 +111,13 @@ class Step:
                         f"step {self.name!r}: {what} names {n!r}, but {type_of(out[n]).name} has no registered "
                         "fields; is the package that registers it installed?"
                     )
-        for o, (cls, e) in list(self.outputs.items()):
+        for o, (cls, e) in self.outputs.items():
             if isinstance(e, same_as):
-                self.outputs[o] = (out[e.name], e)
-            elif type_of(cls).fields is not None and e is None:
+                continue
+            if type_of(cls).fields is not None and e is None:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}; give (class, fields)")
+            if type_of(cls).fields is None and e is not None:
+                raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}, which has no fields")
         return out
 
     @property
@@ -185,6 +187,10 @@ def step(
             raise TypeError(f"step {name!r}: a step is a contract, its body a docstring; add code with @implementation")
         params = _signature(fn).parameters.values()
         names = tuple(p.name for p in params if p.kind is not p.KEYWORD_ONLY)
+        if reserved := sorted(
+            {p.name for p in params if p.kind is p.KEYWORD_ONLY} & {"step", "inputs", "outputs", "impl"}
+        ):
+            raise TypeError(f"step {name!r}: {reserved} name what a plan step binds; call the parameters otherwise")
         for what, given in (("reads", reads), ("writes", writes)):
             if extra := set(given or {}) - set(names):
                 raise TypeError(f"step {name!r}: {what} names {sorted(extra)}, which are not inputs")
@@ -220,9 +226,11 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
     s = get_step(step)
 
     def register(fn: Callable) -> Callable:
-        sig = [(p.name, p.kind) for p in _signature(fn).parameters.values()]
-        if sig != [(p.name, p.kind) for p in _signature(s.fn).parameters.values()]:
-            raise TypeError(f"{s.name}: implementation {name!r} must take the step's parameters, {sig}")
+        want = [p.replace(default=p.empty, annotation=p.empty) for p in _signature(s.fn).parameters.values()]
+        if [(p.name, p.kind) for p in _signature(fn).parameters.values()] != [(p.name, p.kind) for p in want]:
+            raise TypeError(
+                f"{s.name}: implementation {name!r} must take the step's parameters {inspect.Signature(want)}"
+            )
         if any(p.default is not p.empty for p in _signature(fn).parameters.values()):
             raise TypeError(f"{s.name}: implementation {name!r} repeats defaults; they are the step's")
         old = s.implementations.get(name)
@@ -343,7 +351,9 @@ def declare(
     reads = {n: resolve(s.reads.get(n, ()), t.fields) if t.fields else (ALL,) for n, t in types.items()}
     writes = {n: resolve(e, types[n].fields) for n, e in s.writes.items()}
     new = {
-        o: (cls, e if e is None or isinstance(e, same_as) else resolve(e, type_of(cls).fields))
+        o: (s.inputs[e.name], e)
+        if isinstance(e, same_as)
+        else (cls, e if e is None else resolve(e, type_of(cls).fields))
         for o, (cls, e) in s.outputs.items()
     }
 
