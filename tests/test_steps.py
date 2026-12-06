@@ -3,7 +3,7 @@ import pytest
 import scipy.sparse as sp
 from toy import Bag, double
 
-from annchain import PlanError, implementation, register_form, step
+from annchain import PlanError, implementation, register_form, register_type, step
 from annchain._step import bind
 from annchain.fields import ALL_FIELDS, same_fields_as
 
@@ -294,3 +294,13 @@ def test_a_second_function_of_the_same_name_does_not_replace_the_first():
 
         @step("tests:twice")
         def twice(bag: Bag): ...
+
+
+def test_a_type_name_names_one_class():
+    class One: ...
+
+    class Other: ...
+
+    register_type(One, name="tests:one")
+    with pytest.raises(ValueError, match="'tests:one' already names .*One"):
+        register_type(Other, name="tests:one")

@@ -55,6 +55,8 @@ def register_type(cls: Any, *, name: str, handler: FieldHandler | None = None) -
         raise ValueError("use a namespaced type name, such as 'anndata:anndata'")
     if cls in TYPES and TYPES[cls].name != name:
         raise ValueError(f"{cls.__qualname__} is already registered as {TYPES[cls].name!r}")
+    if other := [c for c, t in TYPES.items() if t.name == name and repr(c) != repr(cls)]:  # a reload's class is new
+        raise ValueError(f"{name!r} already names {other[0]!r}")
     TYPES[cls] = RegisteredType(cls, name, handler)
     return cls
 
