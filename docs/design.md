@@ -18,7 +18,7 @@ In scope: data to data, through registered types (AnnData is `annchain.anndata`;
 
 ## 2. Types, fields and forms
 
-- **A type is a Python class.** `register_type(ad.AnnData, name="anndata:anndata", handler=AnnDataFieldAccess())` names one
+- **A type is a Python class.** `register_type(ad.AnnData, name="anndata:anndata", handler=AnnDataFieldHandler())` names one
   and gives the `FieldHandler` that makes it a type of fields. Any other class is **opaque**: checked with `isinstance` and
   passed whole. Plugins register types through the `annchain.types` entry points.
 - **`FieldHandler` is the only type protocol, and has no I/O**: `parse` (a field from the type's notation), `fields` (every

@@ -69,7 +69,7 @@ def _read_only(value: Any) -> Any:
     return value
 
 
-class AnnDataFieldAccess:
+class AnnDataFieldHandler:
     """The :class:`annchain.fields.FieldHandler` of AnnData."""
 
     def parse(self, f: Any) -> Field:
@@ -114,6 +114,6 @@ class AnnDataFieldAccess:
         put(adata, f, element)
 
 
-register_type(ad.AnnData, name="anndata:anndata", handler=AnnDataFieldAccess())
+register_type(ad.AnnData, name="anndata:anndata", handler=AnnDataFieldHandler())
 register_type(list[ad.AnnData], name="anndata:list", handler=Collection(list, ad.AnnData))
 register_type(dict[str, ad.AnnData], name="anndata:dict", handler=Collection(dict, ad.AnnData))
