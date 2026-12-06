@@ -14,7 +14,7 @@ from fast_array_utils import types as fau
 @dataclass(frozen=True)
 class _Type:
     matches: Callable[[Any], bool]
-    opener: Callable[[Path], Any] | None
+    opener: Callable[..., Any] | None
     writer: Callable[[Any, Path], None] | None
 
 
@@ -23,14 +23,14 @@ TYPES: dict[str, _Type] = {}
 
 def is_typed_source(src: Any) -> TypeGuard[Mapping[str, Any]]:
     """Whether a source supplies a registered type ID and a path."""
-    return isinstance(src, Mapping) and set(src) == {"type", "path"}
+    return isinstance(src, Mapping) and {"type", "path"} <= src.keys() <= {"type", "path", "kwargs"}
 
 
 def register_type(
     name: str,
     matches: Callable[[Any], bool],
     *,
-    opener: Callable[[Path], Any] | None = None,
+    opener: Callable[..., Any] | None = None,
     writer: Callable[[Any, Path], None] | None = None,
 ) -> str:
     """Register a representation, its metadata-only predicate, and optional artifact I/O."""
@@ -57,7 +57,7 @@ def field_satisfies(form: str | None, accepted: tuple[str, ...]) -> bool:
     return form is not None and (form in accepted or CPU_FOR_DASK.get(form) in accepted)
 
 
-def opener_of(name: str) -> Callable[[Path], Any]:
+def opener_of(name: str) -> Callable[..., Any]:
     """Find a registered path opener."""
     if (entry := TYPES.get(name)) is None or entry.opener is None:
         raise ValueError(f"type {name!r} has no path opener")
@@ -76,9 +76,9 @@ def is_lazy(value: Any) -> bool:
     return isinstance(value, fau.DaskArray | fau.ZarrArray | fau.CSDataset)
 
 
-def open_typed(name: str, path: str | Path) -> Any:
+def open_typed(name: str, path: str | Path, /, **kwargs: Any) -> Any:
     """Open an artifact and verify the advertised type before binding it."""
-    value = opener_of(name)(Path(path))
+    value = opener_of(name)(Path(path), **kwargs)
     if not accepts(value, (name,)):
         raise TypeError(f"{path}: opener for {name!r} returned {type(value).__name__}, which does not match that type")
     return value
@@ -107,12 +107,12 @@ DASK_CSC = register_type("annchain:dask-scipy-csc", lambda value: _dask_blocks(v
 ZARR_ARRAY = register_type(
     "annchain:zarr-array",
     lambda value: isinstance(value, fau.ZarrArray),
-    opener=lambda path: zarr.open_array(path, mode="r"),
+    opener=lambda store, /, **kwargs: zarr.open_array(store, mode="r", **kwargs),
 )
 ZARR_GROUP = register_type(
     "annchain:zarr-group",
     lambda value: isinstance(value, fau.ZarrGroup),
-    opener=lambda path: zarr.open_group(path, mode="r"),
+    opener=lambda store, /, **kwargs: zarr.open_group(store, mode="r", **kwargs),
 )
 DASK_FORMS = (DASK_NUMPY, DASK_CSR, DASK_CSC)
 CPU_ARRAYS = (NUMPY, SCIPY_CSR, SCIPY_CSC)

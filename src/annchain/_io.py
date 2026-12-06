@@ -22,7 +22,6 @@ import pandas as pd
 import zarr
 from anndata.experimental import read_elem_lazy
 
-from annchain._compat import check_sequence_items
 from annchain._fields import RAW_ERROR, Field, X, afield, put, show
 from annchain.types import (
     CSC_DATASET,
@@ -252,8 +251,19 @@ def reading():
 
 
 def _check_uns_sequences(path: str | Path, uns: Mapping[str, Any]) -> None:
-    for name, value in uns.items():
-        check_sequence_items(value, f"write: {str(path)!r} uns[{name!r}]")
+    """Reject Zarr groups that AnnData would coerce to member names inside a sequence."""
+    pending = [(name, value, False) for name, value in uns.items()]
+    seen: set[tuple[int, bool]] = set()
+    while pending:
+        name, value, in_sequence = pending.pop()
+        if in_sequence and isinstance(value, zarr.Group):
+            raise TypeError(f"write: {str(path)!r} uns[{name!r}] contains a Group in a sequence")
+        if isinstance(value, Mapping | list | tuple) and (key := (id(value), in_sequence)) not in seen:
+            seen.add(key)
+            if isinstance(value, Mapping):
+                pending.extend((name, item, in_sequence) for item in value.values())
+            else:
+                pending.extend((name, item, True) for item in value)
 
 
 def write_store(

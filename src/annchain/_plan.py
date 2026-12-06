@@ -211,6 +211,9 @@ class Plan:
     def _meta(src) -> _Obj:
         """What the planner sees of an input."""
         if is_typed_source(src):
+            kwargs = src.get("kwargs", {})
+            if not isinstance(kwargs, Mapping) or any(not isinstance(key, str) for key in kwargs):
+                raise ValueError("typed input kwargs must be a mapping with string keys")
             opener_of(src["type"])
             if not Path(src["path"]).exists():
                 raise ValueError(f"{src['path']} does not exist")
@@ -455,7 +458,7 @@ class Plan:
         bases: dict[str, View] = {}
         for name, src in self.inputs.items():
             if is_typed_source(src):
-                state[name] = open_typed(src["type"], src["path"])
+                state[name] = open_typed(src["type"], src["path"], **src.get("kwargs", {}))
                 continue
             if not isinstance(src, str | Path | list):
                 state[name] = src
@@ -625,7 +628,7 @@ class Plan:
 
     def _read_records(self) -> dict[str, list[Any]]:
         return {
-            name: [{"type": src["type"], "path": str(src["path"])}]
+            name: [{**src, "path": str(src["path"])}]
             if is_typed_source(src)
             else [_fingerprint(path) for path in _paths(src)]
             for name, src in self.inputs.items()
