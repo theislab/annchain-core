@@ -15,6 +15,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import UnionType
 from typing import Any
 
 import yaml
@@ -88,6 +89,13 @@ class _Obj:
     type: Type
     fields: Fields
     ref: PathReference | None = None
+    value: Any = None
+    """An in-memory input, typed by what reads it: a list may be a ``list[ad.AnnData]``."""
+
+
+def _in_memory(t: Type, value: Any) -> _Obj:
+    fields = t.fields.fields(value) if t.fields is not None else {ALL: value}
+    return _Obj(t, {f: forms_of(el) for f, el in fields.items()}, value=value)
 
 
 def _has(fields: Fields, f: Field) -> bool:
@@ -102,7 +110,10 @@ def _forms(f: Field, produced: Mapping[Field, tuple[str, ...]]) -> tuple[str, ..
 
 def _may_be(cls: Any, annotation: Any) -> bool:
     """Whether a value of ``cls`` (a class or a union) may be an ``annotation``; the step checks it when it runs."""
-    return any(issubclass(c, annotation) for c in getattr(cls, "__args__", (cls,)))
+    members = cls.__args__ if isinstance(cls, UnionType) else (cls,)
+    return cls == annotation or (
+        isinstance(annotation, type) and any(isinstance(c, type) and issubclass(c, annotation) for c in members)
+    )
 
 
 def _taken(path: Path) -> bool:
@@ -182,13 +193,7 @@ class Plan:
                     errors.append(f"input {name!r}: {missing} do not exist, and no earlier plan writes them")
                 objs[name] = _Obj(type_of(PathReference), {ALL: ()}, src)
             else:
-                t = type_of(type(src))
-                fields = (
-                    {ALL: forms_of(src)}
-                    if t.fields is None
-                    else {f: forms_of(el) for f, el in t.fields.fields(src).items()}
-                )
-                objs[name] = _Obj(t, fields)
+                objs[name] = _in_memory(type_of(type(src)), src)
         written: dict[Path, Fields] = {}
         decls = []
         for i, s in enumerate(self.steps, 1):
@@ -241,7 +246,9 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
             errors.append(f"input {inp!r}: no object {name!r} (have {sorted(objs)})")
             continue
         obj, want = objs[name], type_of(annotation)
-        if not _may_be(obj.type.cls, annotation):
+        if obj.value is not None and obj.type != want and want.holds(obj.value):
+            obj = objs[name] = _in_memory(want, obj.value)
+        if not (want.holds(obj.value) if obj.value is not None else _may_be(obj.type.cls, annotation)):
             hint = "; read it with a load step" if obj.ref is not None else ""
             errors.append(f"input {inp!r}: {name!r} is a {obj.type.name}, the step takes a {want.name}{hint}")
             continue

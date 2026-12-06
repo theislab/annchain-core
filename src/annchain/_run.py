@@ -30,7 +30,7 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
     problems: list[str] = []
     for n, annotation in s.inputs.items():
         value, t = values[n], type_of(annotation)
-        if not isinstance(value, annotation):
+        if not t.holds(value):
             raise TypeError(f"{decl.label}: input {n!r} is a {t.name}, got {type(value).__name__}")
         if t.fields is None:
             problems += _form_problems(n, {ALL: value}, decl.accepts.get(n, {}))
@@ -72,7 +72,7 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
         raise ValueError(f"{decl.label} returned the outputs {sorted(new)}; it declares {names}")
     for o, (cls, fields) in decl.new.items():
         value, t = new[o], type_of(cls)
-        if not isinstance(value, cls):
+        if not t.holds(value):
             raise TypeError(f"{decl.label}: output {o!r} is a {t.name}, got {type(value).__name__}")
         if t.fields is None:
             problems += _form_problems(o, {ALL: value}, decl.produces.get(o, {}))
