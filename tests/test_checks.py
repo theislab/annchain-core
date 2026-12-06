@@ -7,14 +7,13 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 import pytest
-from annchain_scanpy import add_whitening, add_zscore
+from annchain_anndata import add_mask, add_split_labels, add_whitening, add_zscore
+from annchain_anndata._labels import assign
 from anndata.acc import A
 
 import annchain._step
 from annchain import AnnDataPort, DataFramePort, Plan, PlanError, PlanStep, View, X, run_step, step
 from annchain._cli import main
-from annchain.steps import add_mask, add_split_labels
-from annchain.steps._labels import assign
 
 
 @step(

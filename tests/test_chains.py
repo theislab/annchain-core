@@ -303,7 +303,7 @@ def test_numpy_parameters_and_up_front_write_checks(base, tmp_path):
 
 
 def test_select_masks_are_fields_checked_before_running(adata, base):
-    from annchain.steps import select
+    from annchain_anndata import select
 
     assert list(select(adata, axis="var", mask=A.var["shared"]).var_names) == ["m0", "m1", "m3", "m5"]
     with pytest.raises(TypeError, match="JSON lists"):
@@ -341,8 +341,9 @@ def test_cli_chain_input_can_be_a_view(base, tmp_path):
 
 @pytest.mark.parametrize("suffix", [".zarr", ".h5ad"])
 def test_materialize_refuses_raw(adata, tmp_path, suffix):
+    from annchain_anndata import materialize
+
     from annchain import run_step
-    from annchain.steps import materialize
 
     adata.raw = adata.copy()
     with pytest.raises(ValueError, match=r"AnnData\.raw"):
@@ -372,7 +373,7 @@ def test_backed_named_embedding(adata, tmp_path):
 
 
 def test_step_rejects_wrong_mask_axis(adata):
-    from annchain_scanpy import add_zscore
+    from annchain_anndata import add_zscore
 
     with pytest.raises(ValueError, match="mask_obs is a obs field"):
         add_zscore(adata, use=X, out=["layers", "z"], mask_obs=["var", "shared"])

@@ -33,8 +33,8 @@ in particular, the [API documentation][].
 
 <!-- TODO  - replace dev version with PyPI version once released -->
 Add `git+https://github.com/theislab/annchain.git` to your dependencies.
-The scanpy-like steps (`scanpy:add_pca` and others) are the `annchain-scanpy` plugin:
-`annchain-scanpy @ git+https://github.com/theislab/annchain.git#subdirectory=plugins/annchain-scanpy`.
+The AnnData steps (`annchain:select`, `scanpy:add_pca` and others) are the `annchain-anndata` package:
+`annchain-anndata @ git+https://github.com/theislab/annchain-anndata.git`.
 
 For more details, see the [installation][] section in the docs.
 

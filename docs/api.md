@@ -9,27 +9,27 @@
 .. autosummary::
     :toctree: generated
 
-    steps.add_split_labels
-    steps.add_mask
-    steps.add_materialized
-    steps.sort
-    steps.select
-    steps.load_anndata
-    steps.materialize
+    steps.open_zarr
 ```
 
-## Scanpy-like steps
+## AnnData steps
 
-The `annchain-scanpy` plugin, in `plugins/annchain-scanpy`, registers these through the `annchain.steps` entry
-points.
+The `annchain-anndata` package (theislab/annchain-anndata) registers these through the `annchain.steps` entry points.
 
 ```{eval-rst}
-.. module:: annchain_scanpy
-.. currentmodule:: annchain_scanpy
+.. module:: annchain_anndata
+.. currentmodule:: annchain_anndata
 
 .. autosummary::
     :toctree: generated
 
+    add_split_labels
+    add_mask
+    add_materialized
+    sort
+    select
+    load_anndata
+    materialize
     add_normalized
     add_pca
     add_zscore

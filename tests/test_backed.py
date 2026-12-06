@@ -8,10 +8,9 @@ import dask.array as da
 import numpy as np
 import pytest
 import scipy.sparse as sp
-from annchain_scanpy import add_pca
+from annchain_anndata import add_mask, add_pca
 
 from annchain import AnnDataPort, Plan, PlanStep, View, X, _io, open_view, register_implementation, run_step, step
-from annchain.steps import add_mask
 from annchain.types import CPU_ARRAYS, DASK_FORMS
 
 

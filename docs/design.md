@@ -275,9 +275,9 @@ from a working directory: every file a step reads is named in its command or its
 
 ```python
 import annchain
-import annchain_scanpy
+import annchain_anndata
 
-annchain_scanpy.add_pca(adata, use=["layers", None], out=["obsm", "pca"])  # in memory, checked
+annchain_anndata.add_pca(adata, use=["layers", None], out=["obsm", "pca"])  # in memory, checked
 plan = annchain.Plan.load("chain.yml")
 plan.check()
 plan.run()
@@ -305,7 +305,7 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
 - **Caching**: bases and output stores are immutable, so Nextflow's default cache keys are safe; no content hashing of
   large zarr stores.
 - **Environments**: annchain depends on the scverse stack it reuses (anndata, dask, zarr, zarrs) and nothing heavier,
-  so it installs in every model's environment; the scanpy-like steps are the `annchain-scanpy` plugin. A plan whose
+  so it installs in every model's environment; the AnnData and scanpy-like steps are the `annchain-anndata` package. A plan whose
   steps need another environment (e.g. scConcept's pinned torch) runs there.
 - Generating the Nextflow workflow from `chain.yml` (as Viash generates modules from a config) is worth it only once
   chains have many plans; until then one generic `ANNCHAIN_CHAIN` process, given `--plan`, covers prep. One plan is
