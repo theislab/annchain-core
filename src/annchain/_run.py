@@ -37,14 +37,14 @@ def _check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
         if d.kind == "anndata":
             for f in have if decl.reads[name] == ALL else reads:
                 forms = decl._forms("accepts", name, f)
-                if not forms or _values.input_matches(value := get(obj, f), forms):
+                if not forms or accepts(value := get(obj, f), forms):
                     continue
                 mismatches.append(f"{name}.{show(f)} is {type(value).__name__}, expected {forms}")
     if mismatches:
         raise TypeError(f"{decl.name}/{decl.implementation.name}: {'; '.join(mismatches)}")
 
 
-def call(decl: Declaration, objects: Mapping[str, Any], *, cache=None):
+def call(decl: Declaration, objects: Mapping[str, Any]):
     """Run a step against its restricted inputs and validate its outputs."""
     _check_inputs(decl, objects)
     chosen = decl.implementation
@@ -59,31 +59,16 @@ def call(decl: Declaration, objects: Mapping[str, Any], *, cache=None):
         if reads == ALL and obj.raw is not None:
             raise ValueError(RAW_ERROR)
 
-        def prepare_field(f, value):
-            return _values.prepare_field(
-                value,
-                decl._forms("accepts", name, f),
-                cache=cache,
-                key=(id(obj), f),
-                where=f"{decl.name}/{chosen.name}: materialized {name}.{show(f)}",
-            )
-
         if reads == ALL:
             try:
-                out = obj.copy()
+                return obj.copy()
             except NotImplementedError as error:
                 raise TypeError(
                     f"{decl.name}: whole-object reads need a copyable AnnData; use field reads for backed arrays"
                 ) from error
-            for f in fields_of(out):
-                value = get(obj, f)
-                prepared = prepare_field(f, value)
-                if prepared is not value:
-                    put(out, f, prepared.copy())
-            return out
         out = ad.AnnData(obs=pd.DataFrame(index=obj.obs_names), var=pd.DataFrame(index=obj.var_names))
         for f in reads:
-            put(out, f, _values.read_only(prepare_field(f, get(obj, f))))
+            put(out, f, _values.read_only(get(obj, f)))
         return out
 
     def check_output(name, f, value):

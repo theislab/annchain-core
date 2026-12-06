@@ -11,6 +11,7 @@
 
     steps.add_split_labels
     steps.add_mask
+    steps.add_materialized
     steps.add_normalized
     steps.add_pca
     steps.add_zscore

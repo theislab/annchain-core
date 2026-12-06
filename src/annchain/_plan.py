@@ -21,7 +21,6 @@ import anndata as ad
 import pandas as pd
 import yaml
 
-from annchain._anndata import field_satisfies
 from annchain._fields import RAW_ERROR, Field, afield, columns_of, fields_of, get, put, show
 from annchain._io import (
     View,
@@ -478,12 +477,10 @@ class Plan:
                 want = ALL if info.reads == ALL else sorted(view.fields.intersection(info.reads), key=show)
                 state[name] = view._read(want, modes=info.modes)
         added: dict[str, set[Field]] = {n: set() for n in state}
-        cache: dict[tuple[int, Field], Any] = {}
         for s, decl in zip(self.steps, decls, strict=True):
             new_fields, new = call(
                 decl,
                 {inp: state[name] for inp, name in s.inputs.items()},
-                cache=cache,
             )
             for inp, values in new_fields.items():
                 for f, value in values.items():
@@ -581,9 +578,7 @@ class Plan:
                 accepted = read_decl._forms("accepts", inp, f)
                 if not accepted:
                     continue
-                possible = {
-                    form for form in possible if (form in accepted if f is None else field_satisfies(form, accepted))
-                }
+                possible.intersection_update(accepted)
                 if not possible:
                     raise PlanError(
                         f"{decl.name}/{producer}: {obj!r} output {f or port!r} declares {produced}, "

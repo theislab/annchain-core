@@ -54,8 +54,9 @@ def add_filtered_stream(adata):
 ```
 
 Here `meta` describes the output block type and dtype. The step returns a
-Dask graph. A Dask reader can consume the graph, an eager reader can use the
-computed CSR value, and AnnData computes it when writing a Zarr target.
+Dask graph. A Dask reader can consume the graph directly. A reader requiring
+in-memory CSR can use a new field added by `add_materialized`. AnnData
+computes the graph when writing a Zarr target.
 
 Use `impl: stream` or `impl: reference` in a plan, or `--impl` in a standalone
 run. A direct Python call uses the reference. If a step has only the reference
@@ -68,6 +69,20 @@ parameter name such as `"use"`. Omitting `accepts` passes the available form
 through, including a Dask array or a backed handle. Declare an in-memory form
 if your implementation needs one.
 See [forms and conversion rules](spec.md#63-forms).
+
+To share one conversion among several readers, add a materialization step and
+bind those readers to its new field:
+
+```yaml
+- step: add_materialized
+  inputs: {adata: cells}
+  use: [layers, filtered]
+  out: [layers, filtered_csr]
+  form: 'annchain:scipy-csr'
+```
+
+The planner checks declared forms directly. A step can also accept Dask or
+backed inputs and compute just the part it needs.
 
 ## Load an AnnData explicitly
 

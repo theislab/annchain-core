@@ -59,14 +59,14 @@ implementation(
 
 @step(
     "typed_sum",
-    inputs={"adata": anndata(reads=[SCALED])},
+    inputs={"adata": anndata(reads=["use"])},
     outputs={"adata": anndata(writes=[["obs", "sums"]])},
 )
-def sum_rows(adata):
-    adata.obs["sums"] = np.asarray(adata.layers["scaled"].sum(axis=1)).ravel()
+def sum_rows(adata, *, use=SCALED):
+    adata.obs["sums"] = np.asarray(adata.layers[use[1]].sum(axis=1)).ravel()
 
 
-register_implementation(sum_rows, accepts={"adata": {SCALED: SCIPY_CSR}})
+register_implementation(sum_rows, accepts={"adata": {"use": SCIPY_CSR}})
 
 
 @step("typed_dense_only", inputs={"adata": anndata(reads=[SCALED])})
@@ -81,9 +81,20 @@ def bind(fn, **extra):
     return {"step": fn, "inputs": {"adata": "cells"}, **extra}
 
 
-def test_selects_lazy_producer_and_materializes_for_eager_consumer(base, adata):
-    result = Plan({"cells": base}, [bind(scale, impl="stream"), bind(sum_rows)]).run()["cells"]
+def test_requires_an_explicit_materialization_step_for_an_eager_consumer(base, adata):
+    produce = bind(scale, impl="stream")
+    with pytest.raises(PlanError, match="incompatible with later readers"):
+        Plan({"cells": base}, [produce, bind(sum_rows)]).check()
+
+    ready = ("layers", "scaled_csr")
+    steps = [
+        produce,
+        bind("add_materialized", use=SCALED, out=ready, form=SCIPY_CSR),
+        bind(sum_rows, use=ready),
+    ]
+    result = Plan({"cells": base}, steps).run()["cells"]
     assert isinstance(result.layers["scaled"], da.Array)
+    assert accepts(result.layers["scaled_csr"], (SCIPY_CSR,))
     np.testing.assert_array_equal(result.obs["sums"], np.asarray(adata.X.sum(axis=1)).ravel() * 2)
 
 
@@ -210,7 +221,7 @@ def test_loads_backed_csr_for_field_reads_and_rejects_impossible_h5ad(base, adat
         Plan({"cells": path}, [bind(scale, impl="stream")]).check()
 
 
-def test_backed_load_serves_unconstrained_and_explicit_readers(base, monkeypatch):
+def test_backed_reader_shares_one_explicitly_materialized_field(base, monkeypatch):
     conversions = []
     dataset_type = type(ad.io.sparse_dataset(zarr.open_group(base, mode="r")["X"]))
     original = dataset_type.to_memory
@@ -231,14 +242,30 @@ def test_backed_load_serves_unconstrained_and_explicit_readers(base, monkeypatch
         assert isinstance(adata.X, ad.abc.CSRDataset)
         assert not conversions
 
-    @step("mixed_csr", inputs={"adata": anndata(reads=[X])})
-    def in_memory(adata):
-        assert accepts(adata.X, (SCIPY_CSR,))
+    @step("mixed_csr", inputs={"adata": anndata(reads=["use"])})
+    def in_memory(adata, *, use=X):
+        value = adata.X if use == X else adata.layers[use[1]]
+        assert accepts(value, (SCIPY_CSR,))
 
     register_implementation(backed, accepts={"adata": {X: CSR_DATASET}})
-    register_implementation(in_memory, accepts={"adata": {X: SCIPY_CSR}})
-    readers = [backed, unconstrained, in_memory, in_memory]
-    Plan({"cells": base}, [bind(fn) for fn in readers]).run()
+    register_implementation(in_memory, accepts={"adata": {"use": SCIPY_CSR}})
+    with pytest.raises(PlanError, match=r"expected .*csr-dataset.*expected .*scipy-csr"):
+        Plan({"cells": base}, [bind(backed), bind(in_memory)]).check()
+
+    ready = ("layers", "csr")
+    steps = [
+        bind(backed),
+        bind(unconstrained),
+        bind("add_materialized", use=X, out=ready, form=SCIPY_CSR),
+        bind(in_memory, use=ready),
+        bind(in_memory, use=ready),
+    ]
+    Plan({"cells": base}, steps).run()
+    assert len(conversions) == 1
+
+    live = ad.AnnData(ad.io.sparse_dataset(zarr.open_group(base, mode="r")["X"]))
+    with pytest.raises(TypeError, match="expected .*scipy-csr"):
+        Plan({"cells": live}, [bind(in_memory)]).run()
     assert len(conversions) == 1
 
 

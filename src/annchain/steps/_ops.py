@@ -5,10 +5,22 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 import pandas as pd
+from fast_array_utils import types as fau
 
-from annchain._fields import Field
+from annchain._fields import Field, get, put
 from annchain._fields import mask as as_mask
-from annchain._step import ALL, anndata, same_as, step
+from annchain._step import ALL, anndata, register_implementation, same_as, step
+from annchain.types import (
+    CSC_DATASET,
+    CSR_DATASET,
+    DASK_CSC,
+    DASK_CSR,
+    DASK_NUMPY,
+    NUMPY,
+    SCIPY_CSC,
+    SCIPY_CSR,
+    ZARR_ARRAY,
+)
 
 
 def _check_select(p) -> None:
@@ -93,3 +105,42 @@ def sort(adata, *, by: str | Sequence[str], axis: str = "obs"):
 def materialize(adata):
     """The whole object as a new AnnData: written whole, not as an output store."""
     return adata.to_memory()
+
+
+_MATERIALIZE_FROM = {
+    NUMPY: (NUMPY, DASK_NUMPY, ZARR_ARRAY),
+    SCIPY_CSR: (SCIPY_CSR, DASK_CSR, CSR_DATASET),
+    SCIPY_CSC: (SCIPY_CSC, DASK_CSC, CSC_DATASET),
+}
+
+
+def _check_materialized(p) -> None:
+    if p["form"] not in _MATERIALIZE_FROM:
+        raise ValueError(f"add_materialized: form must be one of {tuple(_MATERIALIZE_FROM)}")
+    if p["out"][0] not in ("layers", "obsm", "varm", "obsp", "varp"):
+        raise ValueError("add_materialized: out must be an array field")
+
+
+@step(
+    "add_materialized",
+    inputs={"adata": anndata(reads=["use"])},
+    outputs={"adata": anndata(writes=["out"])},
+    check=_check_materialized,
+)
+def add_materialized(adata, *, use: Field, out: Field, form: str) -> None:
+    """Load one array into memory as a new field, preserving its layout and dtype."""
+    value = get(adata, use)
+    if isinstance(value, fau.DaskArray):
+        value = value.compute()
+    elif isinstance(value, fau.CSDataset):
+        value = value.to_memory()
+    elif isinstance(value, fau.ZarrArray):
+        value = value[...]
+    put(adata, out, value)
+
+
+register_implementation(
+    add_materialized,
+    accepts={"adata": lambda p: {p["use"]: _MATERIALIZE_FROM[p["form"]]}},
+    produces={"adata": lambda p: {p["out"]: p["form"]}},
+)

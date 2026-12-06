@@ -157,7 +157,7 @@ otherwise has no effect (§5.2). 5 cannot be checked.
 For each stored field, the engine MUST choose one load compatible with all declared reader forms. The AnnData adapter
 prefers a Dask load when a reader explicitly accepts it and all other constrained readers can use it, then an
 in-memory load, then a backed load for field reads. A reader that omits an accepted form imposes no load constraint.
-The engine caches materialization within a plan. A lazy reader MAY read its source more than once.
+A lazy reader MAY read its source more than once.
 
 For chain references, preflight MUST use the available metadata of fields that keep an existing source. Fields
 whose encoding depends on execution are checked against the actual store before the consuming plan runs.
@@ -174,7 +174,7 @@ those objects. A rerun needs fresh inputs.
   | backed | `ZARR_ARRAY`, `CSR_DATASET`, `CSC_DATASET` (field reads from zarr only), and `ZARR_GROUP` for typed ports                                                                                                                                       |
 
 - A field with no declared `accepts` is passed through in its current form. A field with declared forms receives
-  one of those forms, using an adapter conversion when needed. Whole typed ports use their declared forms directly.
+  one of those forms directly. Whole typed ports follow the same rule.
 - An implementation that declares several forms for a field MUST handle each, and give the same result for each,
   within the tolerance it documents (for example by using the same solver: scanpy's PCA picks another default solver
   for dask input than for numpy).
@@ -209,19 +209,11 @@ AnnData does not touch the plan’s objects.
 
 ## 7. Conversions
 
-The engine converts between forms; a step converts within one. Precisely:
+The engine reads stored fields in a form their readers accept and writes targets with the relevant store or artifact
+writer. Conversion of a live value belongs to a step. An implementation MAY convert its own input, or a plan MAY use
+a separate step such as `add_materialized` to provide a converted field to several readers.
 
-  | conversion                                                         | done by                                                |
-  | ------------------------------------------------------------------ | ------------------------------------------------------ |
-  | disk to memory (loading)                                           | the engine, with anndata’s reader                      |
-  | disk to lazy                                                       | the engine, with `anndata.experimental.read_elem_lazy` |
-  | memory to disk (writing targets)                                   | the engine, with anndata’s writers                     |
-  | Dask or backed field to a declared in-memory form                  | the engine, with the AnnData adapter                   |
-  | dtype, dense to sparse or back, CSR to CSC, contiguity, rechunking | the step, on its own copy                              |
-  | rows or columns: subsetting, reordering, renaming                  | steps (`select`, `sort`), never the engine             |
-
-- The engine MUST NOT perform any conversion not in this table.
-- A step that converts SHOULD document the cost (for example: "densifies X").
+A step that converts SHOULD document the cost, such as loading an entire field or changing its sparse layout.
 
 ## 8. Plans and chains
 
@@ -293,8 +285,8 @@ The engine converts between forms; a step converts within one. Precisely:
 
 ### 9.2 Expected fit of what is not designed (not normative)
 
-- **GPU**: a device form (cupy arrays, or dask arrays of cupy chunks, as rapids-singlecell uses them), moved there
-  once by the engine with rapids-singlecell's or cupy's conversion and kept there for later device steps. This needs
+- **GPU**: a device form (CuPy arrays, or Dask arrays of CuPy chunks) can be produced by a step and passed to
+  later steps that declare it. This needs
   the type rule of §9.1 relaxed to "the reference's type, on the device", and a decision on what "installed" means (a
   GPU present, not only cupy importable). Read-only cannot be enforced on device.
 - **Compiled code in the same process** (Rust through PyO3 and rust-numpy, C++): the Python function is the

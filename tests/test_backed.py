@@ -78,14 +78,14 @@ def test_a_field_only_backed_steps_read_stays_on_disk(base, monkeypatch):
     assert seen == ["on disk"]
 
 
-def test_a_field_any_eager_step_reads_is_loaded(base, monkeypatch):
+def test_a_field_any_eager_step_requires_is_loaded(base):
     seen.clear()
     steps = [
         PlanStep("peek_x", inputs={"adata": "a"}, out=["obs", "p"]),
         PlanStep("add_normalized", inputs={"adata": "a"}, use=X, out=["layers", "n"]),  # reads X in memory
     ]
     Plan({"a": str(base)}, steps).run()
-    assert seen == ["on disk"]
+    assert seen == ["csr_matrix"]
 
 
 def test_a_single_backed_step_is_handed_the_array_on_disk(base, tmp_path):
