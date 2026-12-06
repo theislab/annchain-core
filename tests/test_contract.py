@@ -95,10 +95,10 @@ def needs_memory(adata, *, out):
     adata.obs[out[1]] = 1
 
 
-def test_a_step_without_backed_gets_lazy_elements_loaded(adata):
+def test_a_step_without_accepted_forms_gets_the_existing_value(adata):
     adata.X = da.from_array(adata.X.toarray(), chunks=(50, -1))
     needs_memory(adata, out=["obs", "m"])
-    assert isinstance(given["x"], np.ndarray)
+    assert given["x"] is adata.X
 
 
 def test_one_object_bound_to_two_inputs_is_refused(base):

@@ -5,7 +5,8 @@ from typing import Any
 import numpy as np
 
 from annchain._fields import Field, get, put
-from annchain._step import anndata, step
+from annchain._step import anndata, register_implementation, step
+from annchain.types import CPU_ARRAYS
 
 
 @step("add_normalized", inputs={"adata": anndata(reads=["use"])}, outputs={"adata": anndata(writes=["out"])})
@@ -20,3 +21,6 @@ def add_normalized(adata, *, use: Field, out: Field, target_sum: float = 1e4, lo
         sc.pp.log1p(tmp)
     y: Any = tmp.X
     put(adata, out, y.astype(np.float32))
+
+
+register_implementation(add_normalized, accepts={"adata": {"use": CPU_ARRAYS}})

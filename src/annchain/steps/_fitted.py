@@ -111,6 +111,9 @@ def add_zscore(adata, *, use: Field, out: Field, mask_obs: Field | None = None) 
     put(adata, ("uns", out[1]), {"mean": scaler.mean_, "std": scaler.scale_})
 
 
+register_implementation(add_zscore, accepts={"adata": {"use": CPU_ARRAYS}})
+
+
 @step(
     "add_whitening",
     inputs={"adata": anndata(reads=["use", "mask_obs"])},
@@ -137,3 +140,6 @@ def add_whitening(
         raise ValueError(f"method is zca, pca or cholesky, not {method!r}")
     put(adata, out, ((x - mean) @ w).astype(np.float32))
     put(adata, ("uns", out[1]), {"method": method, "mean": mean, "matrix": w, "inverse": np.linalg.inv(w)})
+
+
+register_implementation(add_whitening, accepts={"adata": {"use": CPU_ARRAYS}})

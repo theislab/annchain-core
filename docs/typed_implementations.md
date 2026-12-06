@@ -64,7 +64,9 @@ implementation, the plan can omit `impl`.
 Forms can be a single ID or a tuple. For example, `(SCIPY_CSR, DASK_CSR)`
 accepts either form. Use `CSR_DATASET` for a backed CSR handle from
 `open_view()`. A field selector can be a tuple such as `X` or a field
-parameter name such as `"use"`. Omitted field forms use the eager default.
+parameter name such as `"use"`. Omitting `accepts` passes the available form
+through, including a Dask array or a backed handle. Declare an in-memory form
+if your implementation needs one.
 See [forms and conversion rules](spec.md#63-forms).
 
 ## Whole typed values
@@ -97,6 +99,11 @@ Use `write: {runs: runs.bundle}` to save a typed output. Its implementation
 must declare one produced form with a writer. The writer creates a file or
 directory at a temporary path, and AnnChain publishes it on success. A later
 plan reads it with `{plan: prepare}` and can add `kwargs` for the opener.
+
+When a step returns a `PathReference` of form `annchain:path-reference`, the
+built-in `open_group` step can open it as a read-only Zarr group. Bind the
+path reference to its `source` port and pass opener options as `kwargs`.
+It uses the same opener as a typed Zarr plan input.
 
 The same port can pass an iterable or async iterator between steps in one
 plan. The consumer pulls items and the provider manages cleanup. A generator

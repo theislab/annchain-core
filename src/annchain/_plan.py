@@ -749,6 +749,8 @@ class Chain:
                     errors.append(str(e))
                     broken.add(name)
                     continue
+                if (name, key) in self.staged:
+                    continue  # The staged source has its own metadata.
                 if other in broken:
                     broken.add(name)  # its problems are reported; this plan can't be checked on top of them
                     continue
@@ -814,4 +816,4 @@ def _written_meta(plan: Plan, obj: _Obj, name: str) -> _Obj:
         plan.written(name)  # raises for an in-memory input written as stores: no base on disk to read them with
         return _Obj(obj.kind, set(obj.fields), obj.has_raw)  # written whole: a new base
     selected = {f for t in plan._write_targets(name, obj.added) for f in t.fields or ()}
-    return _Obj("anndata", (obj.fields - obj.added) | selected, obj.has_raw)
+    return _Obj("anndata", (obj.fields - obj.added) | selected, obj.has_raw, view=obj.view)

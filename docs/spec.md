@@ -106,10 +106,9 @@ ones converted to fields.
 
 What a step is given is shared where that is safe and copied where it is not:
 
-- A numpy array, and the data, indices and indptr arrays of an in-memory sparse matrix, MUST be given as read-only
-  views of the plan's arrays, with their index dtypes as stored. Writing into them raises. A dask array is given as
-  it is (dask arrays are not changed in place).
-- Every other element MUST be given as a copy (pandas' copy-on-write counts).
+- NumPy arrays and the buffers of in-memory sparse matrices are shared as read-only views. The adapter can pass Dask
+  graphs and backed handles through. Implementations MUST treat borrowed values as read-only.
+- The engine copies mutable metadata where necessary to isolate field reads.
 - A whole-object read is the exception: the step gets a copy of the whole object, arrays included and writable, which
   doubles its memory.
 
@@ -123,8 +122,8 @@ An implementation:
 3. MUST NOT change an element it was given in place, including structural changes to a sparse matrix (an assignment
    at a structural zero, sorting its indices); one that needs another layout copies first;
 4. MUST give written elements in a form its implementation declares for them, or in memory where it declares none;
-5. MUST NOT read anything but its inputs and parameters (no paths, no environment), and MUST NOT keep references to
-   them after returning. A written element or new output MAY share memory with what the step was given (an AnnData
+5. MUST read only its inputs and parameters. A step may open a resource named by a typed path input.
+   The implementation MUST NOT keep references to its inputs after returning. A written element or new output MAY share memory with what the step was given (an AnnData
    view of an input, an input array as a new layer): it is read-only, and anndata copies it where a later change
    needs to.
 
@@ -155,17 +154,16 @@ otherwise has no effect (§5.2). 5 cannot be checked.
 
 ### 6.2 Loading
 
-When a plan starts, for each input on disk the engine MUST choose one load per field from the stored encoding and the
-forms every reader of that field accepts (every field, for a whole-object read), except fields made by earlier steps of
-the plan: the lazy form when one reader accepts it and every other accepts it or its eager block form; else the eager
-form when every reader takes it; else, for field reads, the backed form when every reader accepts it; else the plan is
-refused before anything runs. Metadata elements are always loaded. A field MUST be loaded into
-memory at most once per plan; a lazy element MAY be read from disk more than once by the step that holds it.
+For each stored field, the engine MUST choose one load compatible with all declared reader forms. The AnnData adapter
+prefers a Dask load when a reader explicitly accepts it and all other constrained readers can use it, then an
+in-memory load, then a backed load for field reads. A reader that omits an accepted form imposes no load constraint.
+The engine caches materialization within a plan. A lazy reader MAY read its source more than once.
 
-In-memory objects (given to a plan, or to a direct call) are used as given: their lazy elements are loaded for a step
-that does not accept their form and passed as they are (any chunking) to one that does; the fields a plan or call
-adds are added into them, intermediates included. If a plan fails part-way, the fields its earlier steps added stay
-in those objects, so a rerun needs fresh ones. A single-step run loads the reads the step does not take lazily.
+For chain references, preflight MUST use the available metadata of fields that keep an existing source. Fields
+whose encoding depends on execution are checked against the actual store before the consuming plan runs.
+
+The engine adds intermediate fields to in-memory inputs. If a plan fails part-way, earlier additions remain in
+those objects. A rerun needs fresh inputs.
 
 ### 6.3 Forms
 
@@ -175,9 +173,8 @@ in those objects, so a rerun needs fresh ones. A single-step run loads the reads
   | lazy   | `DASK_NUMPY`, `DASK_CSR`, `DASK_CSC`: a `dask.array.Array` from `anndata.experimental.read_elem_lazy`, dense in the stored chunks, CSR in blocks of 1,000 rows, CSC in blocks of 1,000 columns; sparse chunks have int32 indices where they fit |
   | backed | `ZARR_ARRAY`, `CSR_DATASET`, `CSC_DATASET` (field reads from zarr only), and `ZARR_GROUP` for typed ports                                                                                                                                       |
 
-- A field an implementation declares no forms for accepts any value except a lazy or backed one, which is computed
-  first (§7). One with declared forms receives only those, except that a lazy element whose blocks have a declared
-  eager form is computed to it once.
+- A field with no declared `accepts` is passed through in its current form. A field with declared forms receives
+  one of those forms, using an adapter conversion when needed. Whole typed ports use their declared forms directly.
 - An implementation that declares several forms for a field MUST handle each, and give the same result for each,
   within the tolerance it documents (for example by using the same solver: scanpy's PCA picks another default solver
   for dask input than for numpy).
@@ -219,7 +216,7 @@ The engine converts between forms; a step converts within one. Precisely:
   | disk to memory (loading)                                           | the engine, with anndata’s reader                      |
   | disk to lazy                                                       | the engine, with `anndata.experimental.read_elem_lazy` |
   | memory to disk (writing targets)                                   | the engine, with anndata’s writers                     |
-  | lazy to memory, for a step that takes only the in-memory form      | the engine (`compute`)                                 |
+  | Dask or backed field to a declared in-memory form                  | the engine, with the AnnData adapter                   |
   | dtype, dense to sparse or back, CSR to CSC, contiguity, rechunking | the step, on its own copy                              |
   | rows or columns: subsetting, reordering, renaming                  | steps (`select`, `sort`), never the engine             |
 
@@ -308,8 +305,6 @@ The engine converts between forms; a step converts within one. Precisely:
 
 ## Appendix A. Where the current implementation does not conform
 
-- §6.2: load selection can omit readers using the default eager form.
-- §8.1: when following a plan reference, full-chain preflight can lose the known encoding of unchanged fields.
 - §9.1: compatibility checks for runtime-dependent forms can be completed only at execution.
 
 ## Appendix B. Choices this draft makes
@@ -321,8 +316,7 @@ Each could reasonably go the other way.
   by hand, as training loaders (annbatch) do, and for `annchain.open_view`.
 - `.h5ad` bases are read into memory, though anndata's lazy reader could read them lazily.
 - The engine never changes dtype, sparse layout or chunking (§7), and writes with anndata's defaults (§6.5).
-- An implementation receives only the forms it declares (§6.3); the planner refuses a plan no load satisfies rather
-  than converting between lazy and backed forms.
+- The planner refuses a plan whose declared forms no load can satisfy (§6.3).
 - The implementation is chosen per step in the plan, not by what is installed (§9.1), so a chain gives the same result
   on every machine.
 - A step can return a declared Dask field. AnnData computes the graph as it writes the target (§6.5), after all steps

@@ -21,7 +21,7 @@ from annchain import (
     run_step,
     step,
 )
-from annchain.types import CSR_DATASET, DASK_CSR, NUMPY, SCIPY_CSR, TYPES, _Type
+from annchain.types import CSR_DATASET, DASK_CSR, NUMPY, SCIPY_CSR, TYPES, _Type, accepts
 
 SCALED = ("layers", "scaled")
 
@@ -208,6 +208,60 @@ def test_loads_backed_csr_for_field_reads_and_rejects_impossible_h5ad(base, adat
         Plan({"cells": path}, [bind(consume)]).check()
     with pytest.raises(PlanError, match=r"cells.h5ad.*expected.*dask-scipy-csr"):
         Plan({"cells": path}, [bind(scale, impl="stream")]).check()
+
+
+def test_backed_load_serves_unconstrained_and_explicit_readers(base, monkeypatch):
+    conversions = []
+    dataset_type = type(ad.io.sparse_dataset(zarr.open_group(base, mode="r")["X"]))
+    original = dataset_type.to_memory
+
+    def to_memory(self):
+        conversions.append(self)
+        return original(self)
+
+    monkeypatch.setattr(dataset_type, "to_memory", to_memory)
+
+    @step("mixed_backing", inputs={"adata": anndata(reads=[X])})
+    def backed(adata):
+        assert isinstance(adata.X, ad.abc.CSRDataset)
+        assert not conversions
+
+    @step("mixed_unconstrained", inputs={"adata": anndata(reads=[X])})
+    def unconstrained(adata):
+        assert isinstance(adata.X, ad.abc.CSRDataset)
+        assert not conversions
+
+    @step("mixed_csr", inputs={"adata": anndata(reads=[X])})
+    def in_memory(adata):
+        assert accepts(adata.X, (SCIPY_CSR,))
+
+    register_implementation(backed, accepts={"adata": {X: CSR_DATASET}})
+    register_implementation(in_memory, accepts={"adata": {X: SCIPY_CSR}})
+    readers = [backed, unconstrained, in_memory, in_memory]
+    Plan({"cells": base}, [bind(fn) for fn in readers]).run()
+    assert len(conversions) == 1
+
+
+def test_chain_checks_existing_field_before_writing_an_overlay(base, tmp_path):
+    @step("typed_unmodified_overlay", inputs={"adata": anndata()}, outputs={"adata": anndata(writes=[["uns", "tag"]])})
+    def tag(adata):
+        adata.uns["tag"] = 1
+
+    @step("typed_unmodified_dense", inputs={"adata": anndata(reads=[X])})
+    def requires_dense(adata):
+        raise AssertionError("an incompatible step must not run")
+
+    register_implementation(requires_dense, accepts={"adata": {X: NUMPY}})
+    target = tmp_path / "overlay.zarr"
+    chain = Chain(
+        {
+            "first": Plan({"cells": base}, [bind(tag)], {"cells": target}),
+            "last": Plan({"cells": {"plan": "first"}}, [bind(requires_dense)]),
+        }
+    )
+    with pytest.raises(PlanError, match=r"plan 'last'.*scipy-csr.*numpy"):
+        chain.run()
+    assert not target.exists()
 
 
 @pytest.mark.parametrize("standalone", [False, True])

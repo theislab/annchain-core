@@ -1,12 +1,13 @@
 """AnnData field representations available to planning, from metadata alone."""
 
+from collections.abc import Callable, Iterator
+from typing import Any
+
 from annchain.types import (
-    CPU_ARRAYS,
     CSC_DATASET,
     CSR_DATASET,
     DASK_CSC,
     DASK_CSR,
-    DASK_FORMS,
     DASK_NUMPY,
     NUMPY,
     SCIPY_CSC,
@@ -15,7 +16,14 @@ from annchain.types import (
     ZARR_GROUP,
 )
 
-_CPU_FOR_DASK = dict(zip(DASK_FORMS, CPU_ARRAYS, strict=True))
+_CONVERSIONS: dict[str, tuple[str, Callable[[Any], Any]]] = {
+    DASK_NUMPY: (NUMPY, lambda value: value.compute()),
+    DASK_CSR: (SCIPY_CSR, lambda value: value.compute()),
+    DASK_CSC: (SCIPY_CSC, lambda value: value.compute()),
+    ZARR_ARRAY: (NUMPY, lambda value: value[...]),
+    CSR_DATASET: (SCIPY_CSR, lambda value: value.to_memory()),
+    CSC_DATASET: (SCIPY_CSC, lambda value: value.to_memory()),
+}
 _ARRAY_FORMS = {
     "array": (NUMPY, DASK_NUMPY, ZARR_ARRAY),
     "csr_matrix": (SCIPY_CSR, DASK_CSR, CSR_DATASET),
@@ -25,12 +33,16 @@ _STORED_ARRAY_FORMS = {item for forms in _ARRAY_FORMS.values() for item in forms
 
 
 def field_satisfies(form: str | None, accepted: tuple[str, ...]) -> bool:
-    """Whether a field reaches a reader as is or by computing its Dask blocks."""
-    return form is not None and (form in accepted or _CPU_FOR_DASK.get(form) in accepted)
+    """Whether the adapter can deliver a field to a reader."""
+    if not accepted or form in accepted:
+        return True
+    return form is not None and form in _CONVERSIONS and _CONVERSIONS[form][0] in accepted
 
 
-def compatible_dask_forms(accepted: tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(form for form in DASK_FORMS if field_satisfies(form, accepted))
+def conversions_to(accepted: tuple[str, ...]) -> Iterator[tuple[str, Callable[[Any], Any]]]:
+    for source, (target, convert) in _CONVERSIONS.items():
+        if target in accepted:
+            yield source, convert
 
 
 def choose_load_mode(

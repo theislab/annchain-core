@@ -66,7 +66,7 @@ def select(
 
 
 def _select_axis(adata, axis, indexer):
-    return (adata[indexer] if axis == "obs" else adata[:, indexer]).copy()
+    return (adata[indexer] if axis == "obs" else adata[:, indexer]).to_memory(copy=True)
 
 
 def _sort_fields(params):
@@ -92,4 +92,4 @@ def sort(adata, *, by: str | Sequence[str], axis: str = "obs"):
 @step("materialize", inputs={"adata": anndata(reads=ALL)}, outputs={"materialized": anndata(fields=same_as("adata"))})
 def materialize(adata):
     """The whole object as a new AnnData: written whole, not as an output store."""
-    return adata  # A whole-object read already owns a copy.
+    return adata.to_memory()
