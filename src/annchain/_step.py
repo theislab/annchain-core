@@ -159,6 +159,8 @@ class Step:
         if name not in self.implementations:
             _load_plugins()
         if name is None:
+            if len(self.implementations) == 0:
+                raise ValueError(f"{self.name} has no implementation")
             if len(self.implementations) != 1:
                 raise ValueError(f"{self.name} has the implementations {list(self.implementations)}; specify impl")
             name = next(iter(self.implementations))

@@ -254,3 +254,11 @@ def test_forms_are_checked_only_on_the_fields_read():
 def test_a_form_is_not_redefined_by_another_function():
     with pytest.raises(ValueError, match="form 'annchain:numpy' is already registered"):
         register_form("annchain:numpy", lambda value: True)
+
+
+def test_a_step_with_no_implementation_says_so():
+    @step("tests:unimplemented")
+    def unimplemented(bag: Bag): ...
+
+    with pytest.raises(ValueError, match="tests:unimplemented has no implementation"):
+        unimplemented.implementation()
