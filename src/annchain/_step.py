@@ -212,6 +212,8 @@ def step(
             if (old.__module__, old.__qualname__) != (fn.__module__, fn.__qualname__):  # a rerun notebook cell is fine
                 raise ValueError(f"step {name!r} is already registered by {old.__module__}.{old.__qualname__}")
         s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, check, stored)
+        if name in STEPS:  # declared again: its implementations, other packages' too, still hold
+            s.implementations.update(STEPS[name].implementations)
         functools.update_wrapper(s, fn)  # type: ignore[arg-type]
         STEPS[name] = s
         return s

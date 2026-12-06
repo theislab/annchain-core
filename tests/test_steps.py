@@ -262,3 +262,14 @@ def test_a_step_with_no_implementation_says_so():
 
     with pytest.raises(ValueError, match="tests:unimplemented has no implementation"):
         unimplemented.implementation()
+
+
+def test_declaring_a_step_again_keeps_its_implementations():
+    def declare():
+        @step("tests:again")
+        def again(bag: Bag): ...
+
+        return again
+
+    implementation(declare(), name="x", accepts={}, produces={})(lambda bag: None)
+    assert list(declare().implementations) == ["x"]
