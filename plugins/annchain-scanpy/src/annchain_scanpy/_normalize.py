@@ -4,8 +4,8 @@ from typing import Any
 
 import numpy as np
 
+from annchain import AnnDataPort, register_implementation, step
 from annchain._fields import Field, get, put
-from annchain._step import AnnDataPort, register_implementation, step
 from annchain.types import CPU_ARRAYS
 
 

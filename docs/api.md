@@ -12,14 +12,28 @@
     steps.add_split_labels
     steps.add_mask
     steps.add_materialized
-    steps.add_normalized
-    steps.add_pca
-    steps.add_zscore
-    steps.add_whitening
     steps.sort
     steps.select
     steps.load_anndata
     steps.materialize
+```
+
+## Scanpy-like steps
+
+The `annchain-scanpy` plugin, in `plugins/annchain-scanpy`, registers these through the `annchain.steps` entry
+points.
+
+```{eval-rst}
+.. module:: annchain_scanpy
+.. currentmodule:: annchain_scanpy
+
+.. autosummary::
+    :toctree: generated
+
+    add_normalized
+    add_pca
+    add_zscore
+    add_whitening
 ```
 
 ## Declaring steps

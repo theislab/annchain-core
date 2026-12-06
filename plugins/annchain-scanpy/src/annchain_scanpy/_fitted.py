@@ -10,8 +10,8 @@ import numpy as np
 import scipy.sparse as sp
 from fast_array_utils import types as fau
 
+from annchain import AnnDataPort, register_implementation, step
 from annchain._fields import Field, get, mask, put
-from annchain._step import AnnDataPort, register_implementation, step
 from annchain.types import CPU_ARRAYS, CSC_DATASET, CSR_DATASET, DASK_FORMS
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit

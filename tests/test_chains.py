@@ -372,7 +372,7 @@ def test_backed_named_embedding(adata, tmp_path):
 
 
 def test_step_rejects_wrong_mask_axis(adata):
-    from annchain.steps import add_zscore
+    from annchain_scanpy import add_zscore
 
     with pytest.raises(ValueError, match="mask_obs is a obs field"):
         add_zscore(adata, use=X, out=["layers", "z"], mask_obs=["var", "shared"])

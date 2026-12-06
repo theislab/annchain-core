@@ -4,7 +4,8 @@ A step declares the fields it reads and writes; the engine gives it only those a
 
 ```python
 import annchain
-from annchain.steps import add_mask, add_pca, add_split_labels
+from annchain.steps import add_mask, add_split_labels
+from annchain_scanpy import add_pca  # the annchain-scanpy plugin
 
 # in memory, like scanpy: written into the AnnData, checked
 add_split_labels(adata, group_by=["drug"], shared={"drug": "control"}, out=["obs", "split"])
