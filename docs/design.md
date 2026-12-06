@@ -18,10 +18,10 @@ In scope: data to data, through registered types (AnnData is `annchain.anndata`;
 
 ## 2. Types, fields and forms
 
-- **A type is a Python class.** `register_type(ad.AnnData, name="anndata:anndata", access=AnnDataFieldAccess())` names one
-  and gives the `FieldAccess` that makes it a type of fields. Any other class is **opaque**: checked with `isinstance` and
+- **A type is a Python class.** `register_type(ad.AnnData, name="anndata:anndata", handler=AnnDataFieldAccess())` names one
+  and gives the `FieldHandler` that makes it a type of fields. Any other class is **opaque**: checked with `isinstance` and
   passed whole. Plugins register types through the `annchain.types` entry points.
-- **`FieldAccess` is the only type protocol, and has no I/O**: `parse` (a field from the type's notation), `fields` (every
+- **`FieldHandler` is the only type protocol, and has no I/O**: `parse` (a field from the type's notation), `fields` (every
   field of a value and its element), `select` (a new value holding only some fields, arrays shared but read-only),
   `put` (add one). Loading and writing are steps (§3).
 - **A field is a tuple path**: `("obsm", "pca")`, `("layers", None)` for X. A prefix holds every field under it
@@ -32,7 +32,7 @@ In scope: data to data, through registered types (AnnData is `annchain.anndata`;
   `anndata:csr-dataset`. Implementations declare the forms they accept and produce per field; the planner checks every
   handoff and the engine checks the values.
 - **Collections are registered explicitly**: `register_type(dict[str, ad.AnnData], name="anndata:dict",
-  access=Collection(dict, ad.AnnData))`. A field of a collection is the member then the member's field; a field
+  handler=Collection(dict, ad.AnnData))`. A field of a collection is the member then the member's field; a field
   declared on the collection (`[obsm, pca]`) is that field of every member, and a missing one names the member. A step
   on one AnnData does not take a collection: running a step per member is a scatter, the workflow's job. Unregistered
   generics are opaque.

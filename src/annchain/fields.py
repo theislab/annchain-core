@@ -1,7 +1,7 @@
 """Fields: tuple paths into a value, such as ``("obsm", "pca")``.
 
 A prefix holds every field under it; :data:`ALL_FIELDS`, the empty path, is the whole value. A type made of fields is
-registered with a :class:`FieldAccess`, which parses, lists, selects and adds its fields.
+registered with a :class:`FieldHandler`, which parses, lists, selects and adds its fields.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ ALL_FIELDS: Field = ()
 """The empty path: the whole value. ``reads={"adata": [ALL_FIELDS]}`` reads all of it."""
 
 
-class FieldAccess(Protocol):
+class FieldHandler(Protocol):
     """What the engine needs of a type made of fields. No I/O: loading and writing are steps."""
 
     def parse(self, f: Any) -> Field:
@@ -36,7 +36,7 @@ class FieldAccess(Protocol):
 class Collection:
     """The fields of a list or dict of one fielded type, registered explicitly.
 
-    ``register_type(list[ad.AnnData], name="anndata:list", access=Collection(list, ad.AnnData))``. A field is the
+    ``register_type(list[ad.AnnData], name="anndata:list", handler=Collection(list, ad.AnnData))``. A field is the
     member (position or key) then the member's field. A field declared on the collection, such as ``[obsm, pca]``, is
     that field of every member: ``(EVERY_MEMBER, "obsm", "pca")``.
     """
@@ -45,10 +45,10 @@ class Collection:
         self.container, self.member = container, member
 
     @property
-    def _access(self) -> FieldAccess:
-        if (access := type_of(self.member).access) is None:
+    def _handler(self) -> FieldHandler:
+        if (handler := type_of(self.member).handler) is None:
             raise TypeError(f"{self.member.__qualname__} has no registered fields")
-        return access
+        return handler
 
     def _items(self, value: Any) -> Iterable[tuple[Any, Any]]:
         return value.items() if isinstance(value, dict) else enumerate(value)
@@ -59,11 +59,11 @@ class Collection:
 
     def parse(self, f: Any) -> Field:
         """The field of every member."""
-        return (EVERY_MEMBER, *self._access.parse(f))
+        return (EVERY_MEMBER, *self._handler.parse(f))
 
     def fields(self, value: Any) -> dict[Field, Any]:
         """Each member's fields, under its position or key."""
-        return {(m, *f): el for m, v in self._items(value) for f, el in self._access.fields(v).items()}
+        return {(m, *f): el for m, v in self._items(value) for f, el in self._handler.fields(v).items()}
 
     def select(self, value: Any, fields: Iterable[Field]) -> Any:
         """Each member with its fields among ``fields``; a missing field names the member."""
@@ -71,12 +71,12 @@ class Collection:
         out = {}
         for m, v in self._items(value):
             mine = [f[1:] for f in fields if len(f) == 0 or f[0] is EVERY_MEMBER or f[0] == m]
-            have = self._access.fields(v)
+            have = self._handler.fields(v)
             if lacking := [show(f) for f in missing(mine, have) if f]:
                 raise KeyError(f"[{m}] has no {lacking}")
-            out[m] = self._access.select(v, mine)
+            out[m] = self._handler.select(v, mine)
         return out if isinstance(value, dict) else [out[i] for i in range(len(value))]
 
     def put(self, value: Any, field: Field, element: Any) -> None:
         """Add ``element`` to the member ``field`` starts with."""
-        self._access.put(value[field[0]], field[1:], element)
+        self._handler.put(value[field[0]], field[1:], element)

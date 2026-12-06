@@ -54,11 +54,11 @@ Three things describe what a step gets, at two levels:
 
 ### 3.1 Types
 
-- A type is registered with `register_type(cls, name=..., access=...)`. `name` MUST be namespaced
+- A type is registered with `register_type(cls, name=..., handler=...)`. `name` MUST be namespaced
   (`anndata:anndata`); a class MUST NOT be registered under two names. `cls` may be a generic alias such as
   `list[ad.AnnData]`. A subclass of a registered class is of that type.
 
-- `access` is an object with the `FieldAccess` protocol (from `annchain.fields`), the only one a type implements:
+- `handler` is an object with the `FieldHandler` protocol (from `annchain.fields`), the only one a type implements:
   - `parse(f)`: a field from the type's notation, such as a JSON list; it raises on anything else;
   - `fields(value)`: every field of `value` and its element, without loading data;
   - `select(value, fields)`: a new value holding only `fields` (prefixes included), its arrays shared but read-only;
@@ -67,7 +67,7 @@ Three things describe what a step gets, at two levels:
   It MAY also define `holds(value)`, whether a value is of the type, for classes `isinstance` cannot check. The
   protocol does no I/O: loading and writing are steps.
 
-- A class registered without `access`, or not registered, is opaque: a step gets the value whole, and forms apply to
+- A class registered without `handler`, or not registered, is opaque: a step gets the value whole, and forms apply to
   the whole value. `pandas.DataFrame` is opaque.
 
 - When an annotation is not registered, the `annchain.types` entry points are loaded once, so a package can register
@@ -76,9 +76,9 @@ Three things describe what a step gets, at two levels:
 ### 3.2 Fields
 
 - A field is a tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field. `ALL_FIELDS`, the
-  empty tuple, is the whole value. `Field`, `ALL_FIELDS`, `FieldAccess` and `Collection` are in `annchain.fields`.
+  empty tuple, is the whole value. `Field`, `ALL_FIELDS`, `FieldHandler` and `Collection` are in `annchain.fields`.
 - **Collections** are registered explicitly:
-  `register_type(list[ad.AnnData], name="anndata:list", access=Collection(list, ad.AnnData))`, and the same for a
+  `register_type(list[ad.AnnData], name="anndata:list", handler=Collection(list, ad.AnnData))`, and the same for a
   `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member. A step on a
   collection gets the whole collection; the engine never runs a step once per member, and a step taking the member type refuses a
   collection. An error about a missing field names the member.

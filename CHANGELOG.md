@@ -19,8 +19,8 @@ and this project adheres to [Semantic Versioning][].
 - Implementations (`@annchain.implementation(step, name=, accepts=, produces=)`) declare the forms they take and make
   per field (`annchain:*` in-memory, dask and backed forms; `register_form` for more); a plan picks one with
   `impl:`. The planner checks every handoff, and the engine checks the values.
-- Types are Python classes registered with `register_type(cls, name=, access=)` (and the `annchain.types` entry
-  points). `annchain.fields.FieldAccess` (`parse`, `fields`, `select`, `put`) is the only type protocol; a step gets
+- Types are Python classes registered with `register_type(cls, name=, handler=)` (and the `annchain.types` entry
+  points). `annchain.fields.FieldHandler` (`parse`, `fields`, `select`, `put`) is the only type protocol; a step gets
   only the fields it reads, arrays shared read-only. Fields are tuple paths and a prefix holds what is under it. Other
   classes are opaque, passed whole. Collections of a fielded type are registered explicitly with `Collection`.
 - Load steps read `PathReference` inputs; their `stored=` hook gives their fields and forms at check time. Write steps

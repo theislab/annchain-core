@@ -1,7 +1,7 @@
 """Types and forms.
 
 A *type* is a Python class. :func:`register_type` names one and, for a type made of fields, gives the
-:class:`~annchain.fields.FieldAccess` that lists, selects and adds them. Any other class is *opaque*: a step gets the
+:class:`~annchain.fields.FieldHandler` that lists, selects and adds them. Any other class is *opaque*: a step gets the
 value whole. Fields are in :mod:`annchain.fields`.
 
 A *form* is a namespaced ID with a predicate, such as ``annchain:scipy-csr``: what an implementation accepts and
@@ -21,7 +21,7 @@ import numpy as np
 from fast_array_utils import types as fau
 
 if TYPE_CHECKING:
-    from annchain.fields import FieldAccess
+    from annchain.fields import FieldHandler
 
 
 @dataclass(frozen=True)
@@ -30,11 +30,11 @@ class Type:
 
     cls: Any
     name: str
-    access: FieldAccess | None = None
+    handler: FieldHandler | None = None
 
     def holds(self, value: Any) -> bool:
         """Whether ``value`` is of this type: checked by its fields if they can, else with ``isinstance``."""
-        if (holds := getattr(self.access, "holds", None)) is not None:
+        if (holds := getattr(self.handler, "holds", None)) is not None:
             return holds(value)
         try:
             return isinstance(value, self.cls)
@@ -46,16 +46,16 @@ TYPES: dict[type, Type] = {}
 _loaded = False
 
 
-def register_type(cls: Any, *, name: str, access: FieldAccess | None = None) -> Any:
+def register_type(cls: Any, *, name: str, handler: FieldHandler | None = None) -> Any:
     """Register class ``cls``, or a generic such as ``list[ad.AnnData]``, as type ``name``.
 
-    ``access`` for a type made of fields.
+    ``handler`` for a type made of fields.
     """
     if ":" not in name:
         raise ValueError("use a namespaced type name, such as 'anndata:anndata'")
     if cls in TYPES and TYPES[cls].name != name:
         raise ValueError(f"{cls.__qualname__} is already registered as {TYPES[cls].name!r}")
-    TYPES[cls] = Type(cls, name, access)
+    TYPES[cls] = Type(cls, name, handler)
     return cls
 
 

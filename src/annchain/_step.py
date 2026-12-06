@@ -39,7 +39,7 @@ from typing import Any
 
 from annchain._fieldpaths import show, under
 from annchain._types import FORMS, Target, Type, type_of
-from annchain.fields import ALL_FIELDS, Field, FieldAccess
+from annchain.fields import ALL_FIELDS, Field, FieldHandler
 
 STEPS: dict[str, Step] = {}
 
@@ -107,7 +107,7 @@ class Step:
             out[n] = self._hints[n]
         for what, given in (("reads", self.reads), ("writes", self.writes)):
             for n in given:
-                if type_of(out[n]).access is None:
+                if type_of(out[n]).handler is None:
                     raise TypeError(
                         f"step {self.name!r}: {what} names {n!r}, but {type_of(out[n]).name} has no registered "
                         "fields; is the package that registers it installed?"
@@ -115,9 +115,9 @@ class Step:
         for o, (cls, e) in self.outputs.items():
             if isinstance(e, same_as):
                 continue
-            if type_of(cls).access is not None and e is None:
+            if type_of(cls).handler is not None and e is None:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}; give (class, fields)")
-            if type_of(cls).access is None and e is not None:
+            if type_of(cls).handler is None and e is not None:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}, which has no fields")
         return out
 
@@ -317,11 +317,11 @@ def declare(
     chosen = s.implementation(impl)
     label = f"{s.name}/{chosen.name}"
 
-    entries: list[tuple[Any, FieldAccess | None]] = [
-        (e, type_of(s.inputs[n]).access) for n, e in (*s.reads.items(), *s.writes.items())
+    entries: list[tuple[Any, FieldHandler | None]] = [
+        (e, type_of(s.inputs[n]).handler) for n, e in (*s.reads.items(), *s.writes.items())
     ]
     entries += [
-        (e, type_of(cls).access) for cls, e in s.outputs.values() if e is not None and not isinstance(e, same_as)
+        (e, type_of(cls).handler) for cls, e in s.outputs.values() if e is not None and not isinstance(e, same_as)
     ]
     entries = [([e] if e == ALL_FIELDS or isinstance(e, str) or callable(e) else e, fs) for e, fs in entries]
     parsers = {e: fs for es, fs in entries for e in es if isinstance(e, str) and fs is not None}
@@ -355,18 +355,18 @@ def declare(
 
     types: dict[str, Type] = {n: type_of(a) for n, a in s.inputs.items()}
     reads = {
-        n: resolve(s.reads.get(n, ALL_FIELDS), t.access) if t.access is not None else (ALL_FIELDS,)
+        n: resolve(s.reads.get(n, ALL_FIELDS), t.handler) if t.handler is not None else (ALL_FIELDS,)
         for n, t in types.items()
     }
-    writes = {n: resolve(e, types[n].access) for n, e in s.writes.items()}
+    writes = {n: resolve(e, types[n].handler) for n, e in s.writes.items()}
     new = {
         o: (s.inputs[e.name], e)
         if isinstance(e, same_as)
-        else (cls, e if e is None else resolve(e, type_of(cls).access))
+        else (cls, e if e is None else resolve(e, type_of(cls).handler))
         for o, (cls, e) in s.outputs.items()
     }
 
-    def bind(spec: Any, ports: Mapping[str, tuple[FieldAccess | None, tuple[Field, ...] | None]], direction: str):
+    def bind(spec: Any, ports: Mapping[str, tuple[FieldHandler | None, tuple[Field, ...] | None]], direction: str):
         if callable(spec):
             spec = spec(params)
         if not isinstance(spec, Mapping):
@@ -398,12 +398,12 @@ def declare(
                         raise ValueError(f"{label}: conflicting forms for {port!r}.{show(k)}")
         return out
 
-    accepts = bind(chosen.accepts, {n: (t.access, reads[n]) for n, t in types.items()}, "accepts")
-    outs: dict[str, tuple[FieldAccess | None, tuple[Field, ...] | None]] = {
-        n: (types[n].access, w) for n, w in writes.items()
+    accepts = bind(chosen.accepts, {n: (t.handler, reads[n]) for n, t in types.items()}, "accepts")
+    outs: dict[str, tuple[FieldHandler | None, tuple[Field, ...] | None]] = {
+        n: (types[n].handler, w) for n, w in writes.items()
     }
     outs |= {
-        o: (type_of(c).access, None if e is None or isinstance(e, same_as) or ALL_FIELDS in e else e)
+        o: (type_of(c).handler, None if e is None or isinstance(e, same_as) or ALL_FIELDS in e else e)
         for o, (c, e) in new.items()
     }
     produces = bind(chosen.produces, outs, "produces")
