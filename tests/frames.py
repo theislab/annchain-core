@@ -1,6 +1,6 @@
 """A worked example of a type: pandas DataFrames, whose fields are columns, with a load, a write and a step.
 
-Only the public API: ``register_type`` with a field handler, ``step`` and ``implementation``, ``PathReference`` for
+Only the public API: ``register_type`` with a field handler, ``step`` and ``implementation``, ``InputPaths`` for
 the load and ``OutputPath`` for the write. The docs show this file.
 """
 
@@ -9,7 +9,7 @@ from typing import Any
 
 import pandas as pd
 
-from annchain import OutputPath, PathReference, implementation, register_type, step
+from annchain import InputPaths, OutputPath, implementation, register_type, step
 from annchain.fields import ALL_FIELDS, Field
 
 
@@ -35,13 +35,13 @@ class FrameFieldHandler:
 register_type(pd.DataFrame, name="example:frame", handler=FrameFieldHandler())
 
 
-def _columns(source: PathReference, *, fields) -> dict[Field, tuple[str, ...]]:
+def _columns(source: InputPaths, *, fields) -> dict[Field, tuple[str, ...]]:
     """The CSV's columns, from its header only: the planner checks a plan before any data is read."""
     return {(c,): () for c in pd.read_csv(source.path, nrows=0).columns}
 
 
 @step("example:read_csv", outputs={"frame": (pd.DataFrame, ["fields"])}, stored=_columns)
-def read_csv(source: PathReference, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+def read_csv(source: InputPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of a CSV file."""
 
 

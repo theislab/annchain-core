@@ -5,8 +5,8 @@ import json
 import numpy as np
 
 from annchain import (
+    InputPaths,
     OutputPath,
-    PathReference,
     implementation,
     register_type,
     step,
@@ -64,7 +64,7 @@ def _stored(source, *, fields):
 
 
 @step("tests:load", outputs={"bag": (Bag, ["fields"])}, stored=_stored)
-def load(source: PathReference, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+def load(source: InputPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """A bag from JSON files, ``fields`` of them."""
 
 

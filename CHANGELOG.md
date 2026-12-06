@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning][].
   points). `annchain.fields.FieldHandler` (`parse`, `fields`, `select`, `put`) is the only type protocol; a step gets
   only the fields it reads, arrays shared read-only. Fields are tuple paths and a prefix holds what is under it. Other
   classes are opaque, passed whole. Collections of a fielded type are registered explicitly with `CollectionHandler`.
-- Load steps read `PathReference` inputs; their `stored=` hook gives their fields and forms at check time. Write steps
+- Load steps read `InputPaths` inputs; their `stored=` hook gives their fields and forms at check time. Write steps
   take `OutputPath` parameters: a target is written once, and a plan's targets are published together once every step
   has run.
 - Plans (`annchain.Plan`) and chains of plans linked by paths (`annchain.Chain`, `plans:` in a chain file); the whole

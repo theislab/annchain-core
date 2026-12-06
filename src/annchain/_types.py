@@ -98,7 +98,7 @@ def forms_of(value: Any) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True)
-class PathReference:
+class InputPaths:
     """Paths bound to a step input; the step opens them. One path, or several read as one (a base and its stores)."""
 
     paths: tuple[Path, ...]

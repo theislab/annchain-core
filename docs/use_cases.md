@@ -38,12 +38,12 @@ PCA is scanpy’s on dask, so annchain needs no PCA of its own. A plan input bin
 in Python:
 
 ```python
-from annchain import PathReference, Plan
+from annchain import InputPaths, Plan
 from annchain_extra import load
 
 X = ["layers", None]
 plates = {
-    p: load(PathReference([f"plates/{p}.zarr", f"prep/{p}.labels.zarr"]), fields=[X, ["obs", "is_fit"]], lazy=[X])
+    p: load(InputPaths([f"plates/{p}.zarr", f"prep/{p}.labels.zarr"]), fields=[X, ["obs", "is_fit"]], lazy=[X])
     for p in ["plate1", "plate2"]
 }
 Plan(
@@ -73,7 +73,7 @@ The store is written for the stacked object, whose names are the plates’ cell 
 disk:
 
 ```python
-pcs = load(PathReference("prep/pca.zarr"), fields=[["obsm", "pca"], ["obs", "plate"]], backed=[["obsm", "pca"]])
+pcs = load(InputPaths("prep/pca.zarr"), fields=[["obsm", "pca"], ["obs", "plate"]], backed=[["obsm", "pca"]])
 ```
 
 - Exists: `add_split_labels`, `add_mask`, loads and writes, `concat` of a dict of plates, `add_pca` on lazy X
@@ -106,7 +106,7 @@ the write. `select` makes a new object, so the write takes all of it and the sto
 command loads it with X left on disk and builds its batches (geome’s tile loader) from it:
 
 ```python
-panel = load(PathReference("prep/panel.zarr"), backed=[["layers", None]])
+panel = load(InputPaths("prep/panel.zarr"), backed=[["layers", None]])
 ```
 
 - Exists: loads and writes, `select`, `add_normalized`, `add_pca`, `add_split_labels`, the chain.

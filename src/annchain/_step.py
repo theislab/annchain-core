@@ -168,7 +168,7 @@ def step(
     """Declare and register a step; see the module docs.
 
     ``check`` gets the bound parameters and raises on a bad combination, so the planner reports it before any data is
-    read. ``stored``, for a step reading paths (a load), gets the step's inputs as path references and its parameters,
+    read. ``stored``, for a step reading paths (a load), gets the step's inputs as input paths and its parameters,
     and returns the fields of its new output and their forms from metadata alone: the planner calls it on existing
     paths.
     """

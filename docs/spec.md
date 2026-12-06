@@ -29,7 +29,7 @@ What this document says about AnnData is the `annchain-extra` package’s.
 - **Step**: a registered contract: its data inputs and their types, the fields it reads and adds, its new outputs and
   its parameters (§5.1). **Implementation**: a named function that does the step's work, with the forms it accepts
   and produces (§5.2).
-- **Load step**: a step that takes paths (`PathReference` inputs) and returns a new object. **Write step**: a step
+- **Load step**: a step that takes paths (`InputPaths` inputs) and returns a new object. **Write step**: a step
   with an `OutputPath` parameter, a path it writes.
 - **Plan**: inputs and steps, run in memory in one process. **Chain**: plans in order, linked by paths: a later plan
   loads what an earlier plan writes. **Target**: a path a write step writes, its `OutputPath` parameter.
@@ -110,7 +110,7 @@ The engine knows no storage format: how a path is read or written is a step’s.
 
 - Data MUST enter a plan only through load steps and leave it only through write steps. The engine reads and writes no
   data itself.
-- A path reaches a step as a `PathReference`: one path, or several read as one. The step opens it, so how it is
+- A path reaches a step as a `InputPaths`: one path, or several read as one. The step opens it, so how it is
   opened is a step parameter.
 - A target MUST NOT exist when the plan is checked. Every target is written once and never changed. A plan MUST NOT
   write to its inputs.
@@ -150,7 +150,7 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   named like an input; a step adds fields to an input with `writes`.
 - `check` gets the bound parameters and raises on a bad combination, so the planner reports it before any data is
   read. `stored`, for a load step with one new
-  output, gets the step's inputs as path references and its parameters, and returns the fields of the new output and
+  output, gets the step's inputs as input paths and its parameters, and returns the fields of the new output and
   their forms from metadata alone.
 - Step names MUST be namespaced (`anndata:add_pca`). Registering a name twice from different functions MUST be
   refused. A package exposes its steps through the `annchain.steps` entry point group, each entry point named like
@@ -235,7 +235,7 @@ obs or var names have no effect: only the new fields are added back. 5 cannot be
 
 ### 6.2 Loading
 
-A load is any step that reads `PathReference` inputs and makes one new output. Its `stored` hook gets the paths
+A load is any step that reads `InputPaths` inputs and makes one new output. Its `stored` hook gets the paths
 and the step’s parameters, and returns the fields of that output and their forms, from metadata alone.
 
 - When the plan is checked, the planner calls `stored` on the paths that exist and checks the result: a field the load
@@ -286,7 +286,7 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 
 ### 8.1 Plans
 
-- A plan is `inputs` and `steps`. An input is a path, or a list of paths read as one (a `PathReference`), or, in
+- A plan is `inputs` and `steps`. An input is a path, or a list of paths read as one (a `InputPaths`), or, in
   Python, a value in memory. Relative paths, of inputs and targets, are relative to the plan file (in Python, to
   the plan's `folder`).
 - A plan step names its `step`, binds each data input to an object (`inputs`), MAY rename new outputs (`outputs`, by

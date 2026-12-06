@@ -25,7 +25,7 @@
 
     register_type
     register_form
-    PathReference
+    InputPaths
     OutputPath
 ```
 

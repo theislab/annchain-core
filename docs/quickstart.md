@@ -72,11 +72,11 @@ A workflow engine that stages files elsewhere replaces a plan’s inputs and tar
 Training code reads a base and its stores the same way, arrays left on disk:
 
 ```python
-from annchain import PathReference
+from annchain import InputPaths
 from annchain_extra import load
 
 adata = load(
-    PathReference(["data/cells.zarr", "prep/pca.zarr"]),
+    InputPaths(["data/cells.zarr", "prep/pca.zarr"]),
     fields=[["obsm", "pca"], ["obs", "split"]],
     backed=[["obsm", "pca"]],
 )

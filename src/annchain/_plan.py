@@ -23,7 +23,7 @@ import yaml
 from annchain._fieldpaths import show, under, within
 from annchain._run import call
 from annchain._step import BoundStep, Step, _path, _plain, bind, get_step
-from annchain._types import OutputPath, PathReference, RegisteredType, forms_of, type_of
+from annchain._types import InputPaths, OutputPath, RegisteredType, forms_of, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 Known = dict[Field, tuple[str, ...]]
@@ -80,9 +80,9 @@ class PlanStep:
 
 
 def _source(v: Any, folder: str | Path | None = None) -> Any:
-    """A plan input: a path or a list of them is a :class:`PathReference`, anything else a value."""
+    """A plan input: a path or a list of them is a :class:`InputPaths`, anything else a value."""
     if isinstance(v, str | Path) or (isinstance(v, list) and v and all(isinstance(p, str | Path) for p in v)):
-        return PathReference(_path(p, folder) for p in (v if isinstance(v, list) else [v]))
+        return InputPaths(_path(p, folder) for p in (v if isinstance(v, list) else [v]))
     return v
 
 
@@ -90,7 +90,7 @@ def _source(v: Any, folder: str | Path | None = None) -> Any:
 class _Obj:
     type: RegisteredType
     fields: Known
-    ref: PathReference | None = None
+    ref: InputPaths | None = None
     value: Any = None
     """An in-memory input, typed by what reads it: a list may be a ``list[ad.AnnData]``."""
 
@@ -128,7 +128,7 @@ class Plan:
     Parameters
     ----------
     inputs
-        Object name -> a path or a list of paths (a :class:`PathReference`, for a step that reads paths), or a value.
+        Object name -> a path or a list of paths (a :class:`InputPaths`, for a step that reads paths), or a value.
     steps
         :class:`PlanStep` objects, or their dicts as in ``chain.yml``.
     folder
@@ -161,7 +161,7 @@ class Plan:
 
         inputs = {}
         for k, v in self.inputs.items():
-            if not isinstance(v, PathReference):
+            if not isinstance(v, InputPaths):
                 raise ValueError(f"input {k!r} is an in-memory {type(v).__name__}; write it to a path first")
             inputs[k] = where(v.paths[0]) if len(v.paths) == 1 else [where(p) for p in v.paths]
         return {"inputs": inputs, "steps": [s.to_dict(where, self.folder) for s in self.steps]}
@@ -189,10 +189,10 @@ class Plan:
         errors: list[str] = []
         objs: dict[str, _Obj] = {}
         for name, src in self.inputs.items():
-            if isinstance(src, PathReference):
+            if isinstance(src, InputPaths):
                 if missing := [str(p) for p in src.paths if not p.exists() and p not in pending]:
                     errors.append(f"input {name!r}: {missing} do not exist, and no earlier plan writes them")
-                objs[name] = _Obj(type_of(PathReference), {ALL_FIELDS: ()}, src)
+                objs[name] = _Obj(type_of(InputPaths), {ALL_FIELDS: ()}, src)
             else:
                 objs[name] = _in_memory(type_of(type(src)), src)
         written: dict[Path, Known] = {}
@@ -321,7 +321,7 @@ def _stored(decl: BoundStep, inputs: list[_Obj], pending: Mapping[Path, Known]) 
     refs = []
     for obj in inputs:
         existing = tuple(p for p in obj.ref.paths if p.exists())  # type: ignore[union-attr]
-        refs.append(PathReference(existing) if existing else None)
+        refs.append(InputPaths(existing) if existing else None)
         for p in obj.ref.paths:  # type: ignore[union-attr]
             out |= pending.get(p, {}) if p not in existing else {}
     if all(r is not None for r in refs):

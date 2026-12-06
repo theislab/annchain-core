@@ -39,7 +39,7 @@ In scope: data to data, through registered types (AnnData and its steps are the 
 
 ## 3. Data on disk: load and write steps
 
-- Data enters a plan through a **load step**, a step reading a `PathReference` (the paths a plan input names). Its
+- Data enters a plan through a **load step**, a step reading a `InputPaths` (the paths a plan input names). Its
   `stored=` hook returns, from metadata only, the fields its output will have and their forms, so the planner checks
   the plan on what the files hold before anything is read.
 - Data leaves through a **write step**: a step with a parameter annotated `OutputPath`. The engine refuses a target that
@@ -156,7 +156,7 @@ steps:
   - {step: "anndata:write", inputs: {adata: adata}, target: prep/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
 ```
 
-An input is a path or a list of paths (a `PathReference`, for a load step) or, in Python, a value. Fields the plan adds
+An input is a path or a list of paths (a `InputPaths`, for a load step) or, in Python, a value. Fields the plan adds
 that no write step takes are **intermediates**: used in memory, never written (`obs/is_fit` above).
 
 **The planner** checks a plan before anything runs, from metadata and declarations only (no data is read):
@@ -272,7 +272,7 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
   rename, condition vocabularies, groups to hold out) and writes `chain.yml` with every value resolved. It takes the input
   paths and the output path from the user; running is always annchain's job. The written chain records exactly how the
   data was prepared and reruns without the project's code.
-- **Training commands** read a base and its stores with `annchain_extra.load(PathReference([base, *stores]),
+- **Training commands** read a base and its stores with `annchain_extra.load(InputPaths([base, *stores]),
   fields=[...], backed=[...])`, arrays left on disk for streaming.
 - **Notebook steps**: `@step` and `@implementation` in a notebook work for in-memory and Python runs. Exporting a chain that uses a step
   defined in `__main__` is flagged: it cannot rerun outside that session.
