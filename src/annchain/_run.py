@@ -106,7 +106,7 @@ def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outpu
             continue
         have = t.handler.fields(value)
         if isinstance(fields, same_fields_as):
-            want = type_of(s.inputs[fields.name]).handler.fields(values[fields.name]).keys()  # type: ignore[union-attr]
+            want = before[fields.name].keys()
             undeclared, lacking = have.keys() - want, want - have.keys()
         elif ALL_FIELDS in fields:
             undeclared, lacking = set(), set()

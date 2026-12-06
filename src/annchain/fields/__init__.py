@@ -22,7 +22,7 @@ ALL_FIELDS: Field = ()
 
 @dataclass(frozen=True)
 class same_fields_as:
-    """In a step's ``outputs``: a new output holding exactly the fields of input ``name``."""
+    """In a step's ``outputs``: a new output holding exactly the fields the step reads of input ``name``."""
 
     name: str
 

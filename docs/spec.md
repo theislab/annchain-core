@@ -146,8 +146,8 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   (`["varm", "{out[1]}"]`), a callable taking the parameters and returning fields, or `ALL_FIELDS`. Naming an opaque input
   in `reads` or `writes` MUST be refused.
 - `outputs` are **new outputs**, by name: an opaque class; `(class, fields)` for a fielded class, its fields given as in
-  `reads`; or `same_fields_as(input)`, a new object with exactly the fields of that input. A new output MUST NOT be
-  named like an input; a step adds fields to an input with `writes`.
+  `reads`; or `same_fields_as(input)`, a new object with exactly the fields the step reads of that input. A new output
+  MUST NOT be named like an input; a step adds fields to an input with `writes`.
 - `check` gets the bound parameters and raises on a bad combination, so the planner reports it before any data is
   read. `stored`, for a load step with one new
   output, gets the step's inputs as input paths and its parameters, and returns the fields of the new output and

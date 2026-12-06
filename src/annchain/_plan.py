@@ -292,7 +292,7 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
             have = {ALL_FIELDS: _forms(ALL_FIELDS, produced)}
         elif isinstance(fields, same_fields_as):
             have = (
-                {f: _forms(f, produced) for f in bound[fields.name].fields}
+                {f: _forms(f, produced) for f in _expand(decl.reads[fields.name], bound[fields.name])}
                 if fields.name in bound
                 else {ALL_FIELDS: ()}
             )

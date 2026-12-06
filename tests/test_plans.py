@@ -406,3 +406,22 @@ def test_outputs_published_before_one_fails_are_removed(tmp_path, monkeypatch):
         plan.run()
     assert not a.exists()
     assert list(b.iterdir()) == []
+
+
+@step("tests:copy_read", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
+def copy_read(bag: Bag):
+    """A new bag of the fields read: ``a``."""
+
+
+@implementation(copy_read, name="py", accepts={}, produces={})
+def _copy_read(bag):
+    return Bag(bag)
+
+
+def test_a_same_fields_output_has_the_fields_read(bag):
+    assert set(copy_read(bag)) == {("a",)}
+    plan = Plan(
+        {"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, save_step("o.json", [["m", "x"]], "copy")]
+    )
+    with pytest.raises(PlanError, match=r"reads \['\[m, x\]'\] of 'copy'"):
+        plan.check()
