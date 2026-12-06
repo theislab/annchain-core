@@ -42,6 +42,7 @@ dev = [
 ]
 test = [
   "coverage>=7.10",
+  "pandas",
   "pytest",
   "scipy",
 ]
@@ -56,6 +57,7 @@ doc = [
 ]
 typecheck = [
   "mypy",
+  "pandas-stubs",
   "scipy-stubs",
   "types-pyyaml",
 ]
