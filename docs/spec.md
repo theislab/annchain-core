@@ -82,11 +82,10 @@ Three things describe what a step gets, at two levels:
   `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member. A step on a
   collection gets the whole collection; the engine never runs a step once per member, and a step taking the member type refuses a
   collection. An error about a missing field names the member.
-- **AnnData** (`annchain-anndata`): a field is `anndata.acc`'s JSON list `[slot, key]`, `slot` one of `obs`, `var`,
+- **AnnData** (`annchain-anndata`): a field is a JSON list `[slot, key]`, `slot` one of `obs`, `var`,
   `obsm`, `varm`, `obsp`, `varp`, `layers`, `uns`, and `key` a non-empty string, or `null` with `layers` only,
-  meaning X. `[slot]` is every field of that slot. In chain files and on the command line (both YAML) a field MUST be
-  a list; in Python an `anndata.acc` reference MAY be given instead, and a reference into part of an element
-  (`A.obsm["pca"][:, 0]`) means the whole element. A string such as `"obsm.pca"` MUST be refused.
+  meaning X. `[slot]` is every field of that slot. A field MUST be a list (a tuple in Python too); a string such as
+  `"obsm.pca"` or an `anndata.acc` reference MUST be refused.
 - An **array element** is an AnnData element that is an array (numpy, scipy sparse, dask, zarr, a sparse dataset):
   X, a layer, or an `obsm`, `varm`, `obsp` or `varp` entry. Every other element (`obs` and `var` columns, `uns`
   entries, DataFrames under `obsm`) is a **metadata element**.

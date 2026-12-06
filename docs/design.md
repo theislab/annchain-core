@@ -26,9 +26,8 @@ plugin). Out of scope, as the project’s own commands reading annchain outputs:
   `put` (add one). Loading and writing are steps (§3).
 - **A field is a tuple path**: `("obsm", "pca")`, `("layers", None)` for X. A prefix holds every field under it
   (`("obsm",)`), and `ALL_FIELDS`, the empty path, is the whole value. Each type parses its own notation; AnnData's is
-  `anndata.acc`'s JSON list, in decorators, `chain.yml`, the command line (`--set out='[obsm, pca]'`) and Nextflow
-  params. In Python an `anndata.acc` reference (`A.obsm["pca"]`) is also accepted. Strings like `"obsm.pca"` are
-  refused.
+  a JSON list, in decorators, `chain.yml`, the command line (`--set out='[obsm, pca]'`) and Nextflow
+  params, and in Python as a list or tuple. Strings like `"obsm.pca"` and `anndata.acc` references are refused.
 - **A form** is a namespaced ID with a predicate on a value: `annchain:scipy-csr`, `annchain:dask-numpy`,
   `anndata:csr-dataset`. Implementations declare the forms they accept and produce per field; the planner checks every
   handoff and the engine checks the values.

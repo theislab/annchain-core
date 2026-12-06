@@ -15,8 +15,8 @@ import anndata as ad
 from scipy.sparse import csr_matrix
 
 from annchain import implementation, step
-from annchain_anndata import X
 
+X = ("layers", None)
 FILTERED = ("layers", "filtered")
 
 
