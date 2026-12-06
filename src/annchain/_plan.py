@@ -24,7 +24,7 @@ from annchain._run import call
 from annchain._step import Declaration, Step, _path, _plain, declare, get_step, same_as
 from annchain.types import ALL, ANY, Field, PathReference, Target, Type, forms_of, show, type_of, within
 
-Fields = dict[Field, tuple[str, ...]]
+Known = dict[Field, tuple[str, ...]]
 """What the planner knows of an object: its fields and their possible forms (``()``: unknown)."""
 
 
@@ -87,7 +87,7 @@ def _source(v: Any, folder: str | Path | None = None) -> Any:
 @dataclass
 class _Obj:
     type: Type
-    fields: Fields
+    fields: Known
     ref: PathReference | None = None
     value: Any = None
     """An in-memory input, typed by what reads it: a list may be a ``list[ad.AnnData]``."""
@@ -98,7 +98,7 @@ def _in_memory(t: Type, value: Any) -> _Obj:
     return _Obj(t, {f: forms_of(el) for f, el in fields.items()}, value=value)
 
 
-def _has(fields: Fields, f: Field) -> bool:
+def _has(fields: Known, f: Field) -> bool:
     """Whether ``f`` is among ``fields``, or may be: ``ALL`` among them means the fields are unknown."""
     return f == ALL or ALL in fields or any(within(h, f) for h in fields)
 
@@ -179,7 +179,7 @@ class Plan:
             raise PlanError("\n".join(errors))
         return decls
 
-    def _simulate(self, pending: Mapping[Path, Fields]) -> tuple[list[Declaration], list[str], dict[Path, Fields]]:
+    def _simulate(self, pending: Mapping[Path, Known]) -> tuple[list[Declaration], list[str], dict[Path, Known]]:
         """Walk the plan on what is known of its inputs.
 
         ``pending`` are paths earlier plans will write, with their fields. Returns the bound steps, every problem, and
@@ -194,7 +194,7 @@ class Plan:
                 objs[name] = _Obj(type_of(PathReference), {ALL: ()}, src)
             else:
                 objs[name] = _in_memory(type_of(type(src)), src)
-        written: dict[Path, Fields] = {}
+        written: dict[Path, Known] = {}
         decls = []
         for i, s in enumerate(self.steps, 1):
             try:
@@ -235,7 +235,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
     if len(set(outs)) != len(outs):
         errors.append("binds two outputs to one object")
     if clash := sorted(set(outs) & set(objs)):
-        errors.append(f"new objects {clash} would take names in use; a name means one object, give it another")
+        errors.append(f"new objects {clash} would reuse names in use")
     bound: dict[str, _Obj] = {}
     for inp, annotation in st.inputs.items():
         name = s.inputs.get(inp)
@@ -265,7 +265,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
                 if within(f, sel) and forms and ANY not in accepted and not set(forms) & set(accepted):
                     errors.append(f"input {inp!r}: {name!r}{show(f) if f else ''} is {forms}, expected {accepted}")
 
-    stored: Fields | None = None
+    stored: Known | None = None
     if st.stored is not None and len(bound) == len(st.inputs):
         try:
             stored = _stored(decl, [bound[i] for i in st.inputs], pending)
@@ -294,7 +294,10 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
         elif path in pending or path in written:
             errors.append(f"{k}: {path} is written twice")
         fields = {
-            f: () for i, obj in bound.items() if type_of(st.inputs[i]).fields for f in _expand(decl.reads[i], obj)
+            f: ()
+            for i, obj in bound.items()
+            if type_of(st.inputs[i]).fields is not None
+            for f in _expand(decl.reads[i], obj)
         }
         written[path] = fields or {ALL: ()}
     return errors
@@ -305,11 +308,11 @@ def _expand(reads: tuple[Field, ...], obj: _Obj) -> list[Field]:
     return [h for h in obj.fields if any(within(h, r) for r in reads)]
 
 
-def _stored(decl: Declaration, inputs: list[_Obj], pending: Mapping[Path, Fields]) -> Fields | None:
+def _stored(decl: Declaration, inputs: list[_Obj], pending: Mapping[Path, Known]) -> Known | None:
     """The fields a load's output will have: from ``stored`` on existing paths, and from earlier plans' targets."""
     if any(obj.ref is None for obj in inputs):
         return None
-    out: Fields = {}
+    out: Known = {}
     refs = []
     for obj in inputs:
         existing = tuple(p for p in obj.ref.paths if p.exists())  # type: ignore[union-attr]
@@ -392,7 +395,7 @@ class Chain:
             return {only: self.plans[only].check()}
         errors: list[str] = []
         out: dict[str, list[Declaration]] = {}
-        pending: dict[Path, Fields] = {}
+        pending: dict[Path, Known] = {}
         for name, plan in self.plans.items():
             decls, problems, written = plan._simulate(pending)
             errors += [f"plan {name!r}: {e}" for e in problems]

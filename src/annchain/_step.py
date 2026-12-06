@@ -354,7 +354,7 @@ def declare(
         return tuple(dict.fromkeys(out))
 
     types: dict[str, Type] = {n: type_of(a) for n, a in s.inputs.items()}
-    reads = {n: resolve(s.reads.get(n, ()), t.fields) if t.fields else (ALL,) for n, t in types.items()}
+    reads = {n: resolve(s.reads.get(n, ALL), t.fields) if t.fields is not None else (ALL,) for n, t in types.items()}
     writes = {n: resolve(e, types[n].fields) for n, e in s.writes.items()}
     new = {
         o: (s.inputs[e.name], e)
