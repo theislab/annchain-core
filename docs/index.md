@@ -18,6 +18,7 @@ design.md
 :maxdepth: 1
 
 typed_implementations.md
+new_type.md
 notebooks/example
 ```
 
