@@ -7,8 +7,9 @@ import pytest
 import toy
 from toy import Bag
 
-from annchain import ANY, Chain, PathReference, Plan, PlanError, PlanStep, Target, implementation, step
+from annchain import ANY, Chain, PathReference, Plan, PlanError, PlanStep, Target, implementation, same_as, step
 from annchain._cli import main
+from annchain.types import SCIPY_CSR
 
 
 def load(source="raw", **params):
@@ -145,6 +146,21 @@ def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
     c.plans["use"].steps[1] = PlanStep.from_dict(double(["zz"], ["c"]))
     with pytest.raises(PlanError, match=r"plan 'use': step 2 .*reads \['\[zz\]'\]"):
         c.check()
+
+
+def test_a_same_as_output_has_the_forms_its_implementation_produces(bag):
+    @step("tests:copy", outputs={"copy": same_as("bag")})
+    def copy(bag: Bag): ...
+
+    @step("tests:sparse_only", reads={"bag": [["a"]]})
+    def sparse_only(bag: Bag): ...
+
+    implementation(copy, name="x", accepts=ANY, produces=ANY)(lambda bag: None)
+    implementation(sparse_only, name="x", accepts={"bag": {("a",): SCIPY_CSR}}, produces=ANY)(lambda bag: None)
+    reader = {"step": sparse_only, "inputs": {"bag": "copy"}}
+    Plan({"bag": bag}, [{"step": copy, "inputs": {"bag": "bag"}}, reader]).check()  # a copy may be in any form
+    with pytest.raises(PlanError, match="expected"):
+        Plan({"copy": bag}, [reader]).check()
 
 
 def test_a_step_taking_the_whole_value_keeps_what_earlier_steps_added(bag):

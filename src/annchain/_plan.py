@@ -276,7 +276,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
         if t.fields is None:
             have = {ALL: _forms(ALL, produced)}
         elif isinstance(fields, same_as):
-            have = dict(bound[fields.name].fields) if fields.name in bound else {ALL: ()}
+            have = {f: _forms(f, produced) for f in bound[fields.name].fields} if fields.name in bound else {ALL: ()}
         elif stored is not None:
             if missing := [show(f) for f in fields if not _has(stored, f)]:
                 errors.append(f"output {o!r}: {missing} are not stored")
