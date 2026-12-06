@@ -20,7 +20,7 @@ from typing import Any
 
 import yaml
 
-from annchain._fieldpaths import show, under, within
+from annchain._fieldpaths import missing, show, under, within
 from annchain._run import call
 from annchain._step import BoundStep, Step, _path, _plain, bind, get_step
 from annchain._types import InputPaths, OutputPath, RegisteredType, forms_of, type_of
@@ -105,7 +105,7 @@ def _in_memory(t: RegisteredType, value: Any) -> _Obj:
 
 def _has(fields: Known, f: Field) -> bool:
     """Whether ``f`` is among ``fields``, or may be: ``ALL_FIELDS`` among them means the fields are unknown."""
-    return f == ALL_FIELDS or ALL_FIELDS in fields or any(within(h, f) for h in fields)
+    return f == ALL_FIELDS or ALL_FIELDS in fields or not missing([f], fields)
 
 
 def _forms(f: Field, produced: Mapping[Field, tuple[str, ...]]) -> tuple[str, ...]:
@@ -258,8 +258,11 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
             continue
         bound[inp] = obj
         if want.handler is not None:
-            if missing := [show(f) for f in decl.reads[inp] if not _has(obj.fields, f)]:
-                errors.append(f"reads {missing} of {name!r}, which no input or earlier step provides")
+            lacking = (
+                [] if ALL_FIELDS in obj.fields else missing([f for f in decl.reads[inp] if f != ALL_FIELDS], obj.fields)
+            )
+            if lacking:
+                errors.append(f"reads {list(map(show, lacking))} of {name!r}, which no input or earlier step provides")
             ws = decl.writes.get(inp, ())
             if clash := [show(w) for w in ws if any(within(h, w) or (h and within(w, h)) for h in obj.fields)]:
                 errors.append(f"would overwrite {clash} of {name!r}")
@@ -286,8 +289,8 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
                 else {ALL_FIELDS: ()}
             )
         elif stored is not None:
-            if missing := [show(f) for f in fields if not _has(stored, f)]:
-                errors.append(f"output {o!r}: {missing} are not stored")
+            if absent := [show(f) for f in fields if not _has(stored, f)]:
+                errors.append(f"output {o!r}: {absent} are not stored")
             have = {h: forms for h, forms in stored.items() if under(h, fields)}
         else:
             have = {f: _forms(f, produced) for f in fields}

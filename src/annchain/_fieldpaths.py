@@ -17,9 +17,21 @@ def under(f: tuple, prefixes: Iterable[tuple]) -> bool:
 
 
 def missing(wanted: Iterable[tuple], have: Iterable[tuple]) -> list[tuple]:
-    """The fields of ``wanted`` with none of ``have`` under them."""
+    """The fields of ``wanted`` with none of ``have`` under them; ``[*, f]`` lacking is ``[m, f]`` per member ``m``."""
     have = list(have)
-    return [w for w in wanted if not any(within(h, w) for h in have)]
+    return [m for w in wanted for m in _lacking(w, have)]
+
+
+def _lacking(w: tuple, have: list[tuple]) -> list[tuple]:
+    if EVERY_MEMBER not in w:
+        return [] if any(within(h, w) for h in have) else [w]
+    i = w.index(EVERY_MEMBER)
+    if any(within(h, w) and h[i] is EVERY_MEMBER for h in have):
+        return []
+    members = dict.fromkeys(h[i] for h in have if len(h) > i and h[i] is not EVERY_MEMBER and within(h[:i], w[:i]))
+    if not members:
+        return [w]
+    return [f for m in members for f in _lacking((*w[:i], m, *w[i + 1 :]), have)]
 
 
 def outside(have: Iterable[tuple], declared: Iterable[tuple]) -> list[tuple]:

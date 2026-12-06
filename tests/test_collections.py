@@ -38,8 +38,8 @@ def test_a_field_declared_on_a_collection_is_that_field_of_every_member():
     ].tolist() == [0, 1]
 
 
-def test_an_error_names_the_member():
-    with pytest.raises(KeyError, match=r"\[1\] has no \['\[a\]'\]"):
+def test_a_member_field_must_be_on_every_member():
+    with pytest.raises(PlanError, match=r"reads \['\[1, a\]'\] of 'bags'"):
         total_each([Bag({("a",): np.ones(2)}), Bag({("z",): np.ones(2)})])
 
 
@@ -55,6 +55,21 @@ def test_the_planner_follows_member_fields():
     )
     with pytest.raises(PlanError, match=r"would overwrite \['\[\*, total\]'\]"):
         plan.check()
+
+
+@step("tests:total_first", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
+def total_first(bags: list[Bag]):
+    """Declares ``total`` of every member, writes only the first."""
+
+
+@implementation(total_first, name="numpy", accepts={}, produces={})
+def _total_first(bags):
+    bags[0]["total",] = np.ones(1)
+
+
+def test_a_member_field_written_on_one_member_is_refused():
+    with pytest.raises(ValueError, match=r"did not write \['\[1, total\]'\]"):
+        total_first([Bag({("a",): np.ones(2)}), Bag({("a",): np.ones(2)})])
 
 
 def test_a_member_named_star_is_one_member():
