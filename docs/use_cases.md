@@ -39,7 +39,7 @@ in Python:
 
 ```python
 from annchain import PathReference, Plan
-from annchain.anndata import load
+from annchain_extra import load
 
 X = ["layers", None]
 plates = {

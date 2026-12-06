@@ -63,7 +63,7 @@ Implementation names are per step; a package adding one to another package’s s
 
 ```python
 from annchain import PathReference
-from annchain.anndata import load
+from annchain_extra import load
 
 adata = load(PathReference("cells.zarr"), fields=[X])
 add_filtered(adata, impl="scipy")

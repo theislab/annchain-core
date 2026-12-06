@@ -19,9 +19,8 @@ Chained steps that declare the fields they read and write, checked as a whole be
   nothing overwritten, no unknown parameter.
 - The same step runs in Python (in memory, like scanpy), from the `annchain` command, or as a workflow task.
 
-Types are registered: `annchain.anndata` makes AnnData a type whose fields are JSON lists (`[obsm, pca]`,
-`[layers, null]` for X), with its load, write, select, sort and concat steps. Analysis steps are plugins, such as
-`annchain-extra`.
+Types and steps are registered by plugins: `annchain-extra` makes AnnData a type whose fields are JSON lists
+(`[obsm, pca]`, `[layers, null]` for X), with its load, write, select, sort, concat and analysis steps.
 
 ```bash
 annchain chain --input cells=data/cells.zarr \

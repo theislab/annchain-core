@@ -12,8 +12,7 @@ Steps on data that **declare what they read and add, and add only that, never ch
 workflows that are checked as a whole before anything runs. One declaration serves Python (in memory), the command line
 and Nextflow.
 
-In scope: data to data, through registered types (AnnData is `annchain.anndata`; its analysis steps are the
-`annchain-extra` plugin). Out of scope, as the project’s own commands reading annchain outputs: **training** (writes model folders) and
+In scope: data to data, through registered types (AnnData and its steps are the `annchain-extra` plugin). Out of scope, as the project’s own commands reading annchain outputs: **training** (writes model folders) and
 **plots and reports**.
 
 ## 2. Types, fields and forms
@@ -124,8 +123,7 @@ into its model folder.
 
 ## 5. AnnData steps
 
-`load`, `write`, `select`, `sort` and `concat` are in `annchain.anndata`; the others are the `annchain-extra`
-package:
+The `annchain-extra` package registers them:
 
   | step                                     | does                                                                                                                                                                                                                                                                                              |
   | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -274,7 +272,7 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
   rename, condition vocabularies, groups to hold out) and writes `chain.yml` with every value resolved. It takes the input
   paths and the output path from the user; running is always annchain's job. The written chain records exactly how the
   data was prepared and reruns without the project's code.
-- **Training commands** read a base and its stores with `annchain.anndata.load(PathReference([base, *stores]),
+- **Training commands** read a base and its stores with `annchain_extra.load(PathReference([base, *stores]),
   fields=[...], backed=[...])`, arrays left on disk for streaming.
 - **Notebook steps**: `@step` and `@implementation` in a notebook work for in-memory and Python runs. Exporting a chain that uses a step
   defined in `__main__` is flagged: it cannot rerun outside that session.

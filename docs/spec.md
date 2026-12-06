@@ -16,8 +16,7 @@ fast-array-utils and dask. Where this document leaves something to those librari
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Section 9.2 is not normative.
 Appendix A lists the choices this draft makes.
 
-What this document says about AnnData is `annchain.anndata`’s; its analysis steps are the `annchain-extra`
-package’s.
+What this document says about AnnData is the `annchain-extra` package’s.
 
 ## 2. Terms
 
@@ -83,7 +82,7 @@ Three things describe what a step gets, at two levels:
   for a `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member. A step on a
   collection gets the whole collection; the engine never runs a step once per member, and a step taking the member type refuses a
   collection. An error about a missing field names the member.
-- **AnnData** (`annchain.anndata`): a field is a JSON list `[slot, key]`, `slot` one of `obs`, `var`,
+- **AnnData** (`annchain-extra`): a field is a JSON list `[slot, key]`, `slot` one of `obs`, `var`,
   `obsm`, `varm`, `obsp`, `varp`, `layers`, `uns`, and `key` a non-empty string, or `null` with `layers` only,
   meaning X. `[slot]` is every field of that slot. A field MUST be a list (a tuple in Python too); a string such as
   `"obsm.pca"` or an `anndata.acc` reference MUST be refused.
@@ -91,7 +90,7 @@ Three things describe what a step gets, at two levels:
   X, a layer, or an `obsm`, `varm`, `obsp` or `varp` entry. Every other element (`obs` and `var` columns, `uns`
   entries, DataFrames under `obsm`) is a **metadata element**.
 - A mask is an `obs` or `var` field of numpy dtype `bool`. The implementation taking it MUST refuse anything else,
-  pandas' nullable `boolean` included (`annchain.anndata`'s `mask` helper does). The planner does not check it.
+  pandas' nullable `boolean` included (`annchain-extra`'s `mask` helper does). The planner does not check it.
 
 ### 3.3 Forms
 
@@ -101,7 +100,7 @@ Three things describe what a step gets, at two levels:
   "annchain:scipy-csr")}}`. An unknown ID MUST be refused when the step is bound.
 - Built-in forms: `annchain:numpy`, `annchain:scipy-csr`, `annchain:scipy-csc` (matrix or array) in memory;
   `annchain:dask-numpy`, `annchain:dask-scipy-csr`, `annchain:dask-scipy-csc`, dask arrays of numpy, CSR or CSC
-  blocks; `annchain:zarr-array`. `annchain.anndata` adds `anndata:csr-dataset` and `anndata:csc-dataset`, anndata's
+  blocks; `annchain:zarr-array`. `annchain-extra` adds `anndata:csr-dataset` and `anndata:csc-dataset`, anndata's
   backed sparse datasets.
 - Forms are checked per field: an implementation's forms for a field apply to every element under it.
 

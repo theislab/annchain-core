@@ -30,8 +30,8 @@ and this project adheres to [Semantic Versioning][].
   chain is checked before any plan runs. Reruns and provenance are the workflow's (`annchain chain --plan` per task,
   `--input` / `--target` for staged files).
 - The `annchain` command: `decl`, `check`, `chain` (from a file or inline) and `list`.
-- `annchain.anndata`: the `anndata:anndata` type and its fields (JSON lists), `anndata:load` (each field in memory,
-  lazy or backed), `anndata:write`, `anndata:select`, `anndata:sort` and `anndata:concat`. The analysis steps
-  (`materialize`, `add_materialized`, `add_split_labels`, `add_mask`, `add_normalized` and `add_pca` (scanpy),
-  `add_zscore` (scikit-learn), `add_whitening`) and `zarrs` implementations of load and write are the separate
-  `annchain-extra` package.
+- AnnData is the separate `annchain-extra` package: the `anndata:anndata` type and its fields (JSON lists),
+  `anndata:load` (each field in memory, lazy or backed) and `anndata:write`, each with an `anndata` and a `zarrs`
+  implementation, and the steps `select`, `sort`, `concat`, `materialize`, `add_materialized`, `add_split_labels`,
+  `add_mask`, `add_normalized` and `add_pca` (scanpy), `add_zscore` (scikit-learn) and `add_whitening`. The core
+  depends on neither anndata, pandas nor scanpy.

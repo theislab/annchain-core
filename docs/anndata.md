@@ -1,18 +1,17 @@
 # AnnData
 
-`annchain.anndata` registers AnnData as the `anndata:anndata` type (and `anndata:list`, `anndata:dict` for
-collections). A field is a JSON list: `[obsm, pca]`, `[layers, null]` for X, `[obsm]` for every obsm field. It adds
-the steps that load, write and reshape AnnData:
+The [annchain-extra](https://github.com/theislab/annchain-extra) package registers AnnData as the `anndata:anndata`
+type (and `anndata:list`, `anndata:dict` for collections). A field is a JSON list: `[obsm, pca]`, `[layers, null]` for
+X, `[obsm]` for every obsm field. It adds the steps that load, write and reshape AnnData:
 
 - `anndata:load` and `anndata:write`, below;
 - `anndata:select`: the rows or columns a boolean `mask` field or a `names` list picks, optionally renamed;
 - `anndata:sort`: ordered by obs (or var) columns, ties in input order;
 - `anndata:concat`: a dict of AnnData stacked along obs, a label column naming each row's member.
 
-Analysis steps (`anndata:add_pca`, `anndata:add_split_labels` and others) are the
-[annchain-extra](https://github.com/theislab/annchain-extra) package. It also adds `zarrs` implementations of
-`anndata:load` and `anndata:write`, which read and write with the zarrs codec pipeline; with it installed, a plan names
-the implementation of each load and write (`impl: anndata` or `impl: zarrs`).
+and analysis steps (`anndata:add_pca`, `anndata:add_split_labels` and others). `anndata:load` and `anndata:write`
+each have an `anndata` and a `zarrs` implementation (zarrs’ codec pipeline), so a plan names one (`impl: anndata` or
+`impl: zarrs`).
 
 ## Load and write
 

@@ -1,8 +1,8 @@
 # Quickstart
 
 A step declares the fields it reads and adds; the engine gives it only those, read-only, and keeps only what it
-declared. AnnData’s load, write, select, sort and concat are in `annchain.anndata`; the analysis steps are the
-`annchain-extra` package.
+declared. AnnData, its load, write, select, sort and concat, and the analysis steps are the `annchain-extra`
+package.
 
 ```python
 from annchain_extra import add_mask, add_pca, add_split_labels
@@ -73,7 +73,7 @@ Training code reads a base and its stores the same way, arrays left on disk:
 
 ```python
 from annchain import PathReference
-from annchain.anndata import load
+from annchain_extra import load
 
 adata = load(
     PathReference(["data/cells.zarr", "prep/pca.zarr"]),
