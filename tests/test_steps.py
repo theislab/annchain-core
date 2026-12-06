@@ -203,3 +203,16 @@ def test_declaration_resolves_parameters_and_templates():
         declare(templates, {})
     with pytest.raises(TypeError, match="takes no parameter"):
         declare(templates, {"out": ["x"], "typo": 1})
+
+
+def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
+    def nonempty(p):
+        if len(p["keys"]) == 0:
+            raise ValueError("keys is empty")
+
+    @step("tests:formatted", reads={"bag": [["{keys[0]}"]]}, check=nonempty)
+    def formatted(bag: Bag, *, keys: tuple[str, ...]): ...
+
+    implementation(formatted, name="x", accepts=ANY, produces=ANY)(lambda bag, *, keys: None)
+    with pytest.raises(ValueError, match="keys is empty"):
+        declare(formatted, {"keys": ()})

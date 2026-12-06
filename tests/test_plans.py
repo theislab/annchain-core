@@ -251,3 +251,8 @@ def _(bag):
 
 def test_a_path_reference_made_by_hand_takes_strings(stored):
     assert set(toy.load(PathReference(str(stored)))) == {("a",), ("m", "x")}
+
+
+def test_a_target_may_be_given_as_a_target(bag, tmp_path):
+    toy.save(bag, target=Target(tmp_path / "o.json"), fields=[["a"]])
+    assert read(tmp_path / "o.json") == {"a": [0.0, 1.0, 2.0]}

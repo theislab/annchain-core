@@ -320,9 +320,11 @@ def declare(
         by_param[k] = [] if v is None else [fs.parse(f) for f in v] if k in s.lists else [fs.parse(v)]
         params[k] = None if v is None else tuple(by_param[k]) if k in s.lists else by_param[k][0]
     for k in s.targets:
-        if params[k] is not None and not isinstance(params[k], Target):
-            p = Path(params[k])
+        if params[k] is not None:
+            p = params[k].path if isinstance(params[k], Target) else Path(params[k])
             params[k] = (p if folder is None or p.is_absolute() else Path(folder) / p).resolve()
+    if s.check is not None:  # before fields are formatted with the parameters
+        s.check(params)
 
     def resolve(entries: Any, fs: Any) -> tuple[Field, ...]:
         out: list[Field] = []
@@ -390,8 +392,6 @@ def declare(
         for o, (c, e) in new.items()
     }
     produces = bind(chosen.produces, outs, "produces")
-    if s.check is not None:
-        s.check(params)
     return Declaration(s, chosen, params, reads, writes, new, accepts, produces)
 
 
