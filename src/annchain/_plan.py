@@ -356,18 +356,21 @@ def _staging() -> Iterator[Callable[[Path], Path]]:
             return staged[path]
 
         yield stage
+        for final, tmp in staged.items():
+            if tmp.is_symlink() or not (tmp.is_file() or tmp.is_dir()):
+                raise ValueError(f"nothing was written to {final}")
+            if _taken(final):
+                raise FileExistsError(f"{final} exists")
         published: list[Path] = []
-        try:
+        try:  # link and mkdir fail on an existing path: a concurrent writer's result is never replaced
             for final, tmp in staged.items():
-                if tmp.is_symlink() or not (tmp.is_file() or tmp.is_dir()):
-                    raise ValueError(f"nothing was written to {final}")
-                if _taken(final):
-                    raise FileExistsError(f"{final} exists")
                 if tmp.is_file():
-                    os.link(tmp, final)  # a hard link never replaces a concurrent writer's result
+                    os.link(tmp, final)
+                    published.append(final)
                 else:
+                    os.mkdir(final)
+                    published.append(final)
                     tmp.rename(final)
-                published.append(final)
         except BaseException:
             for p in published:
                 shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)

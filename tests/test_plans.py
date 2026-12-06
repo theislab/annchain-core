@@ -320,3 +320,32 @@ def _take_whole(thing):
 def test_a_fielded_value_taken_whole_is_checked_whole(bag):
     with pytest.raises(PlanError, match=r"'b' is Bag, expected \('annchain:numpy',\)"):
         Plan({"b": bag}, [{"step": take_whole, "inputs": {"thing": "b"}}]).check()
+
+
+@step("tests:write_dir")
+def write_dir(*, target: OutputPath, squat: str = ""):
+    """A directory at ``target``; meanwhile someone else makes ``squat``."""
+
+
+@implementation(write_dir, name="py", accepts={}, produces={})
+def _write_dir(*, target, squat):
+    target.path.mkdir()
+    (target.path / "x").write_text("1")
+    if squat:
+        Path(squat).mkdir()
+
+
+def test_no_target_is_published_when_one_cannot_be(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    plan = Plan({}, [{"step": write_dir, "target": str(a)}, {"step": write_dir, "target": str(b), "squat": str(b)}])
+    with pytest.raises(FileExistsError, match="b exists"):
+        plan.run()
+    assert not a.exists()
+    assert list(b.iterdir()) == []
+
+
+def test_a_directory_made_meanwhile_is_not_replaced(tmp_path, monkeypatch):
+    monkeypatch.setattr("annchain._plan._taken", lambda path: False)  # someone makes it after the check
+    with pytest.raises(FileExistsError):
+        Plan({}, [{"step": write_dir, "target": str(b := tmp_path / "b"), "squat": str(b)}]).run()
+    assert list(b.iterdir()) == []
