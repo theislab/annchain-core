@@ -3,8 +3,8 @@ import pytest
 import scipy.sparse as sp
 from toy import Bag, double
 
-from annchain import PlanError, declare, implementation, same_as, step
-from annchain.fields import ALL_FIELDS
+from annchain import PlanError, declare, implementation, step
+from annchain.fields import ALL_FIELDS, same_fields_as
 
 
 def test_a_direct_call_adds_the_written_field(bag):
@@ -176,7 +176,7 @@ def test_an_input_of_the_wrong_form_is_refused_before_the_step_runs():
 
 
 def test_new_outputs_are_checked(bag):
-    @step("tests:make", outputs={"out": (Bag, [["k"]]), "copy": same_as("bag"), "n": int})
+    @step("tests:make", outputs={"out": (Bag, [["k"]]), "copy": same_fields_as("bag"), "n": int})
     def make(bag: Bag): ...
 
     @implementation(make, name="x", accepts={}, produces={"out": {("k",): "annchain:dask-numpy"}})

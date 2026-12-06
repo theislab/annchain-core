@@ -17,8 +17,8 @@
 
 A step's positional parameters are its data inputs, typed by their annotations; its keyword-only parameters are its
 parameters, and one annotated :class:`~annchain.Target` is a path it writes. ``reads`` and ``writes`` list per
-input the fields it reads and adds; ``outputs`` are new objects: a class, ``(class, fields)``, or :class:`same_as` an
-input. A field list holds parameter names (the value is a field, ``None`` for none, or for a parameter annotated
+input the fields it reads and adds; ``outputs`` are new objects: a class, ``(class, fields)``, or
+:class:`~annchain.fields.same_fields_as` an input. A field list holds parameter names (the value is a field, ``None`` for none, or for a parameter annotated
 ``list[Field]`` several), literal
 fields formatted with the parameters (``["varm", "{out[1]}"]``), callables taking the parameters and returning fields,
 or ``ALL_FIELDS``.
@@ -39,16 +39,9 @@ from typing import Any
 
 from annchain._fieldpaths import show, under
 from annchain._types import FORMS, RegisteredType, Target, type_of
-from annchain.fields import ALL_FIELDS, Field, FieldHandler
+from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
 
 STEPS: dict[str, Step] = {}
-
-
-@dataclass(frozen=True)
-class same_as:
-    """A new output holding exactly the fields of input ``name``."""
-
-    name: str
 
 
 @dataclass(frozen=True)
@@ -113,7 +106,7 @@ class Step:
                         "fields; is the package that registers it installed?"
                     )
         for o, (cls, e) in self.outputs.items():
-            if isinstance(e, same_as):
+            if isinstance(e, same_fields_as):
                 continue
             if type_of(cls).handler is not None and e is None:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}; give (class, fields)")
@@ -199,9 +192,9 @@ def step(
         for o, d in (outputs or {}).items():
             if o in names:
                 raise TypeError(f"step {name!r}: output {o!r} is an input; add fields to an input with writes=")
-            if isinstance(d, same_as) and d.name not in names:
-                raise TypeError(f"step {name!r}: output {o!r} is same_as({d.name!r}), which is not an input")
-            outs[o] = (None, d) if isinstance(d, same_as) else d if isinstance(d, tuple) else (d, None)
+            if isinstance(d, same_fields_as) and d.name not in names:
+                raise TypeError(f"step {name!r}: output {o!r} is same_fields_as({d.name!r}), which is not an input")
+            outs[o] = (None, d) if isinstance(d, same_fields_as) else d if isinstance(d, tuple) else (d, None)
         if stored is not None and len(outs) != 1:
             raise TypeError(f"step {name!r}: stored= describes the one new output of a step")
         if name in STEPS:
@@ -248,8 +241,8 @@ class Declaration:
     """A step bound to its parameters and an implementation.
 
     ``params`` are filled in, field parameters parsed and targets as paths; ``reads`` / ``writes`` per input the fields
-    it reads and adds; ``new`` per new output its class and fields (``None`` for an opaque one, or a :class:`same_as`);
-    ``accepts`` / ``produces`` the implementation's forms per field.
+    it reads and adds; ``new`` per new output its class and fields (``None`` for an opaque one, or a
+    :class:`~annchain.fields.same_fields_as`); ``accepts`` / ``produces`` the implementation's forms per field.
     """
 
     step: Step
@@ -274,7 +267,9 @@ class Declaration:
         return {k: self.params[k] for k in self.step.targets if self.params[k] is not None}
 
     def to_json(self) -> dict:
-        fields = lambda fs: {"same_as": fs.name} if isinstance(fs, same_as) else None if fs is None else _plain(fs)
+        fields = lambda fs: (
+            {"same_fields_as": fs.name} if isinstance(fs, same_fields_as) else None if fs is None else _plain(fs)
+        )
         return {
             "step": self.name,
             "impl": self.impl.name,
@@ -321,7 +316,9 @@ def declare(
         (e, type_of(s.inputs[n]).handler) for n, e in (*s.reads.items(), *s.writes.items())
     ]
     entries += [
-        (e, type_of(cls).handler) for cls, e in s.outputs.values() if e is not None and not isinstance(e, same_as)
+        (e, type_of(cls).handler)
+        for cls, e in s.outputs.values()
+        if e is not None and not isinstance(e, same_fields_as)
     ]
     entries = [([e] if e == ALL_FIELDS or isinstance(e, str) or callable(e) else e, fs) for e, fs in entries]
     parsers = {e: fs for es, fs in entries for e in es if isinstance(e, str) and fs is not None}
@@ -361,7 +358,7 @@ def declare(
     writes = {n: resolve(e, types[n].handler) for n, e in s.writes.items()}
     new = {
         o: (s.inputs[e.name], e)
-        if isinstance(e, same_as)
+        if isinstance(e, same_fields_as)
         else (cls, e if e is None else resolve(e, type_of(cls).handler))
         for o, (cls, e) in s.outputs.items()
     }
@@ -403,7 +400,7 @@ def declare(
         n: (types[n].handler, w) for n, w in writes.items()
     }
     outs |= {
-        o: (type_of(c).handler, None if e is None or isinstance(e, same_as) or ALL_FIELDS in e else e)
+        o: (type_of(c).handler, None if e is None or isinstance(e, same_fields_as) or ALL_FIELDS in e else e)
         for o, (c, e) in new.items()
     }
     produces = bind(chosen.produces, outs, "produces")

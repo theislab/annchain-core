@@ -7,6 +7,7 @@ registered with a :class:`FieldHandler`, which parses, lists, selects and adds i
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from annchain._fieldpaths import EVERY_MEMBER, missing, show
@@ -15,6 +16,13 @@ from annchain._types import type_of
 Field = tuple
 ALL_FIELDS: Field = ()
 """The empty path: the whole value. ``reads={"adata": [ALL_FIELDS]}`` reads all of it."""
+
+
+@dataclass(frozen=True)
+class same_fields_as:
+    """In a step's ``outputs``: a new output holding exactly the fields of input ``name``."""
+
+    name: str
 
 
 class FieldHandler(Protocol):

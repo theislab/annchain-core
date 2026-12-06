@@ -11,7 +11,6 @@
 
     step
     implementation
-    same_as
     Step
     declare
     Declaration
@@ -43,6 +42,7 @@
 
     Field
     ALL_FIELDS
+    same_fields_as
     FieldHandler
     CollectionHandler
 ```

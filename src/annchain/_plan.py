@@ -22,9 +22,9 @@ import yaml
 
 from annchain._fieldpaths import show, under, within
 from annchain._run import call
-from annchain._step import Declaration, Step, _path, _plain, declare, get_step, same_as
+from annchain._step import Declaration, Step, _path, _plain, declare, get_step
 from annchain._types import PathReference, RegisteredType, Target, forms_of, type_of
-from annchain.fields import ALL_FIELDS, Field
+from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 Known = dict[Field, tuple[str, ...]]
 """What the planner knows of an object: its fields and their possible forms (``()``: unknown)."""
@@ -276,7 +276,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
         t, produced = type_of(cls), decl.produces.get(o, {})
         if t.handler is None:
             have = {ALL_FIELDS: _forms(ALL_FIELDS, produced)}
-        elif isinstance(fields, same_as):
+        elif isinstance(fields, same_fields_as):
             have = (
                 {f: _forms(f, produced) for f in bound[fields.name].fields}
                 if fields.name in bound

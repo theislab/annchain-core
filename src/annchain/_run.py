@@ -6,9 +6,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from annchain._fieldpaths import missing, outside, show, within
-from annchain._step import Declaration, same_as
+from annchain._step import Declaration
 from annchain._types import Target, matches, type_of
-from annchain.fields import ALL_FIELDS, Field
+from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -80,7 +80,7 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
             problems += _form_problems(o, {ALL_FIELDS: value}, decl.produces.get(o, {}))
             continue
         have = t.handler.fields(value)
-        if isinstance(fields, same_as):
+        if isinstance(fields, same_fields_as):
             want = type_of(s.inputs[fields.name]).handler.fields(values[fields.name]).keys()  # type: ignore[union-attr]
             undeclared, lacking = have.keys() - want, want - have.keys()
         elif ALL_FIELDS in fields:

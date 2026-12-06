@@ -15,10 +15,10 @@ from annchain import (
     PlanStep,
     Target,
     implementation,
-    same_as,
     step,
 )
 from annchain._cli import main
+from annchain.fields import same_fields_as
 
 
 def load_step(source="raw", **params):
@@ -164,7 +164,7 @@ def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
 
 
 def test_a_same_as_output_has_the_forms_its_implementation_produces(bag):
-    @step("tests:copy", outputs={"copy": same_as("bag")})
+    @step("tests:copy", outputs={"copy": same_fields_as("bag")})
     def copy(bag: Bag): ...
 
     @step("tests:sparse_only", reads={"bag": [["a"]]})

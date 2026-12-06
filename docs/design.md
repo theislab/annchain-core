@@ -73,8 +73,8 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs): ...
   annotations (evaluated when the step is first checked); its keyword-only parameters are its
   parameters.
 - **`reads` / `writes`** list per input the fields it reads and adds; **`outputs`** are new objects: a class, `(class,
-  fields)`, or `same_as(input)`. An entry is a parameter name (its value a field, `None` for none, or several for a
-  parameter annotated `list[Field]`), a template list formatted with the parameters (`["varm", "{out[1]}"]`), a
+  fields)`, or `same_fields_as(input)`. An entry is a parameter name (its value a field, `None` for none, or several for
+  a parameter annotated `list[Field]`), a template list formatted with the parameters (`["varm", "{out[1]}"]`), a
   callable taking the parameters and returning fields, or `ALL_FIELDS`.
 - **Parameters**: defaults come from the signature, unknown names are refused, field-valued ones are parsed by the
   input's type before formatting. `check` gets them and raises on a bad combination (a mask of the wrong axis) before
