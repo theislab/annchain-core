@@ -121,6 +121,15 @@ def test_a_target_path_holds_nothing_or_a_complete_store(base, tmp_path):
     assert zarr.open_group(tmp_path / "sel.zarr").attrs["annchain"]["step"]["step"] == "select"  # what wrote it
 
 
+def test_standalone_takes_stores_not_objects(tmp_path):
+    params = {"use": X, "out": ["layers", "lognorm"]}
+    target, adata = tmp_path / "o.zarr", ad.AnnData(np.ones((2, 2)))
+    for src in (adata, {"base": "x.zarr"}):
+        with pytest.raises(TypeError, match="needs a store path"):
+            run_step("add_normalized", {"adata": src}, {"adata": target}, params)
+    assert not target.exists() and "lognorm" not in adata.layers  # nothing written, the object untouched
+
+
 def test_standalone_rejects_duplicate_targets_before_calling_the_step(tmp_path):
     output = anndata(fields=[["uns", "v"]])
 

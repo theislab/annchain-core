@@ -28,11 +28,11 @@ from annchain._io import (
     _paths,
     _recorded,
     base_hash,
-    check_field_write,
     dataframe_columns,
     kind_of,
     read_dataframe,
     remove_written,
+    taken,
     write_artifact,
     write_base,
     write_dataframe,
@@ -40,7 +40,7 @@ from annchain._io import (
 )
 from annchain._run import call
 from annchain._step import ALL, Declaration, _plain, declare, get_step, same_as, spec_of
-from annchain.types import CPU_FOR_DASK, OPENERS, TYPES, is_typed_source, open_typed, writer_type
+from annchain.types import field_satisfies, forms_of, is_typed_source, open_typed, opener_of, writer_type
 
 
 class PlanError(ValueError):
@@ -123,7 +123,7 @@ class _Obj:
     fields: set[Field]
     has_raw: bool = False
     added: set[Field] = field(default_factory=set)
-    types: tuple[str, ...] = ()
+    forms: tuple[str, ...] = ()
     view: View | None = None
     reads: set[Field] | str = field(default_factory=set)
     modes: dict[Field, str | bool] = field(default_factory=dict)
@@ -211,11 +211,10 @@ class Plan:
     def _meta(src) -> _Obj:
         """What the planner sees of an input."""
         if is_typed_source(src):
-            if src["type"] not in OPENERS:
-                raise ValueError(f"type {src['type']!r} has no path opener")
+            opener_of(src["type"])
             if not Path(src["path"]).exists():
                 raise ValueError(f"{src['path']} does not exist")
-            return _Obj("typed", set(), types=(src["type"],))
+            return _Obj("typed", set(), forms=(src["type"],))
         if _is_ref(src):
             raise ValueError(f"is plan {src.get('plan')!r}'s; run this plan within an annchain.Chain")
         if isinstance(src, ad.AnnData):
@@ -223,8 +222,8 @@ class Plan:
         if isinstance(src, pd.DataFrame):
             return _Obj("dataframe", columns_of(src))
         if not isinstance(src, str | Path | list):
-            if found := tuple(name for name, matches in TYPES.items() if matches(src)):
-                return _Obj("typed", set(), types=found)
+            if found := forms_of(src):
+                return _Obj("typed", set(), forms=found)
             raise ValueError(f"unsupported input value {type(src).__name__}")
         base, *stores = src if isinstance(src, list) else [src]
         if kind_of(base) == "dataframe":
@@ -239,7 +238,7 @@ class Plan:
         inputs that have changed since: outputs are written once.
         """
         paths = [t.path for ts in self.write.values() for t in ts]
-        existing = [p for p in paths if Path(p).exists()]
+        existing = [p for p in paths if taken(p)]
         if not existing:
             return False
         record = self._provenance()
@@ -313,7 +312,6 @@ class Plan:
             errors.extend(str(error).splitlines())
         if not errors:
             errors.extend(self._check_loads(decls, objs))
-            targets = {name: self._write_targets(name, objs[name].added) for name in self.write}
             steps = list(enumerate(zip(self.steps, decls, strict=True)))
             readers: dict[tuple, list[tuple[int, Declaration, str]]] = defaultdict(list)
             for index, (step, decl) in steps:
@@ -324,7 +322,7 @@ class Plan:
                         readers[obj, f].append((index, decl, port))
             for index, (step, decl) in steps:
                 try:
-                    self._compatible_outputs(index, step, decl, objs, targets, readers)
+                    self._compatible_outputs(index, step, decl, objs, readers)
                 except PlanError as error:
                     errors.append(str(error))
         return decls, errors, objs, done
@@ -353,8 +351,8 @@ class Plan:
                 errors.append(f"input {inp!r}: no object {name!r} (have {sorted(objs)})")
             elif objs[name].kind != d.kind:
                 errors.append(f"input {inp!r}: {name!r} is a {objs[name].kind}, the step takes a {d.kind}")
-            elif d.kind == "typed" and not set(objs[name].types).intersection(accepted := decl._forms("accepts", inp)):
-                errors.append(f"input {inp!r}: {name!r} has types {objs[name].types}, expected {accepted!r}")
+            elif d.kind == "typed" and not set(objs[name].forms).intersection(accepted := decl._forms("accepts", inp)):
+                errors.append(f"input {inp!r}: {name!r} has types {objs[name].forms}, expected {accepted!r}")
             else:
                 bound[inp] = objs[name]
                 if decl.reads[inp] == ALL and objs[name].has_raw:
@@ -370,7 +368,7 @@ class Plan:
                 _Obj(
                     kind,
                     set() if kind == "typed" else set(fields),
-                    types=decl._forms("produces", out) if kind == "typed" else (),
+                    forms=decl._forms("produces", out) if kind == "typed" else (),
                 ),
             )
         for inp, writes in decl.writes.items():
@@ -409,7 +407,7 @@ class Plan:
                     errors.append(f"write: {name!r} must be a new typed output written whole to one path")
                 else:
                     try:
-                        obj.artifact_type = writer_type(obj.types, f"write: {name!r}")
+                        obj.artifact_type = writer_type(obj.forms, f"write: {name!r}")
                     except ValueError as error:
                         errors.append(str(error))
                 continue
@@ -539,15 +537,18 @@ class Plan:
     def _artifact_type(self, name: str) -> str | None:
         if name not in self.inputs:
             for step in self.steps:
-                spec = spec_of(get_step(step.step))
+                try:
+                    spec = spec_of(get_step(step.step))
+                except (KeyError, TypeError):
+                    continue  # The upstream plan check reports the unknown step.
                 for port, output in spec.outputs.items():
                     if output.kind == "typed" and step.outputs.get(port, port) == name:
                         decl = declare(step.step, step.params).for_impl(step.impl)
                         return writer_type(decl._forms("produces", port), f"write: {name!r}")
         return None
 
-    def _compatible_outputs(self, index, step, decl, objs, targets, readers):
-        """Check declared edges and write targets for the selected producer."""
+    def _compatible_outputs(self, index, step, decl, objs, readers):
+        """Check declared handoffs for the selected producer."""
         producer = decl.implementation.name
         writes = {(name, f): step.inputs[name] for name, fields in decl.writes.items() for f in fields}
         for name, (kind, fields) in decl.new.items():
@@ -561,17 +562,6 @@ class Plan:
             produced = decl._forms("produces", port, f)
             if not produced:
                 continue
-            if f is not None:
-                target = next((t for t in targets.get(obj, ()) if t.fields is None or f in t.fields), None)
-                if target is not None:
-                    try:
-                        check_field_write(
-                            f"write: {target.path!r} selects {obj!r}.{show(f)} from {decl.name}/{producer}",
-                            f,
-                            forms=produced,
-                        )
-                    except TypeError as error:
-                        raise PlanError(str(error)) from error
             edges = readers.get((obj, f), ())
             if f is not None and (whole := readers.get((obj, ALL), ())):
                 edges = (*edges, *whole)
@@ -583,9 +573,7 @@ class Plan:
                 if not accepted:
                     continue
                 possible = {
-                    form
-                    for form in possible
-                    if form in accepted or (f is not None and CPU_FOR_DASK.get(form) in accepted)
+                    form for form in possible if (form in accepted if f is None else field_satisfies(form, accepted))
                 }
                 if not possible:
                     raise PlanError(
@@ -800,9 +788,9 @@ class Chain:
 def _written_meta(plan: Plan, obj: _Obj, name: str) -> _Obj:
     """What a later plan sees of object ``name`` once ``plan`` has written it."""
     if obj.kind == "typed":
-        if obj.artifact_type not in OPENERS:
-            raise ValueError(f"{name!r} has no opener for written type {obj.artifact_type!r}")
-        return _Obj("typed", set(), types=obj.types)
+        assert obj.artifact_type is not None
+        opener_of(obj.artifact_type)
+        return _Obj("typed", set(), forms=(obj.artifact_type,))
     src = plan.inputs.get(name)
     if obj.kind == "dataframe" or not isinstance(src, str | Path | list):
         plan.written(name)  # raises for an in-memory input written as stores: no base on disk to read them with
