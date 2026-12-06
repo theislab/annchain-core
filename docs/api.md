@@ -50,18 +50,6 @@
     PlanError
 ```
 
-## Steps
-
-```{eval-rst}
-.. module:: annchain.steps
-.. currentmodule:: annchain
-
-.. autosummary::
-    :toctree: generated
-
-    steps.open_zarr
-```
-
 ## AnnData
 
 The `annchain-anndata` package (theislab/annchain-anndata) registers the `anndata:anndata`, `anndata:list` and

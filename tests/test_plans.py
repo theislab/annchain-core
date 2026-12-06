@@ -5,7 +5,6 @@ import sys
 
 import pytest
 import toy
-import zarr
 from toy import Bag
 
 from annchain import ANY, Chain, PathReference, Plan, PlanError, PlanStep, Target, implementation, step
@@ -148,19 +147,18 @@ def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
         c.check()
 
 
-def test_open_zarr(tmp_path):
-    zarr.open_group(tmp_path / "runs.zarr", mode="w").create_group("run0")
+def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
+    @step("tests:either", outputs={"x": Bag | int})
+    def either(bag: Bag): ...
 
-    @step("tests:runs")
-    def runs(group: zarr.Group): ...
+    @step("tests:takes_int")
+    def takes_int(n: int): ...
 
-    seen = []
-    implementation(runs, name="x", accepts=ANY, produces=ANY)(lambda group: seen.append(list(group.group_keys())))
-    Plan(
-        {"root": tmp_path / "runs.zarr"},
-        [{"step": "annchain:open_zarr", "inputs": {"source": "root"}}, {"step": runs, "inputs": {"group": "zarr"}}],
-    ).run()
-    assert seen == [["run0"]]
+    seen: list[int] = []
+    implementation(either, name="x", accepts=ANY, produces=ANY)(lambda bag: 3)
+    implementation(takes_int, name="x", accepts=ANY, produces=ANY)(lambda n: seen.append(n))
+    Plan({"bag": bag}, [{"step": either, "inputs": {"bag": "bag"}}, {"step": takes_int, "inputs": {"n": "x"}}]).run()
+    assert seen == [3]
 
 
 def test_cli_runs_one_plan_with_staged_paths(stored, tmp_path, monkeypatch):

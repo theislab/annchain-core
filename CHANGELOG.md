@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning][].
   passed whole. Collections of a fielded type are registered explicitly with `Collection`.
 - Load steps read `PathReference` inputs; their `stored=` hook gives their fields and forms at check time. Write steps
   take `Target` parameters: a target is written once, and a plan's targets are published together once every step has
-  run. `annchain:open_zarr` opens a zarr group or array.
+  run.
 - Plans (`annchain.Plan`) and chains of plans linked by paths (`annchain.Chain`, `plans:` in a chain file); the whole
   chain is checked before any plan runs. Reruns and provenance are the workflow's (`annchain chain --plan` per task,
   `--input` / `--target` for staged files).

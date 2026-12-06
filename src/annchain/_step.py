@@ -401,8 +401,6 @@ def get_step(name_or_step: str | Step) -> Step:
         return name_or_step
     if callable(name_or_step):
         raise TypeError(f"{name_or_step!r} is not declared with @annchain.step")
-    import annchain.steps  # noqa: F401  (registers the built-ins)
-
     if name_or_step not in STEPS:
         for ep in entry_points(group="annchain.steps", name=name_or_step):
             ep.load()
@@ -414,14 +412,12 @@ def get_step(name_or_step: str | Step) -> Step:
 @functools.cache
 def _load_plugins() -> None:
     """Load every ``annchain.steps`` entry point: plugins also add implementations to other packages' steps."""
-    import annchain.steps  # noqa: F401
-
     for ep in entry_points(group="annchain.steps"):
         ep.load()
 
 
 def installed() -> list[str]:
-    """The names of every step: the built-ins and those of the ``annchain.steps`` entry points."""
+    """The names of every registered step, the ``annchain.steps`` entry points loaded."""
     _load_plugins()
     return sorted(STEPS)
 

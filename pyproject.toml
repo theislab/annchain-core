@@ -29,7 +29,6 @@ dependencies = [
   "pyyaml",
   # for debug logging (referenced from the issue template)
   "session-info2",
-  "zarr>=3.1.4",
 ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://annchain.readthedocs.io/"
@@ -136,10 +135,7 @@ files = [ "src", "tests" ]
 addopts = [
   "--import-mode=importlib", # allow using test files with same name
 ]
-filterwarnings = [
-  "error",
-  "ignore:Consolidated metadata is currently not part:zarr.errors.ZarrUserWarning", # zarr's v3 spec note
-]
+filterwarnings = [ "error" ]
 pythonpath = [ "tests" ]
 strict = true
 testpaths = [ "tests" ]
