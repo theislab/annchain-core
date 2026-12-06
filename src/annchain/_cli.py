@@ -88,7 +88,11 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if a.command == "decl":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
-            print(json.dumps(bind(a.step, params, a.impl).to_json(), indent=2))
+            try:
+                decl = bind(a.step, params, a.impl)
+            except (KeyError, TypeError, ValueError) as e:
+                raise SystemExit(e.args[0] if e.args else str(e)) from None
+            print(json.dumps(decl.to_json(), indent=2))
         elif a.command == "check":
             for plan_name, decls in Chain.load(a.chain).check().items():
                 for d in decls:
@@ -97,8 +101,12 @@ def main(argv: list[str] | None = None) -> None:
                         json.dumps({"plan": plan_name, "step": d.label, "reads": out["reads"], "writes": out["writes"]})
                     )
         elif a.command == "chain":
-            if bool(a.file) == bool(tokens):
+            if a.file and tokens:
                 raise SystemExit("give a chain file (-f) or inline steps after 'then', not both")
+            if not a.file and not tokens:
+                raise SystemExit("give a chain file (-f) or inline steps after 'then'")
+            if not a.file and (a.plan or a.target):
+                raise SystemExit("--plan and --target choose in a chain file; inline steps are one plan")
             inputs = {k: yaml.safe_load(v) for k, v in _pairs(a.input, "--input").items()}
             if not a.file:
                 Plan.from_dict({"inputs": inputs, "steps": _inline(tokens)}, folder=Path.cwd()).run()
