@@ -16,12 +16,11 @@
     def _(adata, *, use, out, n_comps): ...
 
 A step's positional parameters are its data inputs, typed by their annotations; its keyword-only parameters are its
-parameters, and one annotated :class:`~annchain.Target` is a path it writes. ``reads`` and ``writes`` list per
-input the fields it reads and adds; ``outputs`` are new objects: a class, ``(class, fields)``, or
-:class:`~annchain.fields.same_fields_as` an input. A field list holds parameter names (the value is a field, ``None`` for none, or for a parameter annotated
-``list[Field]`` several), literal
-fields formatted with the parameters (``["varm", "{out[1]}"]``), callables taking the parameters and returning fields,
-or ``ALL_FIELDS``.
+parameters, and one annotated :class:`~annchain.Target` is a path it writes. ``reads`` and ``writes`` list per input the
+fields it reads and adds; ``outputs`` are new objects: a class, ``(class, fields)``, or
+:class:`~annchain.fields.same_fields_as` an input. A field list holds parameter names (the value is a field, ``None``
+for none, or for a parameter annotated ``list[Field]`` several), literal fields formatted with the parameters
+(``["varm", "{out[1]}"]``), callables taking the parameters and returning fields, or ``ALL_FIELDS``.
 """
 
 from __future__ import annotations
@@ -237,7 +236,7 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
 
 
 @dataclass(frozen=True)
-class Declaration:
+class BoundStep:
     """A step bound to its parameters and an implementation.
 
     ``params`` are filled in, field parameters parsed and targets as paths; ``reads`` / ``writes`` per input the fields
@@ -295,9 +294,9 @@ def _form_ids(ids: Any, where: str) -> tuple[str, ...]:
     return tuple(ids)
 
 
-def declare(
+def bind(
     step: str | Step, params: Mapping[str, Any], impl: str | None = None, *, folder: str | Path | None = None
-) -> Declaration:
+) -> BoundStep:
     """Bind ``step`` to ``params`` and implementation ``impl``; unknown or missing parameters raise.
 
     Target paths are relative to ``folder``.
@@ -404,7 +403,7 @@ def declare(
         for o, (c, e) in new.items()
     }
     produces = bind(chosen.produces, outs, "produces")
-    return Declaration(s, chosen, params, reads, writes, new, accepts, produces)
+    return BoundStep(s, chosen, params, reads, writes, new, accepts, produces)
 
 
 def get_step(name_or_step: str | Step) -> Step:

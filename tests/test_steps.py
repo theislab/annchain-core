@@ -3,7 +3,8 @@ import pytest
 import scipy.sparse as sp
 from toy import Bag, double
 
-from annchain import PlanError, declare, implementation, step
+from annchain import PlanError, implementation, step
+from annchain._step import bind
 from annchain.fields import ALL_FIELDS, same_fields_as
 
 
@@ -41,7 +42,7 @@ def test_inputs_have_an_evaluable_type_checked_when_the_step_is_used(fn, reads, 
     s = step(f"tests:{fn.__name__}", reads=reads)(fn)
     implementation(s, name="x", accepts={}, produces={})(lambda bag: None)
     with pytest.raises(TypeError, match=message):
-        declare(s, {})
+        bind(s, {})
 
 
 def test_step_names_are_namespaced():
@@ -55,7 +56,7 @@ def test_reading_fields_of_an_opaque_input_names_the_missing_registration():
 
     implementation(opaque, name="x", accepts={}, produces={})(lambda x, *, f: None)
     with pytest.raises(TypeError, match="int has no registered fields; is the package that registers it installed"):
-        declare(opaque, {"f": ["a"]})
+        bind(opaque, {"f": ["a"]})
 
 
 def test_a_new_output_of_a_fielded_type_lists_its_fields():
@@ -64,7 +65,7 @@ def test_a_new_output_of_a_fielded_type_lists_its_fields():
 
     implementation(no_fields, name="x", accepts={}, produces={})(lambda bag: None)
     with pytest.raises(TypeError, match=r"give \(class, fields\)"):
-        declare(no_fields, {})
+        bind(no_fields, {})
 
 
 def test_an_implementation_takes_the_step_parameters_without_defaults():
@@ -118,7 +119,7 @@ def test_invalid_forms_fail_when_bound(accepts, message):
 
     implementation(bad, name="x", accepts=accepts, produces={})(lambda bag, *, src: None)
     with pytest.raises((TypeError, ValueError), match=message):
-        declare(bad, {"src": ["a"]})
+        bind(bad, {"src": ["a"]})
 
 
 def test_the_step_gets_only_its_reads_read_only(bag):
@@ -199,14 +200,14 @@ def test_declaration_resolves_parameters_and_templates():
     def templates(bag: Bag, *, out): ...
 
     implementation(templates, name="x", accepts={}, produces={})(lambda bag, *, out: None)
-    decl = declare(templates, {"out": ["pca"]})
+    decl = bind(templates, {"out": ["pca"]})
     assert decl.reads == {"bag": (ALL_FIELDS,)}
     assert decl.writes == {"bag": (("pca",), ("pca", "info"))}
     assert decl.to_json()["writes"] == {"bag": [["pca"], ["pca", "info"]]}
     with pytest.raises(TypeError, match="needs the parameters"):
-        declare(templates, {})
+        bind(templates, {})
     with pytest.raises(TypeError, match="takes no parameter"):
-        declare(templates, {"out": ["x"], "typo": 1})
+        bind(templates, {"out": ["x"], "typo": 1})
 
 
 def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
@@ -219,7 +220,7 @@ def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
 
     implementation(formatted, name="x", accepts={}, produces={})(lambda bag, *, keys: None)
     with pytest.raises(ValueError, match="keys is empty"):
-        declare(formatted, {"keys": ()})
+        bind(formatted, {"keys": ()})
 
 
 def _takes_bag(bag: Bag): ...

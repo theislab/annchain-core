@@ -22,7 +22,7 @@ import yaml
 
 from annchain._fieldpaths import show, under, within
 from annchain._run import call
-from annchain._step import Declaration, Step, _path, _plain, declare, get_step
+from annchain._step import BoundStep, Step, _path, _plain, bind, get_step
 from annchain._types import PathReference, RegisteredType, Target, forms_of, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
@@ -67,7 +67,7 @@ class PlanStep:
         s = get_step(self.step)
         if s.fn.__module__ == "__main__":
             raise ValueError(f"step {self.name!r} is defined in __main__; a plan using it cannot rerun elsewhere")
-        params = declare(s, self.params, self.impl, folder=folder).params
+        params = bind(s, self.params, self.impl, folder=folder).params
         out: dict[str, Any] = {"step": self.name, "inputs": self.inputs}
         out |= {"outputs": self.outputs} if self.outputs else {}
         out |= {"impl": self.impl} if self.impl is not None else {}
@@ -170,7 +170,7 @@ class Plan:
         """Write the plan to ``path``, its paths relative to the file."""
         _write_yaml(path, self.to_dict(relative_to=Path(path).parent))
 
-    def check(self) -> list[Declaration]:
+    def check(self) -> list[BoundStep]:
         """Check the whole plan from metadata and declarations, reading no data.
 
         Raises :class:`PlanError` listing every problem, else returns the bound steps.
@@ -180,7 +180,7 @@ class Plan:
             raise PlanError("\n".join(errors))
         return decls
 
-    def _simulate(self, pending: Mapping[Path, Known]) -> tuple[list[Declaration], list[str], dict[Path, Known]]:
+    def _simulate(self, pending: Mapping[Path, Known]) -> tuple[list[BoundStep], list[str], dict[Path, Known]]:
         """Walk the plan on what is known of its inputs.
 
         ``pending`` are paths earlier plans will write, with their fields. Returns the bound steps, every problem, and
@@ -199,7 +199,7 @@ class Plan:
         decls = []
         for i, s in enumerate(self.steps, 1):
             try:
-                decl = declare(s.step, s.params, s.impl, folder=self.folder)
+                decl = bind(s.step, s.params, s.impl, folder=self.folder)
             except (KeyError, TypeError, ValueError) as e:
                 errors.append(f"step {i} ({s.name}): {e}")
                 continue
@@ -223,7 +223,7 @@ class Plan:
         return state
 
 
-def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, written) -> list[str]:
+def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, written) -> list[str]:
     st, errors = decl.step, []
     if extra := set(s.inputs) - set(st.inputs):
         errors.append(f"has no inputs {sorted(extra)}; its inputs are {list(st.inputs)}")
@@ -313,7 +313,7 @@ def _expand(reads: tuple[Field, ...], obj: _Obj) -> list[Field]:
     return [h for h in obj.fields if under(h, reads)]
 
 
-def _stored(decl: Declaration, inputs: list[_Obj], pending: Mapping[Path, Known]) -> Known | None:
+def _stored(decl: BoundStep, inputs: list[_Obj], pending: Mapping[Path, Known]) -> Known | None:
     """The fields a load's output will have: from ``stored`` on existing paths, and from earlier plans' targets."""
     if any(obj.ref is None for obj in inputs):
         return None
@@ -390,7 +390,7 @@ class Chain:
     def to_yaml(self, path: str | Path) -> None:
         _write_yaml(path, {"plans": {k: p.to_dict(relative_to=Path(path).parent) for k, p in self.plans.items()}})
 
-    def check(self, only: str | None = None) -> dict[str, list[Declaration]]:
+    def check(self, only: str | None = None) -> dict[str, list[BoundStep]]:
         """Check every plan before anything runs.
 
         A plan's inputs are checked against what earlier plans write. With ``only``, that plan alone, whose inputs
@@ -401,7 +401,7 @@ class Chain:
                 raise PlanError(f"no plan {only!r}; the plans are {list(self.plans)}")
             return {only: self.plans[only].check()}
         errors: list[str] = []
-        out: dict[str, list[Declaration]] = {}
+        out: dict[str, list[BoundStep]] = {}
         pending: dict[Path, Known] = {}
         for name, plan in self.plans.items():
             decls, problems, written = plan._simulate(pending)

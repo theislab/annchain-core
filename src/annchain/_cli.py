@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 
 from annchain._plan import Chain, Plan, PlanError, PlanStep, _source
-from annchain._step import _path, declare, get_step, installed
+from annchain._step import _path, bind, get_step, installed
 
 
 def _pairs(items: list[str], what: str) -> dict[str, str]:
@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if a.command == "decl":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
-            print(json.dumps(declare(a.step, params, a.impl).to_json(), indent=2))
+            print(json.dumps(bind(a.step, params, a.impl).to_json(), indent=2))
         elif a.command == "check":
             for plan_name, decls in Chain.load(a.chain).check().items():
                 for d in decls:

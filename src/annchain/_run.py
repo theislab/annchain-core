@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from annchain._fieldpaths import missing, outside, show, within
-from annchain._step import Declaration
+from annchain._step import BoundStep
 from annchain._types import Target, matches, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
@@ -24,7 +24,7 @@ def _form_problems(port: str, have: Mapping[Field, Any], forms: Mapping[Field, t
     ]
 
 
-def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Target]) -> dict[str, Any]:
+def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Target]) -> dict[str, Any]:
     """Run ``decl`` on ``values`` (input -> value), writing to ``targets``; returns the new outputs."""
     s = decl.step
     given: dict[str, Any] = {}

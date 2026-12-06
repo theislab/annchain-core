@@ -12,8 +12,6 @@
     step
     implementation
     Step
-    declare
-    Declaration
     get_step
 ```
 
