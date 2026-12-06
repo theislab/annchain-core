@@ -10,8 +10,7 @@ X, `[obsm]` for every obsm field. It adds the steps that load, write and reshape
 - `anndata:concat`: a dict of AnnData stacked along obs, a label column naming each row's member.
 
 and analysis steps (`anndata:add_pca`, `anndata:add_split_labels` and others). `anndata:load` and `anndata:write`
-each have an `anndata` and a `zarrs` implementation (zarrs’ codec pipeline), so a plan names one (`impl: anndata` or
-`impl: zarrs`).
+read and write with zarrs’ codec pipeline.
 
 ## Load and write
 

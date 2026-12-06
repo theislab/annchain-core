@@ -56,9 +56,8 @@ pip install git+https://github.com/theislab/annchain.git
 ## Zarr writes
 
 [annchain-extra](https://github.com/theislab/annchain-extra)’s `anndata:write` writes Zarr v3, and AnnData chooses
-chunks and shards for eligible arrays, sparse matrix components included. Its `zarrs` implementations of `anndata:load`
-and `anndata:write` read and write with the [zarrs](https://github.com/zarrs/zarrs-python) codec pipeline; a plan
-names one with `impl:`.
+chunks and shards for eligible arrays, sparse matrix components included. Its `anndata:load` and `anndata:write` read
+and write with the [zarrs](https://github.com/zarrs/zarrs-python) codec pipeline.
 
 To work on annchain itself, see {doc}`contributing`.
 
