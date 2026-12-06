@@ -1,5 +1,7 @@
 # annchain
 
+⚠️Warning: no stable api yet. Design is under process.
+
 [![Tests][badge-tests]][tests]
 [![Documentation][badge-docs]][documentation]
 
