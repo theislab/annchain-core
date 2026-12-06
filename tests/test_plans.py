@@ -57,7 +57,7 @@ def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
     assert "output 'bag': ['[zz]'] are not stored" in lines[1]
     assert "reads ['[q]'] of 'bag', which no input or earlier step provides" in lines[2]
     assert "would overwrite ['[a]'] of 'bag'" in lines[3]
-    assert "'raw' is a PathReference, the step takes a tests:bag; read it with a load step" in lines[4]
+    assert "'raw' is of type PathReference; the step takes tests:bag; read it with a load step" in lines[4]
     assert "taken.json exists; targets are written once" in lines[5]
     assert "twice.json is written twice" in lines[6]
     assert "no step 'tests:nope'" in lines[7]

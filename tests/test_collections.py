@@ -43,7 +43,7 @@ def test_an_error_names_the_member():
 
 
 def test_a_step_on_one_value_does_not_take_a_collection():
-    with pytest.raises(PlanError, match="'bag' is a list, the step takes a tests:bag"):
+    with pytest.raises(PlanError, match="'bag' is of type list; the step takes tests:bag"):
         double([Bag({("a",): np.ones(2)})], src=["a"], out=["b"])
 
 

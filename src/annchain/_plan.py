@@ -251,7 +251,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
             obj = objs[name] = _in_memory(want, obj.value)
         if not (want.holds(obj.value) if obj.value is not None else _may_be(obj.type.cls, annotation)):
             hint = "; read it with a load step" if obj.ref is not None else ""
-            errors.append(f"input {inp!r}: {name!r} is a {obj.type.name}, the step takes a {want.name}{hint}")
+            errors.append(f"input {inp!r}: {name!r} is of type {obj.type.name}; the step takes {want.name}{hint}")
             continue
         bound[inp] = obj
         if want.fields is not None:

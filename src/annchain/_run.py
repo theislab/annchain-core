@@ -31,7 +31,7 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
     for n, annotation in s.inputs.items():
         value, t = values[n], type_of(annotation)
         if not t.holds(value):
-            raise TypeError(f"{decl.label}: input {n!r} is a {t.name}, got {type(value).__name__}")
+            raise TypeError(f"{decl.label}: input {n!r} takes {t.name}, got {type(value).__name__}")
         if t.fields is None:
             problems += _form_problems(n, {ALL: value}, decl.accepts.get(n, {}))
             given[n] = value
@@ -73,7 +73,7 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
     for o, (cls, fields) in decl.new.items():
         value, t = new[o], type_of(cls)
         if not t.holds(value):
-            raise TypeError(f"{decl.label}: output {o!r} is a {t.name}, got {type(value).__name__}")
+            raise TypeError(f"{decl.label}: output {o!r} is declared {t.name}, got {type(value).__name__}")
         if t.fields is None:
             problems += _form_problems(o, {ALL: value}, decl.produces.get(o, {}))
             continue
