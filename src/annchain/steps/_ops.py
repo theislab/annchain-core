@@ -23,7 +23,7 @@ def _check_select(p) -> None:
 
 
 @step(
-    "select",
+    "annchain:select",
     inputs={"adata": AnnDataPort(reads=[ALL, "mask"])},
     outputs={"selected": AnnDataPort(fields=same_as("adata"))},
     check=_check_select,
@@ -83,7 +83,7 @@ def _sort_fields(params):
 
 
 @step(
-    "sort",
+    "annchain:sort",
     inputs={"adata": AnnDataPort(reads=[ALL, _sort_fields])},
     outputs={"sorted": AnnDataPort(fields=same_as("adata"))},
     impl="anndata",
@@ -96,7 +96,7 @@ def sort(adata, *, by: str | Sequence[str], axis: str = "obs"):
 
 
 @step(
-    "materialize",
+    "annchain:materialize",
     inputs={"adata": AnnDataPort(reads=ALL)},
     outputs={"materialized": AnnDataPort(fields=same_as("adata"))},
     impl="anndata",
@@ -117,7 +117,7 @@ def _check_materialized(p) -> None:
 
 
 @step(
-    "add_materialized",
+    "annchain:add_materialized",
     inputs={"adata": AnnDataPort(reads=["use"])},
     outputs={"adata": AnnDataPort(writes=["out"])},
     check=_check_materialized,

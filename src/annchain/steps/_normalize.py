@@ -10,7 +10,7 @@ from annchain.types import CPU_ARRAYS
 
 
 @step(
-    "add_normalized",
+    "scanpy:add_normalized",
     inputs={"adata": AnnDataPort(reads=["use"])},
     outputs={"adata": AnnDataPort(writes=["out"])},
     impl="scanpy",

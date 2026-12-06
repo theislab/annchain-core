@@ -3,7 +3,7 @@
 .. code-block:: python
 
     @step(
-        "add_pca",
+        "scanpy:add_pca",
         inputs={"adata": AnnDataPort(reads=["use", "mask_var", "mask_obs"])},
         outputs={"adata": AnnDataPort(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
     )
@@ -269,6 +269,8 @@ def step(
     is read (e.g. a mask of the wrong axis). ``impl`` names the decorated function's implementation, which runs when a plan
     gives no ``impl:`` and on a direct call; others are added with :func:`implementation`.
     """
+    if ":" not in name:
+        raise ValueError(f"step {name!r}: use a namespaced name, such as 'annchain:select'")
 
     def register(fn: Callable) -> Callable:
         sig = inspect.signature(fn)

@@ -10,7 +10,7 @@ EVENTS = register_type("stream-tests:events-v1", lambda value: isinstance(value,
 log: list[tuple[str, float]] = []
 
 
-@step("stream_sensor", inputs={}, outputs={"readings": TypedPort(EVENTS)}, impl="test")
+@step("tests:stream_sensor", inputs={}, outputs={"readings": TypedPort(EVENTS)}, impl="test")
 def sensor(*, period=0.0):
     async def readings():
         for i in itertools.count():  # never ends
@@ -22,7 +22,10 @@ def sensor(*, period=0.0):
 
 
 @step(
-    "stream_calibrate", inputs={"readings": TypedPort(EVENTS)}, outputs={"calibrated": TypedPort(EVENTS)}, impl="test"
+    "tests:stream_calibrate",
+    inputs={"readings": TypedPort(EVENTS)},
+    outputs={"calibrated": TypedPort(EVENTS)},
+    impl="test",
 )
 def calibrate(readings, *, offset=0.5):
     async def calibrated():
@@ -34,7 +37,9 @@ def calibrate(readings, *, offset=0.5):
     return calibrated()
 
 
-@step("stream_alert", inputs={"calibrated": TypedPort(EVENTS)}, outputs={"alerts": TypedPort(EVENTS)}, impl="test")
+@step(
+    "tests:stream_alert", inputs={"calibrated": TypedPort(EVENTS)}, outputs={"alerts": TypedPort(EVENTS)}, impl="test"
+)
 def alert(calibrated, *, above=3):
     async def alerts():
         async for v in calibrated:

@@ -101,18 +101,28 @@ def test_direct_calls_are_checked(adata):
 
 
 @step(
-    "sloppy", inputs={"adata": AnnDataPort(reads=["use"])}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test"
+    "tests:sloppy",
+    inputs={"adata": AnnDataPort(reads=["use"])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
+    impl="test",
 )
 def sloppy(adata, *, use, out):
     adata.obsm["extra"] = np.zeros((adata.n_obs, 1))
 
 
-@step("lazy", inputs={"adata": AnnDataPort(reads=["use"])}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test")
+@step(
+    "tests:lazy",
+    inputs={"adata": AnnDataPort(reads=["use"])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
+    impl="test",
+)
 def lazy(adata, *, use, out):
     pass
 
 
-@step("peek", inputs={"adata": AnnDataPort(reads=[])}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test")
+@step(
+    "tests:peek", inputs={"adata": AnnDataPort(reads=[])}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test"
+)
 def peek(adata, *, out):
     adata.obs[out[1]] = adata.X is None  # the step only sees what it declared
 
@@ -129,10 +139,12 @@ def test_engine_refuses_undeclared_and_missing_writes(adata):
 
 
 def test_decorator_checks_its_declaration():
+    with pytest.raises(ValueError, match="namespaced name"):
+        step("bad", inputs={}, impl="test")
     with pytest.raises(TypeError, match="parameters before"):
-        step("bad", inputs={"a": AnnDataPort()}, impl="test")(lambda b, *, x: None)
+        step("tests:bad", inputs={"a": AnnDataPort()}, impl="test")(lambda b, *, x: None)
     with pytest.raises(TypeError, match="is AnnDataPort\\(fields"):
-        step("bad2", inputs={"a": AnnDataPort()}, outputs={"new": AnnDataPort(writes=["x"])}, impl="test")(
+        step("tests:bad2", inputs={"a": AnnDataPort()}, outputs={"new": AnnDataPort(writes=["x"])}, impl="test")(
             lambda a, *, x: None
         )
 

@@ -46,7 +46,7 @@ Two kinds of objects flow through a chain. There is no plugin mechanism for kind
 
 ```python
 @step(
-    "add_pca",
+    "scanpy:add_pca",
     inputs={"adata": AnnDataPort(reads=["use", "mask_var", "mask_obs"])},
     outputs={"adata": AnnDataPort(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
     impl="scanpy",
@@ -78,8 +78,10 @@ def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
   `numpy`). It runs when a plan gives no `impl:`, so a package adding another implementation to a step changes no
   existing plan. Implementation names are per step; one added to another package's step can be prefixed
   (`rapids:gpu`).
-- **Registration**: `@step("name", ...)` registers by name; two packages registering one name is an error. Packages
-  expose steps through the entry point group `annchain.steps`, so the command line and Nextflow find them by name.
+- **Registration**: `@step("package:name", ...)` registers by a namespaced name, like type IDs (`annchain:select`,
+  `scanpy:add_pca`); two packages registering one name is an error. Packages expose steps through the entry point group
+  `annchain.steps`, the entry point named like the step, so the command line and Nextflow find them by name.
+- **A step is not a Nextflow process**: steps run in memory inside a plan, and one plan is one process (§8).
   `annchain list` shows what is installed.
 
 ### Masks
@@ -88,7 +90,7 @@ Masks are boolean fields, one parameter per axis: `mask_var` (a `var` field, as 
 `obs` field). Labels become a mask through one generic step:
 
 ```yaml
-- step: add_mask
+- step: annchain:add_mask
   inputs: {adata: hid}
   use: [obs, split]
   values: [train, all]
@@ -138,17 +140,17 @@ A chain is data:
 inputs:
   hid: data/hid.zarr
 steps:
-  - step: add_split_labels
+  - step: annchain:add_split_labels
     inputs: {adata: hid}
     group_by: [donor]
     shared: {condition: control}
     out: [obs, split]
-  - step: add_mask
+  - step: annchain:add_mask
     inputs: {adata: hid}
     use: [obs, split]
     values: [train, all]
     out: [obs, is_fit]
-  - step: add_pca
+  - step: scanpy:add_pca
     inputs: {adata: hid}
     use: [layers, null]
     mask_obs: [obs, is_fit]
@@ -176,7 +178,7 @@ per object. It does not execute, schedule, or choose steps or their order.
 - `chain.yml`;
 - inline: `annchain chain --input hid=data/hid.zarr then add_split_labels adata=hid ... then add_pca ...`
   (separator undecided, §10);
-- Python: `annchain.Plan(inputs={...}, steps=[annchain.PlanStep("add_pca", inputs={"adata": "hid"}, ...)], write={...})`.
+- Python: `annchain.Plan(inputs={...}, steps=[annchain.PlanStep("scanpy:add_pca", inputs={"adata": "hid"}, ...)], write={...})`.
 
 **Ways to run it**:
 
@@ -305,7 +307,8 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
   heavier, so it installs in every model's environment; a plan whose steps need another environment (e.g. scConcept's
   pinned torch) runs there.
 - Generating the Nextflow workflow from `chain.yml` (as Viash generates modules from a config) is worth it only once
-  chains have many plans; until then one generic `ANNCHAIN_CHAIN` process, given `--plan`, covers prep.
+  chains have many plans; until then one generic `ANNCHAIN_CHAIN` process, given `--plan`, covers prep. One plan is
+  one process; the steps inside it never are.
 
 ## 9. Projects
 

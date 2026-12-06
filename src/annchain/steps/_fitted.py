@@ -30,7 +30,7 @@ def _rows(adata, mask_obs: Field | None) -> np.ndarray:
 
 
 @step(
-    "add_pca",
+    "scanpy:add_pca",
     inputs={"adata": AnnDataPort(reads=["use", "mask_var", "mask_obs"])},
     outputs={"adata": AnnDataPort(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
     impl="scanpy",
@@ -94,7 +94,7 @@ register_implementation(add_pca, accepts={"adata": {"use": (*CPU_ARRAYS, *DASK_F
 
 
 @step(
-    "add_zscore",
+    "scanpy:add_zscore",
     inputs={"adata": AnnDataPort(reads=["use", "mask_obs"])},
     outputs={"adata": AnnDataPort(writes=["out", ["uns", "{out[1]}"]])},
     impl="sklearn",
@@ -117,7 +117,7 @@ register_implementation(add_zscore, accepts={"adata": {"use": CPU_ARRAYS}})
 
 
 @step(
-    "add_whitening",
+    "scanpy:add_whitening",
     inputs={"adata": AnnDataPort(reads=["use", "mask_obs"])},
     outputs={"adata": AnnDataPort(writes=["out", ["uns", "{out[1]}"]])},
     impl="numpy",

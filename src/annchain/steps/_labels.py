@@ -33,7 +33,7 @@ def _check_split(p) -> None:
 
 
 @step(
-    "add_split_labels",
+    "annchain:add_split_labels",
     inputs={"adata": AnnDataPort(reads=[lambda p: [["obs", c] for c in (*p["group_by"], *(p["shared"] or {}))]])},
     outputs={"adata": AnnDataPort(writes=["out"])},
     check=_check_split,
@@ -74,12 +74,12 @@ def add_split_labels(
 def _check_mask(p) -> None:
     if p["use"][0] not in ("obs", "var") or p["out"][0] != p["use"][0]:
         raise ValueError(
-            f"add_mask reads and writes a column of one axis, obs or var; got {list(p['use'])} -> {list(p['out'])}"
+            f"annchain:add_mask reads and writes a column of one axis, obs or var; got {list(p['use'])} -> {list(p['out'])}"
         )
 
 
 @step(
-    "add_mask",
+    "annchain:add_mask",
     inputs={"adata": AnnDataPort(reads=["use"])},
     outputs={"adata": AnnDataPort(writes=["out"])},
     check=_check_mask,

@@ -19,9 +19,9 @@ written next to it as one small output store:
 # chain.yml
 inputs: {hid: data/hid.zarr}
 steps:
-  - {step: add_split_labels, inputs: {adata: hid}, group_by: [drug], shared: {drug: control}, out: [obs, split]}
-  - {step: add_mask, inputs: {adata: hid}, use: [obs, split], values: [train, all], out: [obs, is_fit]}
-  - {step: add_pca, inputs: {adata: hid}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 30}
+  - {step: annchain:add_split_labels, inputs: {adata: hid}, group_by: [drug], shared: {drug: control}, out: [obs, split]}
+  - {step: annchain:add_mask, inputs: {adata: hid}, use: [obs, split], values: [train, all], out: [obs, is_fit]}
+  - {step: scanpy:add_pca, inputs: {adata: hid}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 30}
 write: {hid: prep/hid.prep.zarr}
 ```
 
@@ -39,15 +39,15 @@ plans:
   prep:
     inputs: {hid: data/hid.zarr}
     steps:
-      - {step: add_split_labels, inputs: {adata: hid}, group_by: [drug], out: [obs, split]}
-      - {step: add_mask, inputs: {adata: hid}, use: [obs, split], values: [train], out: [obs, is_fit]}
-      - {step: add_pca, inputs: {adata: hid}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca]}
+      - {step: annchain:add_split_labels, inputs: {adata: hid}, group_by: [drug], out: [obs, split]}
+      - {step: annchain:add_mask, inputs: {adata: hid}, use: [obs, split], values: [train], out: [obs, is_fit]}
+      - {step: scanpy:add_pca, inputs: {adata: hid}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca]}
     write:  # obs/is_fit is an intermediate: used, never written
       hid: {path: prep/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
   scaled:
     inputs: {hid: {plan: prep}}  # = [data/hid.zarr, prep/pca.zarr]
     steps:
-      - {step: add_zscore, inputs: {adata: hid}, use: [obsm, pca], out: [obsm, pca_z]}
+      - {step: scanpy:add_zscore, inputs: {adata: hid}, use: [obsm, pca], out: [obsm, pca_z]}
     write: {hid: prep/scaled.zarr}
 ```
 
@@ -70,7 +70,7 @@ Ties keep their input order; pairwise matrices follow the permutation on both ax
 ```yaml
 inputs: {cells: cells.zarr}
 steps:
-  - step: sort
+  - step: annchain:sort
     inputs: {adata: cells}
     axis: obs
     by: [split, sample]

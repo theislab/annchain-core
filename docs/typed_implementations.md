@@ -79,7 +79,7 @@ To share one conversion among several readers, add a materialization step and
 bind those readers to its new field:
 
 ```yaml
-- step: add_materialized
+- step: annchain:add_materialized
   inputs: {adata: cells}
   use: [layers, filtered]
   out: [layers, filtered_csr]
@@ -99,7 +99,7 @@ in-memory fields or `impl: backed` for array handles from Zarr.
 inputs:
   file: {type: 'annchain:path-reference', path: cells.zarr}
 steps:
-  - step: load_anndata
+  - step: annchain:load_anndata
     impl: backed
     inputs: {source: file}
     outputs: {adata: cells}

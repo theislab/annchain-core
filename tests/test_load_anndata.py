@@ -15,7 +15,7 @@ def source(path):
 
 
 def load(fields, impl="memory", **params):
-    return {"step": "load_anndata", "inputs": {"source": "file"}, "impl": impl, "fields": fields, **params}
+    return {"step": "annchain:load_anndata", "inputs": {"source": "file"}, "impl": impl, "fields": fields, **params}
 
 
 def test_explicit_eager_loader_matches_python_and_implicit_source(base, tmp_path):
@@ -23,7 +23,7 @@ def test_explicit_eager_loader_matches_python_and_implicit_source(base, tmp_path
     fields = [{"field": X, "form": SCIPY_CSR}, drug]
     shape = ad.read_zarr(base).shape
 
-    @step("inspect_loaded_counts", inputs={"adata": AnnDataPort(reads=[X, drug])}, impl="test")
+    @step("tests:inspect_loaded_counts", inputs={"adata": AnnDataPort(reads=[X, drug])}, impl="test")
     def inspect_counts(adata):
         assert adata.shape == shape
         assert list(adata.obs) == ["drug"]
@@ -50,7 +50,7 @@ def test_explicit_backed_loader_declares_the_selected_form(adata, tmp_path, spar
     adata.write_zarr(path)
     fields = [{"field": X, "form": form}]
 
-    @step("inspect_backed_loader", inputs={"adata": AnnDataPort(reads=[X])}, impl="test")
+    @step("tests:inspect_backed_loader", inputs={"adata": AnnDataPort(reads=[X])}, impl="test")
     def inspect(adata):
         assert isinstance(adata.X, ad.abc.CSRDataset if sparse else zarr.Array)
 
@@ -60,7 +60,7 @@ def test_explicit_backed_loader_declares_the_selected_form(adata, tmp_path, spar
 
 
 def test_explicit_loader_rejects_an_incompatible_handoff_and_source(base):
-    @step("explicit_load_dense_only", inputs={"adata": AnnDataPort(reads=[X])}, impl="test")
+    @step("tests:explicit_load_dense_only", inputs={"adata": AnnDataPort(reads=[X])}, impl="test")
     def dense(adata):
         raise AssertionError("an incompatible reader must not run")
 
@@ -94,7 +94,7 @@ def test_explicit_loader_reads_overlay_stores(base, tmp_path):
         {"cells": base},
         [
             {
-                "step": "add_mask",
+                "step": "annchain:add_mask",
                 "inputs": {"adata": "cells"},
                 "use": ["obs", "drug"],
                 "values": ["d0"],

@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning][].
 
 - Steps that declare the fields they read and write (`@annchain.step` with the ports `AnnDataPort`, `DataFramePort` and `TypedPort`), the AnnData and DataFrame kinds, output stores
   and views, the planner and in-memory plans (`annchain.Plan`), the `annchain` command, and the built-in steps
-  `add_split_labels`, `add_mask`, `add_normalized`, `add_pca`, `add_zscore`, `add_whitening`, `select`, `sort`,
-  `materialize`
+  `annchain:add_split_labels`, `annchain:add_mask`, `annchain:select`, `annchain:sort`, `annchain:materialize`,
+  `scanpy:add_normalized`, `scanpy:add_pca`, `scanpy:add_zscore`, `scanpy:add_whitening`; step names are namespaced
+  (`package:name`), like type IDs
 - `write:` targets that name fields (`{path, fields}`); fields a plan adds that no target takes are intermediates
 - Chains of plans (`annchain.Chain`, `plans:` in a chain file): a later plan reads `{plan: <name>}`, the object of that
   name an earlier plan wrote; the whole chain is checked before any plan runs

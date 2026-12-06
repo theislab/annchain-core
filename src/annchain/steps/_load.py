@@ -39,13 +39,15 @@ def _output_forms(fields: Mapping[Field, str | None], array_forms: tuple[str, ..
 
 def _load(source: PathReference, fields: Sequence, stores: Sequence[str | Path], array_forms: tuple[str, ...]):
     selected = _selected(fields)
-    requirements = {field: [("load_anndata", forms)] for field, forms in _output_forms(selected, array_forms).items()}
+    requirements = {
+        field: [("annchain:load_anndata", forms)] for field, forms in _output_forms(selected, array_forms).items()
+    }
     view = View(source.path, stores)
     return view._read(selected, modes=view._load_modes(requirements, whole=False))
 
 
 @step(
-    "load_anndata",
+    "annchain:load_anndata",
     inputs={"source": TypedPort(PATH_REFERENCE)},
     outputs={"adata": AnnDataPort(fields=[lambda params: _selected(params["fields"])])},
     impl="memory",

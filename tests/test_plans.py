@@ -17,17 +17,19 @@ FIT = ["obs", "is_fit"]
 def prep_steps():
     return [
         PlanStep(
-            "add_split_labels",
+            "annchain:add_split_labels",
             inputs={"adata": "cells"},
             group_by=["drug"],
             shared={"drug": "control"},
             out=["obs", "split"],
             seed=1,
         ),
-        PlanStep("add_mask", inputs={"adata": "cells"}, use=["obs", "split"], values=["train", "all"], out=FIT),
-        PlanStep("add_normalized", inputs={"adata": "cells"}, use=X, out=["layers", "lognorm"]),
         PlanStep(
-            "add_pca",
+            "annchain:add_mask", inputs={"adata": "cells"}, use=["obs", "split"], values=["train", "all"], out=FIT
+        ),
+        PlanStep("scanpy:add_normalized", inputs={"adata": "cells"}, use=X, out=["layers", "lognorm"]),
+        PlanStep(
+            "scanpy:add_pca",
             inputs={"adata": "cells"},
             use=["layers", "lognorm"],
             mask_obs=FIT,
@@ -77,7 +79,7 @@ def test_write_targets_are_checked(base, adata, tmp_path):
     }
     steps = [
         *prep_steps(),
-        PlanStep("select", inputs={"adata": "cells"}, outputs={"selected": "sel"}, axis="var", names=["m0"]),
+        PlanStep("annchain:select", inputs={"adata": "cells"}, outputs={"selected": "sel"}, axis="var", names=["m0"]),
     ]
     with pytest.raises(PlanError) as e:
         Plan({"cells": str(base)}, steps, bad).check()
@@ -113,7 +115,9 @@ def test_a_partly_written_plan_is_refused(base, tmp_path):
 
 
 def test_a_name_means_one_object(base):
-    steps = [PlanStep("select", inputs={"adata": "cells"}, outputs={"selected": "cells"}, axis="var", names=["m0"])]
+    steps = [
+        PlanStep("annchain:select", inputs={"adata": "cells"}, outputs={"selected": "cells"}, axis="var", names=["m0"])
+    ]
     with pytest.raises(PlanError, match="would take names in use"):
         Plan({"cells": str(base)}, steps).check()
 
@@ -138,7 +142,7 @@ def two_plans(base, tmp_path, graphs_steps=None):
                 "steps": graphs_steps
                 or [
                     {
-                        "step": "add_zscore",
+                        "step": "scanpy:add_zscore",
                         "inputs": {"adata": "cells"},
                         "use": ["obsm", "pca"],
                         "mask_obs": FIT,
@@ -163,10 +167,15 @@ def test_a_chain_passes_data_between_plans_through_their_stores(base, tmp_path):
 
 def test_a_chain_is_checked_whole_before_any_plan_runs(base, tmp_path):
     reads_an_intermediate = [
-        {"step": "add_zscore", "inputs": {"adata": "cells"}, "use": ["layers", "lognorm"], "out": ["layers", "z"]}
+        {
+            "step": "scanpy:add_zscore",
+            "inputs": {"adata": "cells"},
+            "use": ["layers", "lognorm"],
+            "out": ["layers", "z"],
+        }
     ]
     chain = two_plans(base, tmp_path, reads_an_intermediate)
-    with pytest.raises(PlanError, match=r"plan 'z': step 1 \(add_zscore\): reads .*lognorm"):
+    with pytest.raises(PlanError, match=r"plan 'z': step 1 \(scanpy:add_zscore\): reads .*lognorm"):
         chain.run()
     assert not (tmp_path / "prep.zarr").exists()  # prep did not run either
 
@@ -198,7 +207,7 @@ def test_references_resolve_through_several_plans(base, tmp_path):
             "inputs": {"cells": {"plan": "z"}},
             "steps": [
                 {
-                    "step": "add_mask",
+                    "step": "annchain:add_mask",
                     "inputs": {"adata": "cells"},
                     "use": ["obs", "drug"],
                     "values": ["d0"],
@@ -217,7 +226,7 @@ def test_chain_yaml_and_the_cli_run_one_plan_at_a_time(base, tmp_path, capsys):
     two_plans(base, tmp_path).to_yaml(tmp_path / "chain.yml")
     main(["check", str(tmp_path / "chain.yml")])
     printed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [(p["plan"], p["step"]) for p in printed][-1] == ("z", "add_zscore")
+    assert [(p["plan"], p["step"]) for p in printed][-1] == ("z", "scanpy:add_zscore")
     main(["chain", "-f", str(tmp_path / "chain.yml"), "--plan", "prep"])
     assert (tmp_path / "prep.zarr").exists() and not (tmp_path / "z.zarr").exists()
     # as a workflow task would: the staged view in, a path of its own out
@@ -336,7 +345,7 @@ def test_one_plan_alone_reports_every_reference_that_has_not_run(base, tmp_path)
             "prep": Plan(
                 {"a": str(base), "b": str(base)},
                 [
-                    PlanStep("add_normalized", inputs={"adata": o}, use=["layers", None], out=["layers", "n"])
+                    PlanStep("scanpy:add_normalized", inputs={"adata": o}, use=["layers", None], out=["layers", "n"])
                     for o in "ab"
                 ],
                 {"a": str(tmp_path / "a.zarr"), "b": str(tmp_path / "b.zarr")},
@@ -352,6 +361,6 @@ def test_one_plan_alone_reports_every_reference_that_has_not_run(base, tmp_path)
 def test_a_dangling_link_is_an_existing_target(base, tmp_path):
     target = tmp_path / "out.zarr"
     target.symlink_to(tmp_path / "nowhere")
-    step = PlanStep("add_normalized", inputs={"adata": "cells"}, use=X, out=["layers", "lognorm"])
+    step = PlanStep("scanpy:add_normalized", inputs={"adata": "cells"}, use=X, out=["layers", "lognorm"])
     with pytest.raises(PlanError, match="exists"):
         Plan({"cells": base}, [step], write={"cells": str(target)}).check()

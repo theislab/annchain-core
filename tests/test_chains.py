@@ -14,7 +14,7 @@ from annchain._io import write_dataframe
 def prep_steps(name="hid"):
     return [
         PlanStep(
-            "add_split_labels",
+            "annchain:add_split_labels",
             inputs={"adata": name},
             group_by=["drug"],
             shared={"drug": "control"},
@@ -22,11 +22,15 @@ def prep_steps(name="hid"):
             seed=1,
         ),
         PlanStep(
-            "add_mask", inputs={"adata": name}, use=["obs", "split"], values=["train", "all"], out=["obs", "is_fit"]
+            "annchain:add_mask",
+            inputs={"adata": name},
+            use=["obs", "split"],
+            values=["train", "all"],
+            out=["obs", "is_fit"],
         ),
-        PlanStep("add_normalized", inputs={"adata": name}, use=X, out=["layers", "lognorm"]),
+        PlanStep("scanpy:add_normalized", inputs={"adata": name}, use=X, out=["layers", "lognorm"]),
         PlanStep(
-            "add_pca",
+            "scanpy:add_pca",
             inputs={"adata": name},
             use=["layers", "lognorm"],
             mask_obs=["obs", "is_fit"],
@@ -53,7 +57,7 @@ def test_chain_writes_only_new_fields_next_to_an_untouched_base(base, tmp_path):
         ["uns", "pca"],
         ["varm", "pca"],
     ]
-    assert meta["step"]["plan"]["steps"][0]["step"] == "add_split_labels"  # the chain that made it
+    assert meta["step"]["plan"]["steps"][0]["step"] == "annchain:add_split_labels"  # the chain that made it
     view = View(base, [tmp_path / "hid.prep.zarr"])
     assert view.read([["obsm", "pca"]]).obsm["pca"].shape == (220, 3)
     assert ("layers", None) in view.fields and view.where[("layers", None)] == base
@@ -62,21 +66,21 @@ def test_chain_writes_only_new_fields_next_to_an_untouched_base(base, tmp_path):
 def test_planner_reports_every_problem_before_running(base, tmp_path):
     steps = [
         PlanStep(
-            "add_pca", inputs={"adata": "hid"}, use=X, mask_obs=["obs", "is_fit"], out=["obsm", "pca"]
+            "scanpy:add_pca", inputs={"adata": "hid"}, use=X, mask_obs=["obs", "is_fit"], out=["obsm", "pca"]
         ),  # no is_fit yet
-        PlanStep("add_normalized", inputs={"adata": "hid"}, use=X, out=["obs", "drug"]),  # overwrite
-        PlanStep("add_zscore", inputs={"adata": "hid"}, use=X, out=["obsm", "z"], epsilom=1),  # typo
+        PlanStep("scanpy:add_normalized", inputs={"adata": "hid"}, use=X, out=["obs", "drug"]),  # overwrite
+        PlanStep("scanpy:add_zscore", inputs={"adata": "hid"}, use=X, out=["obsm", "z"], epsilom=1),  # typo
         PlanStep(
-            "add_pca", inputs={"adata": "hid"}, use=X, mask_obs=["var", "shared"], out=["obsm", "p2"]
+            "scanpy:add_pca", inputs={"adata": "hid"}, use=X, mask_obs=["var", "shared"], out=["obsm", "p2"]
         ),  # wrong axis
-        PlanStep("add_pca", inputs={"adata": "nope"}, use=X, out=["obsm", "p3"]),  # no such object
-        PlanStep("add_mask", inputs={}, use=["obs", "drug"], values=["d0"], out=["obs", "m"]),  # unbound
+        PlanStep("scanpy:add_pca", inputs={"adata": "nope"}, use=X, out=["obsm", "p3"]),  # no such object
+        PlanStep("annchain:add_mask", inputs={}, use=["obs", "drug"], values=["d0"], out=["obs", "m"]),  # unbound
     ]
     with pytest.raises(PlanError) as e:
         Plan({"hid": str(base)}, steps, write={"ghost": tmp_path / "g.zarr"}).run()
     lines = str(e.value).splitlines()
     assert len(lines) == 7
-    assert 'step 1 (add_pca): reads [\'["obs", "is_fit"]\']' in lines[0]
+    assert 'step 1 (scanpy:add_pca): reads [\'["obs", "is_fit"]\']' in lines[0]
     assert "would overwrite" in lines[1] and "epsilom" in lines[2] and "mask_obs is a obs field" in lines[3]
     assert "no object 'nope'" in lines[4] and "not bound" in lines[5] and "no object 'ghost'" in lines[6]
     assert not (tmp_path / "g.zarr").exists()
@@ -99,7 +103,7 @@ def test_chain_yaml_round_trip_and_relative_paths(base, tmp_path):
 
 
 @step(
-    "count_by",
+    "tests:count_by",
     inputs={"adata": AnnDataPort(reads=[lambda p: [["obs", p["by"]]]])},
     outputs={"counts": DataFramePort(columns=[lambda p: [[p["by"]], ["n"]]])},
     impl="test",
@@ -110,7 +114,7 @@ def count_by(adata, *, by: str) -> pd.DataFrame:
 
 
 @step(
-    "total",
+    "tests:total",
     inputs={"table": DataFramePort(reads=[["n"]])},
     outputs={"total": DataFramePort(columns=[["n"]])},
     impl="test",
@@ -121,7 +125,7 @@ def total(table) -> pd.DataFrame:
 
 def test_dataframes_flow_between_steps_and_are_written_as_zarr(base, tmp_path):
     steps = [
-        PlanStep("add_split_labels", inputs={"adata": "hid"}, out=["obs", "split"], seed=0),
+        PlanStep("annchain:add_split_labels", inputs={"adata": "hid"}, out=["obs", "split"], seed=0),
         PlanStep(count_by, inputs={"adata": "hid"}, outputs={"counts": "per_split"}, by="split"),
         PlanStep(total, inputs={"table": "per_split"}),
     ]
@@ -141,14 +145,14 @@ def test_dataframes_flow_between_steps_and_are_written_as_zarr(base, tmp_path):
 def test_select_makes_a_new_base_and_later_steps_use_it(base, tmp_path):
     steps = [
         PlanStep(
-            "select",
+            "annchain:select",
             inputs={"adata": "hid"},
             outputs={"selected": "shared"},
             axis="var",
             names=["m3", "m0"],
             rename={"m0": "CD41"},
         ),
-        PlanStep("add_normalized", inputs={"adata": "shared"}, use=X, out=["layers", "lognorm"]),
+        PlanStep("scanpy:add_normalized", inputs={"adata": "shared"}, use=X, out=["layers", "lognorm"]),
     ]
     out = Plan({"hid": str(base)}, steps, write={"shared": tmp_path / "shared.zarr"}).run()
     assert list(out["shared"].var_names) == ["m3", "CD41"]
@@ -181,7 +185,7 @@ def test_cli_steps_inline_chain_check_and_fields(base, tmp_path, capsys):
     main(
         [
             "run",
-            "add_split_labels",
+            "annchain:add_split_labels",
             "--input",
             "adata",
             str(base),
@@ -196,7 +200,7 @@ def test_cli_steps_inline_chain_check_and_fields(base, tmp_path, capsys):
     main(
         [
             "run",
-            "add_mask",
+            "annchain:add_mask",
             "--input",
             "adata",
             str(base),
@@ -214,7 +218,7 @@ def test_cli_steps_inline_chain_check_and_fields(base, tmp_path, capsys):
     main(
         [
             "run",
-            "add_pca",
+            "scanpy:add_pca",
             "--input",
             "adata",
             str(base),
@@ -244,12 +248,12 @@ def test_cli_steps_inline_chain_check_and_fields(base, tmp_path, capsys):
             "--write",
             f"hid={tmp_path / 'inline.zarr'}",
             "then",
-            "add_normalized",
+            "scanpy:add_normalized",
             "adata=hid",
             "use=[layers, null]",
             "out=[layers, lognorm]",
             "then",
-            "add_pca",
+            "scanpy:add_pca",
             "adata=hid",
             "use=[layers, lognorm]",
             "out=[obsm, pca]",
@@ -260,7 +264,7 @@ def test_cli_steps_inline_chain_check_and_fields(base, tmp_path, capsys):
 
     Plan(
         {"hid": str(base)},
-        [PlanStep("add_pca", inputs={"adata": "hid"}, use=X, mask_obs=["obs", "nope"], out=["obsm", "pca"])],
+        [PlanStep("scanpy:add_pca", inputs={"adata": "hid"}, use=X, mask_obs=["obs", "nope"], out=["obsm", "pca"])],
     ).to_yaml(bad := tmp_path / "bad.yml")
     with pytest.raises(SystemExit, match="the chain has problems"):
         main(["check", str(bad)])
@@ -271,14 +275,14 @@ def test_a_dataframe_step_gets_only_its_columns_and_can_be_called_directly(adata
     assert set(counts.columns) == {"drug", "n"} and counts["n"].sum() == adata.n_obs
     seen = []
     step(
-        "peek_table",
+        "tests:peek_table",
         inputs={"table": DataFramePort(reads=[["n"]])},
         outputs={"t": DataFramePort(columns=[["n"]])},
         impl="test",
     )(lambda table: seen.append(list(table.columns)) or table)
     from annchain import get_step
 
-    get_step("peek_table")(counts)
+    get_step("tests:peek_table")(counts)
     assert seen == [["n"]]
 
 
@@ -286,7 +290,7 @@ def test_numpy_parameters_and_up_front_write_checks(base, tmp_path):
     import numpy as np
 
     (tmp_path / "taken.zarr").mkdir()
-    steps = [PlanStep("add_pca", inputs={"adata": "hid"}, use=X, out=["obsm", "pca"], n_comps=np.int64(2))]
+    steps = [PlanStep("scanpy:add_pca", inputs={"adata": "hid"}, use=X, out=["obsm", "pca"], n_comps=np.int64(2))]
     with pytest.raises(PlanError, match="taken.zarr exists"):
         Plan({"hid": str(base)}, steps, write={"hid": tmp_path / "taken.zarr"}).run()
     Plan({"hid": str(base)}, steps, write={"hid": tmp_path / "out.zarr"}).run()
@@ -294,7 +298,7 @@ def test_numpy_parameters_and_up_front_write_checks(base, tmp_path):
     with pytest.raises(FileExistsError, match="written once"):
         from annchain import run_step
 
-        run_step("select", {"adata": base}, {"selected": base}, {"axis": "var", "names": ["m0"]})
+        run_step("annchain:select", {"adata": base}, {"selected": base}, {"axis": "var", "names": ["m0"]})
     assert ad.read_zarr(base).n_vars == 6
 
 
@@ -305,9 +309,9 @@ def test_select_masks_are_fields_checked_before_running(adata, base):
     with pytest.raises(TypeError, match="JSON lists"):
         select(adata, axis="var", mask="var.shared")
     bad = [
-        PlanStep("select", inputs={"adata": "hid"}, axis="var", mask=["var", "nope"]),
-        PlanStep("select", inputs={"adata": "hid"}, axis="obs", mask=["var", "shared"]),
-        PlanStep("add_split_labels", inputs={"adata": "hid"}, group_by="drug", out=["obs", "s"]),
+        PlanStep("annchain:select", inputs={"adata": "hid"}, axis="var", mask=["var", "nope"]),
+        PlanStep("annchain:select", inputs={"adata": "hid"}, axis="obs", mask=["var", "shared"]),
+        PlanStep("annchain:add_split_labels", inputs={"adata": "hid"}, group_by="drug", out=["obs", "s"]),
     ]
     with pytest.raises(PlanError) as e:
         Plan({"hid": str(base)}, bad).check()
@@ -319,7 +323,7 @@ def test_select_masks_are_fields_checked_before_running(adata, base):
 def test_cli_chain_input_can_be_a_view(base, tmp_path):
     Plan({"hid": str(base)}, prep_steps(), write={"hid": tmp_path / "prep.zarr"}).run()
     (tmp_path / "c.yml").write_text(
-        "inputs: {hid: x.zarr}\nsteps:\n  - {step: add_zscore, inputs: {adata: hid}, use: [obsm, pca], mask_obs: [obs, is_fit], out: [obsm, z]}\n"
+        "inputs: {hid: x.zarr}\nsteps:\n  - {step: scanpy:add_zscore, inputs: {adata: hid}, use: [obsm, pca], mask_obs: [obs, is_fit], out: [obsm, z]}\n"
     )
     main(
         [
@@ -350,12 +354,12 @@ def test_materialize_refuses_raw(adata, tmp_path, suffix):
     else:
         adata.write_h5ad(base)
     output = tmp_path / "materialized.zarr"
-    step_spec = PlanStep("materialize", inputs={"adata": "cells"})
+    step_spec = PlanStep("annchain:materialize", inputs={"adata": "cells"})
     for source in (adata, base):
         with pytest.raises(PlanError, match=r"AnnData\.raw"):
             Plan({"cells": source}, [step_spec], write={"materialized": output}).check()
     with pytest.raises(ValueError, match=r"AnnData\.raw"):
-        run_step("materialize", {"adata": base}, {"materialized": output}, {})
+        run_step("annchain:materialize", {"adata": base}, {"materialized": output}, {})
     assert not output.exists()
 
 
@@ -376,7 +380,7 @@ def test_step_rejects_wrong_mask_axis(adata):
 
 def test_two_outputs_cannot_share_a_name(adata):
     @step(
-        "test_two_tables",
+        "tests:test_two_tables",
         inputs={"a": AnnDataPort(reads=[])},
         outputs={"first": DataFramePort(columns=[]), "second": DataFramePort(columns=[])},
         impl="test",
@@ -404,7 +408,7 @@ def test_sort_preserves_graphs_and_stable_ties(tmp_path, axis):
     path = tmp_path / "sorted.zarr"
     Plan(
         {"cells": a},
-        [PlanStep("sort", inputs={"adata": "cells"}, axis=axis, by=["split", "sample"])],
+        [PlanStep("annchain:sort", inputs={"adata": "cells"}, axis=axis, by=["split", "sample"])],
         write={"sorted": path},
     ).run()
     actual = ad.read_zarr(path)
@@ -424,7 +428,7 @@ def test_same_as_uses_fields_before_the_step_writes(adata):
     from annchain import ALL, same_as
 
     @step(
-        "snapshot_before_write",
+        "tests:snapshot_before_write",
         inputs={"adata": AnnDataPort(reads=ALL)},
         outputs={
             "adata": AnnDataPort(writes=[["obs", "new"]]),
@@ -437,7 +441,7 @@ def test_same_as_uses_fields_before_the_step_writes(adata):
         adata.obs["new"] = 1
         return before
 
-    @step("read_snapshot_new", inputs={"adata": AnnDataPort(reads=[["obs", "new"]])}, impl="test")
+    @step("tests:read_snapshot_new", inputs={"adata": AnnDataPort(reads=[["obs", "new"]])}, impl="test")
     def read_new(adata):
         assert "new" in adata.obs
 

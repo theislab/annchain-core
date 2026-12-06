@@ -59,7 +59,7 @@ BUNDLE = register_type(
 )
 
 
-@step("emit_artifact", inputs={}, outputs={"runs": TypedPort((JSON, BUNDLE))}, impl="json")
+@step("tests:emit_artifact", inputs={}, outputs={"runs": TypedPort((JSON, BUNDLE))}, impl="json")
 def emit():
     return Runs(("first", "second"))
 
@@ -69,7 +69,7 @@ implementation(emit, name="bundle", produces={"runs": BUNDLE})(emit.__wrapped__)
 
 
 @step(
-    "read_artifact",
+    "tests:read_artifact",
     inputs={"runs": TypedPort((JSON, BUNDLE))},
     outputs={"summary": AnnDataPort(fields=[["uns", "count"]])},
     impl="test",
@@ -100,8 +100,8 @@ def test_artifact_passes_between_plans(tmp_path, impl, type_id, name):
 def test_standalone_cli_artifact_round_trip(tmp_path):
     artifact = tmp_path / "runs.json"
     output = tmp_path / "summary.zarr"
-    main(["run", "emit_artifact", "--impl", "json", "-o", f"runs={artifact}"])
-    main(["run", "read_artifact", "--input", "runs", JSON, str(artifact), "-o", f"summary={output}"])
+    main(["run", "tests:emit_artifact", "--impl", "json", "-o", f"runs={artifact}"])
+    main(["run", "tests:read_artifact", "--input", "runs", JSON, str(artifact), "-o", f"summary={output}"])
     assert ad.read_zarr(output).uns["count"] == 2
 
 
@@ -120,7 +120,7 @@ def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
     )
 
     @step(
-        "read_delimited_artifact",
+        "tests:read_delimited_artifact",
         inputs={"runs": TypedPort(kind)},
         outputs={"summary": AnnDataPort(fields=[["uns", "count"]])},
         impl="test",
@@ -132,7 +132,7 @@ def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
     source = tmp_path / "runs.txt"
     source.write_text("first;second")
     inputs = {"runs": {"type": kind, "path": str(source), "kwargs": {"delimiter": ";"}}}
-    steps = [{"step": "read_delimited_artifact", "inputs": {"runs": "runs"}}]
+    steps = [{"step": "tests:read_delimited_artifact", "inputs": {"runs": "runs"}}]
     target = tmp_path / "plan.zarr"
     plan_file = tmp_path / "plan.yml"
     plan = Plan(inputs, steps, {"summary": target})
@@ -145,7 +145,9 @@ def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
     standalone = tmp_path / "standalone.zarr"
     run_step(read_delimited, inputs, {"summary": standalone}, {})
     cli = tmp_path / "cli.zarr"
-    main(["run", "read_delimited_artifact", "--input", "runs", json.dumps(inputs["runs"]), "-o", f"summary={cli}"])
+    main(
+        ["run", "tests:read_delimited_artifact", "--input", "runs", json.dumps(inputs["runs"]), "-o", f"summary={cli}"]
+    )
     for output in (target, standalone, cli):
         assert ad.read_zarr(output).uns["count"] == 2
 
@@ -157,7 +159,7 @@ def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
     with pytest.raises(PlanError, match="typed input kwargs must be a mapping with string keys"):
         Plan({"runs": inputs["runs"] | {"kwargs": [";"]}}, steps).check()
 
-    @step("write_delimited_artifact", inputs={}, outputs={"runs": TypedPort(kind)}, impl="test")
+    @step("tests:write_delimited_artifact", inputs={}, outputs={"runs": TypedPort(kind)}, impl="test")
     def write_delimited():
         return Runs(("first", "second"))
 
@@ -199,11 +201,11 @@ def test_staged_artifact_path_keeps_the_producer_type(tmp_path):
 def test_writer_must_be_unambiguous_and_registered(tmp_path):
     unwritten = register_type("artifact-tests:transient", lambda value: isinstance(value, int))
 
-    @step("transient_artifact", inputs={}, outputs={"value": TypedPort(unwritten)}, impl="test")
+    @step("tests:transient_artifact", inputs={}, outputs={"value": TypedPort(unwritten)}, impl="test")
     def transient():
         return 42
 
-    @step("ambiguous_artifact", inputs={}, outputs={"value": TypedPort((JSON, BUNDLE))}, impl="test")
+    @step("tests:ambiguous_artifact", inputs={}, outputs={"value": TypedPort((JSON, BUNDLE))}, impl="test")
     def ambiguous():
         raise AssertionError("an ambiguous writer must be rejected before the implementation runs")
 
@@ -225,7 +227,9 @@ def test_failed_writer_removes_partial_and_preceding_artifacts(tmp_path, standal
 
     broken = register_type(f"artifact-tests:broken-{standalone}", lambda value: isinstance(value, Runs), writer=fail)
 
-    @step("failed_artifact", inputs={}, outputs={"first": TypedPort(JSON), "second": TypedPort(broken)}, impl="test")
+    @step(
+        "tests:failed_artifact", inputs={}, outputs={"first": TypedPort(JSON), "second": TypedPort(broken)}, impl="test"
+    )
     def produce():
         return {"first": Runs(("first",)), "second": Runs(("second",))}
 
@@ -248,7 +252,7 @@ def test_concurrent_file_artifact_writers_cannot_clobber_one_another(tmp_path):
 
     form = register_type("artifact-tests:race", lambda value: isinstance(value, int), writer=write)
 
-    @step("race_artifact", inputs={}, outputs={"artifact": TypedPort(form)}, impl="test")
+    @step("tests:race_artifact", inputs={}, outputs={"artifact": TypedPort(form)}, impl="test")
     def produce(*, value):
         return value
 

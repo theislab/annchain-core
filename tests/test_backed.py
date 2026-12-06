@@ -28,7 +28,7 @@ def test_pca_in_memory_and_on_disk_is_the_exact_pca(base, tmp_path, layout):
     )
     params = {"use": X, "mask_var": ["var", "shared"], "mask_obs": ["obs", "fit"], "out": ["obsm", "pca"], "n_comps": 3}
     add_pca(memory := ad.read_zarr(both), **params)
-    run_step("add_pca", {"adata": both}, {"adata": tmp_path / "s.zarr"}, params)  # on disk: a dask array
+    run_step("scanpy:add_pca", {"adata": both}, {"adata": tmp_path / "s.zarr"}, params)  # on disk: a dask array
     disk = View(both, [tmp_path / "s.zarr"]).read([["obsm", "pca"], ["varm", "pca"], ["uns", "pca"]])
     x = (a.X.toarray() if sp.issparse(a.X) else np.asarray(a.X)).astype(np.float64)
     cols, rows = a.var["shared"].to_numpy(), a.obs["fit"].to_numpy()
@@ -53,7 +53,7 @@ seen: list[str] = []
 
 
 @step(
-    "peek_x",
+    "tests:peek_x",
     inputs={"adata": AnnDataPort(reads=[["layers", None]])},
     outputs={"adata": AnnDataPort(writes=["out"])},
     impl="test",
@@ -75,15 +75,15 @@ def test_a_field_only_backed_steps_read_stays_on_disk(base, monkeypatch):
 
     monkeypatch.setattr(_io, "_read", reject_eager_x)
     seen.clear()
-    Plan({"a": str(base)}, [PlanStep("peek_x", inputs={"adata": "a"}, out=["obs", "p"])]).run()
+    Plan({"a": str(base)}, [PlanStep("tests:peek_x", inputs={"adata": "a"}, out=["obs", "p"])]).run()
     assert seen == ["on disk"]
 
 
 def test_a_field_any_eager_step_requires_is_loaded(base):
     seen.clear()
     steps = [
-        PlanStep("peek_x", inputs={"adata": "a"}, out=["obs", "p"]),
-        PlanStep("add_normalized", inputs={"adata": "a"}, use=X, out=["layers", "n"]),  # reads X in memory
+        PlanStep("tests:peek_x", inputs={"adata": "a"}, out=["obs", "p"]),
+        PlanStep("scanpy:add_normalized", inputs={"adata": "a"}, use=X, out=["layers", "n"]),  # reads X in memory
     ]
     Plan({"a": str(base)}, steps).run()
     assert seen == ["csr_matrix"]
@@ -91,7 +91,7 @@ def test_a_field_any_eager_step_requires_is_loaded(base):
 
 def test_a_single_backed_step_is_handed_the_array_on_disk(base, tmp_path):
     seen.clear()
-    run_step("peek_x", {"adata": base}, {"adata": tmp_path / "p.zarr"}, {"out": ["obs", "p"]})
+    run_step("tests:peek_x", {"adata": base}, {"adata": tmp_path / "p.zarr"}, {"out": ["obs", "p"]})
     assert seen == ["on disk"]
 
 
@@ -105,7 +105,7 @@ def test_streamed_pca_memory_is_bounded_by_the_chunk_not_the_data(tmp_path):
             {"scheduler": "threads", "num_workers": 2, "array.chunk-size": "1MiB"}
         ):  # a chunk per worker
             run_step(
-                "add_pca",
+                "scanpy:add_pca",
                 {"adata": base},
                 {"adata": tmp_path / f"{n}.p.zarr"},
                 {"use": X, "out": ["obsm", "pca"], "n_comps": 2},

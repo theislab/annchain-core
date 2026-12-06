@@ -17,7 +17,10 @@ from annchain.steps._labels import assign
 
 
 @step(
-    "zero_x", inputs={"adata": AnnDataPort(reads=["use"])}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test"
+    "tests:zero_x",
+    inputs={"adata": AnnDataPort(reads=["use"])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
+    impl="test",
 )
 def zero_x(adata, *, use, out):
     adata.X.data[:] = 0  # changes what it reads, in place
@@ -25,7 +28,10 @@ def zero_x(adata, *, use, out):
 
 
 @step(
-    "rename_obs", inputs={"adata": AnnDataPort(reads=[])}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test"
+    "tests:rename_obs",
+    inputs={"adata": AnnDataPort(reads=[])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
+    impl="test",
 )
 def rename_obs(adata, *, out):
     adata.obs_names = [f"x{i}" for i in range(adata.n_obs)]
@@ -33,7 +39,7 @@ def rename_obs(adata, *, out):
 
 
 @step(
-    "wrong_kind",
+    "tests:wrong_kind",
     inputs={"adata": AnnDataPort(reads=[])},
     outputs={"table": DataFramePort(columns=[["n"]])},
     impl="test",
@@ -43,7 +49,7 @@ def wrong_kind(adata):
 
 
 @step(
-    "wrong_columns",
+    "tests:wrong_columns",
     inputs={"adata": AnnDataPort(reads=[])},
     outputs={"table": DataFramePort(columns=[["n"]])},
     impl="test",
@@ -117,43 +123,50 @@ def test_steps_register_once_and_a_rerun_cell_replaces_itself():
     def f(adata, *, out): ...
 
     f.__module__, f.__qualname__ = "nb", "f"
-    step("nb_step", inputs={"adata": AnnDataPort()}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test")(f)
-    step("nb_step", inputs={"adata": AnnDataPort()}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test")(
+    step("tests:nb_step", inputs={"adata": AnnDataPort()}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test")(
+        f
+    )
+    step("tests:nb_step", inputs={"adata": AnnDataPort()}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test")(
         f
     )  # the cell again
 
     def g(adata, *, out): ...
 
     with pytest.raises(ValueError, match="already registered by nb.f"):
-        step("nb_step", inputs={"adata": AnnDataPort()}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test")(g)
+        step(
+            "tests:nb_step",
+            inputs={"adata": AnnDataPort()},
+            outputs={"adata": AnnDataPort(writes=["out"])},
+            impl="test",
+        )(g)
 
 
 def test_installed_steps_include_entry_points(monkeypatch, capsys):
     def load():
         step(
-            "from_a_package",
+            "tests:from_a_package",
             inputs={"adata": AnnDataPort()},
             outputs={"adata": AnnDataPort(writes=["out"])},
             impl="test",
         )(lambda adata, *, out: None)
 
-    ep = EntryPoint("from_a_package", "x:y", "annchain.steps")
+    ep = EntryPoint("tests:from_a_package", "x:y", "annchain.steps")
     monkeypatch.setattr(EntryPoint, "load", lambda self: load())
     monkeypatch.setattr(annchain._step, "entry_points", lambda group, **kwargs: [ep])
     main(["list"])
-    assert "from_a_package" in capsys.readouterr().out.split()
+    assert "tests:from_a_package" in capsys.readouterr().out.split()
 
 
 def test_run_step_refuses_to_overwrite_a_field_it_does_not_read(base, tmp_path):
     with pytest.raises(ValueError, match="would overwrite"):
-        run_step("add_split_labels", {"adata": base}, {"adata": tmp_path / "s.zarr"}, {"out": ["obs", "drug"]})
+        run_step("annchain:add_split_labels", {"adata": base}, {"adata": tmp_path / "s.zarr"}, {"out": ["obs", "drug"]})
     assert not (tmp_path / "s.zarr").exists()
 
 
 def test_a_field_lives_in_one_store(base, tmp_path):
     for name in ("a", "b"):  # the same field written twice, each for the same base
         run_step(
-            "add_mask",
+            "annchain:add_mask",
             {"adata": base},
             {"adata": tmp_path / f"{name}.zarr"},
             {"use": ["obs", "drug"], "values": ["d0"], "out": ["obs", "m"]},
@@ -165,9 +178,13 @@ def test_a_field_lives_in_one_store(base, tmp_path):
 def test_planner_checks_step_inputs_and_outputs(base):
     steps = [
         PlanStep(
-            "add_mask", inputs={"adata": "hid", "other": "hid"}, use=["obs", "drug"], values=["d0"], out=["obs", "m"]
+            "annchain:add_mask",
+            inputs={"adata": "hid", "other": "hid"},
+            use=["obs", "drug"],
+            values=["d0"],
+            out=["obs", "m"],
         ),
-        PlanStep("select", inputs={"adata": "hid"}, outputs={"nope": "x"}, axis="var", names=["m0"]),
+        PlanStep("annchain:select", inputs={"adata": "hid"}, outputs={"nope": "x"}, axis="var", names=["m0"]),
     ]
     with pytest.raises(PlanError) as e:
         Plan({"hid": str(base)}, steps).check()
@@ -180,7 +197,10 @@ def test_chains_with_session_steps_or_in_memory_inputs_do_not_export(adata, base
 
     f.__module__ = "__main__"
     s = step(
-        "session_step", inputs={"adata": AnnDataPort()}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test"
+        "tests:session_step",
+        inputs={"adata": AnnDataPort()},
+        outputs={"adata": AnnDataPort(writes=["out"])},
+        impl="test",
     )(f)
     with pytest.raises(ValueError, match="defined in __main__"):
         Plan({"hid": str(base)}, [PlanStep(s, inputs={"adata": "hid"}, out=["obs", "x"])]).to_yaml(tmp_path / "c.yml")
@@ -191,7 +211,7 @@ def test_chains_with_session_steps_or_in_memory_inputs_do_not_export(adata, base
 def test_yaml_holds_acc_refs_as_lists_and_paths_relative_to_itself(base, tmp_path):
     plan = Plan(
         {"hid": str(base)},
-        [PlanStep("add_normalized", inputs={"adata": "hid"}, use=A.X, out=A.layers["n"])],
+        [PlanStep("scanpy:add_normalized", inputs={"adata": "hid"}, use=A.X, out=A.layers["n"])],
         write={"hid": str(tmp_path / "out.zarr")},
     )
     (tmp_path / "sub").mkdir()
@@ -205,15 +225,15 @@ def test_yaml_holds_acc_refs_as_lists_and_paths_relative_to_itself(base, tmp_pat
 
 
 def test_cli_decl_check_and_chain_file_with_overrides(base, tmp_path, capsys):
-    main(["decl", "add_pca", "--set", "use=[layers, null]", "--set", "out=[obsm, pca]"])
+    main(["decl", "scanpy:add_pca", "--set", "use=[layers, null]", "--set", "out=[obsm, pca]"])
     assert json.loads(capsys.readouterr().out)["writes"]["adata"] == [["obsm", "pca"], ["varm", "pca"], ["uns", "pca"]]
     Plan(
         {"adata": str(tmp_path / "elsewhere.zarr")},
-        [PlanStep("add_normalized", inputs={"adata": "adata"}, use=X, out=["layers", "n"])],
+        [PlanStep("scanpy:add_normalized", inputs={"adata": "adata"}, use=X, out=["layers", "n"])],
         write={"adata": str(tmp_path / "not_here.zarr")},
     ).to_dict()  # paths need not exist to be written down
     (tmp_path / "chain.yml").write_text(
-        "inputs: {adata: missing.zarr}\nsteps:\n  - {step: add_normalized, inputs: {adata: adata}, use: [layers, null], out: [layers, n]}\n"
+        "inputs: {adata: missing.zarr}\nsteps:\n  - {step: scanpy:add_normalized, inputs: {adata: adata}, use: [layers, null], out: [layers, n]}\n"
     )
     main(
         [

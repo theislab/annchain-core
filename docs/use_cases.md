@@ -23,13 +23,13 @@ plans:
   labels_plate1:                   # one plan per plate, run in parallel; labels_plate2, ... the same
     inputs: {plate1: plates/plate1.zarr}
     steps:
-      - {step: add_split_labels, inputs: {adata: plate1}, group_by: [drug], test: [d03, d17], val: [d08], out: [obs, split]}
-      - {step: add_mask, inputs: {adata: plate1}, use: [obs, split], values: [train], out: [obs, is_fit]}
+      - {step: annchain:add_split_labels, inputs: {adata: plate1}, group_by: [drug], test: [d03, d17], val: [d08], out: [obs, split]}
+      - {step: annchain:add_mask, inputs: {adata: plate1}, use: [obs, split], values: [train], out: [obs, is_fit]}
     write: {plate1: prep/plate1.labels.zarr}
   pca:
     inputs: {plates: [{plan: labels_plate1}, {plan: labels_plate2}]}  # sketch: list inputs do not exist yet
     steps:
-      - {step: add_pca, inputs: {adata: plates}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 50}
+      - {step: scanpy:add_pca, inputs: {adata: plates}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 50}
     write: {plates: prep/pca}       # one output store per plate
 ```
 
@@ -50,12 +50,12 @@ a spatial graph within each sample, and holds out whole samples.
 ```yaml
 inputs: {tissue: data/tissue.zarr}
 steps:
-  - {step: select, inputs: {adata: tissue}, outputs: {selected: panel}, axis: var, names: [...]}   # from preprocess.py
-  - {step: add_normalized, inputs: {adata: panel}, use: [layers, null], out: [layers, lognorm]}
-  - {step: add_pca, inputs: {adata: panel}, use: [layers, lognorm], out: [obsm, pca], n_comps: 30}
-  - {step: add_neighbors, inputs: {adata: panel}, use: [obsm, pca], out: [obsp, knn]}
-  - {step: add_spatial_neighbors, inputs: {adata: panel}, use: [obsm, spatial], library: [obs, sample], radius: 50}
-  - {step: add_split_labels, inputs: {adata: panel}, group_by: [sample], test: [s04], val: [s09], out: [obs, split]}
+  - {step: annchain:select, inputs: {adata: tissue}, outputs: {selected: panel}, axis: var, names: [...]}   # from preprocess.py
+  - {step: scanpy:add_normalized, inputs: {adata: panel}, use: [layers, null], out: [layers, lognorm]}
+  - {step: scanpy:add_pca, inputs: {adata: panel}, use: [layers, lognorm], out: [obsm, pca], n_comps: 30}
+  - {step: scanpy:add_neighbors, inputs: {adata: panel}, use: [obsm, pca], out: [obsp, knn]}
+  - {step: squidpy:add_spatial_neighbors, inputs: {adata: panel}, use: [obsm, spatial], library: [obs, sample], radius: 50}
+  - {step: annchain:add_split_labels, inputs: {adata: panel}, group_by: [sample], test: [s04], val: [s09], out: [obs, split]}
 write: {panel: prep/panel.zarr}
 ```
 
@@ -75,12 +75,12 @@ order and the renames (`CD41a` to `CD41`, `EPCR` to `CD201`) from the two `var` 
 ```yaml
 inputs: {hid: data/hid.zarr, sakurai: data/sakurai.zarr}
 steps:
-  - {step: select, inputs: {adata: hid}, outputs: {selected: hid_panel}, axis: var, names: [...], rename: {CD41a: CD41, EPCR: CD201}}
-  - {step: select, inputs: {adata: sakurai}, outputs: {selected: sakurai_panel}, axis: var, names: [...]}
-  - {step: add_split_labels, inputs: {adata: hid_panel}, group_by: [donor], test: [D3], out: [obs, split]}
-  - {step: add_mask, inputs: {adata: hid_panel}, use: [obs, split], values: [train], out: [obs, is_fit]}
-  - {step: add_zscore, inputs: {adata: hid_panel}, use: [layers, null], mask_obs: [obs, is_fit], out: [layers, z]}
-  - {step: add_whitening, inputs: {adata: hid_panel}, use: [layers, z], mask_obs: [obs, is_fit], out: [layers, state]}
+  - {step: annchain:select, inputs: {adata: hid}, outputs: {selected: hid_panel}, axis: var, names: [...], rename: {CD41a: CD41, EPCR: CD201}}
+  - {step: annchain:select, inputs: {adata: sakurai}, outputs: {selected: sakurai_panel}, axis: var, names: [...]}
+  - {step: annchain:add_split_labels, inputs: {adata: hid_panel}, group_by: [donor], test: [D3], out: [obs, split]}
+  - {step: annchain:add_mask, inputs: {adata: hid_panel}, use: [obs, split], values: [train], out: [obs, is_fit]}
+  - {step: scanpy:add_zscore, inputs: {adata: hid_panel}, use: [layers, null], mask_obs: [obs, is_fit], out: [layers, z]}
+  - {step: scanpy:add_whitening, inputs: {adata: hid_panel}, use: [layers, z], mask_obs: [obs, is_fit], out: [layers, state]}
 write: {hid_panel: prep/hid.zarr, sakurai_panel: prep/sakurai.zarr}
 ```
 

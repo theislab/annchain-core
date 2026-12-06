@@ -13,14 +13,14 @@ def test_cli_handoff_to_legacy_entry_point(adata, tmp_path):
     info.mkdir(parents=True)
     (info / "METADATA").write_text("Name: external-steps\nVersion: 1.0\n")
     (info / "entry_points.txt").write_text(
-        "[annchain.steps]\nexternal_total = typed_provider\nexternal_mean = legacy_provider\n"
+        "[annchain.steps]\ntests:external_total = typed_provider\ntests:external_mean = legacy_provider\n"
     )
     (plugin / "typed_provider.py").write_text("""\
 import dask.array as da
 from annchain import X, AnnDataPort, implementation, step
 from annchain.types import DASK_CSR
 
-@step("external_total", inputs={"adata": AnnDataPort(reads=[X])},
+@step("tests:external_total", inputs={"adata": AnnDataPort(reads=[X])},
       outputs={"adata": AnnDataPort(writes=[["uns", "total"]])}, impl="test")
 def total(adata):
     raise AssertionError("the plan selects the streaming implementation")
@@ -33,7 +33,7 @@ def stream(adata):
     (plugin / "legacy_provider.py").write_text("""\
 from annchain import AnnDataPort, step
 
-@step("external_mean", inputs={"adata": AnnDataPort(reads=[["uns", "total"]])},
+@step("tests:external_mean", inputs={"adata": AnnDataPort(reads=[["uns", "total"]])},
       outputs={"adata": AnnDataPort(writes=[["uns", "mean"]])}, impl="test")
 def mean(adata):
     adata.uns["mean"] = adata.uns["total"] / (adata.n_obs * adata.n_vars)
@@ -43,11 +43,11 @@ def mean(adata):
 plans:
   prepare:
     inputs: {cells: cells.zarr}
-    steps: [{step: external_total, impl: stream, inputs: {adata: cells}}]
+    steps: [{step: tests:external_total, impl: stream, inputs: {adata: cells}}]
     write: {cells: totals.zarr}
   analyze:
     inputs: {cells: {plan: prepare}}
-    steps: [{step: external_mean, inputs: {adata: cells}}]
+    steps: [{step: tests:external_mean, inputs: {adata: cells}}]
     write: {cells: means.zarr}
 """)
     pythonpath = os.pathsep.join([str(plugin), *sys.path])
