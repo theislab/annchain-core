@@ -127,7 +127,7 @@ The engine itself never converts a value; a step that converts says what it cost
 ## Whole values
 
 A class registered without fields, or not registered at all, is opaque: a step gets the value whole, and forms apply to
-the whole value. A path reaches a step as a `InputPaths` and the step opens it, so how it is opened is a checked
+the whole value. A path reaches a step as an `InputPaths` and the step opens it, so how it is opened is a checked
 parameter. Data leaves through a step with an `OutputPath` parameter:
 
 ```python

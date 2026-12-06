@@ -101,7 +101,7 @@ def main(argv: list[str] | None = None) -> None:
                 raise SystemExit("give a chain file (-f) or inline steps after 'then', not both")
             inputs = {k: yaml.safe_load(v) for k, v in _pairs(a.input, "--input").items()}
             if not a.file:
-                Plan(inputs, _inline(tokens), folder=Path.cwd()).run()
+                Plan.from_dict({"inputs": inputs, "steps": _inline(tokens)}, folder=Path.cwd()).run()
                 return
             chain = Chain.load(a.file)
             name = a.plan or (next(iter(chain.plans)) if len(chain.plans) == 1 else None)

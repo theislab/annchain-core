@@ -40,7 +40,7 @@ def read(path):
 
 def test_load_steps_and_save_a_target(stored, tmp_path):
     state = Plan(
-        {"raw": stored},
+        {"raw": InputPaths(stored)},
         [load_step(fields=[["a"]]), double_step(["a"], ["b"]), save_step(out := tmp_path / "out.json", [["b"]])],
     ).run()
     assert read(out) == {"b": [2.0, 4.0, 6.0]}
@@ -50,7 +50,7 @@ def test_load_steps_and_save_a_target(stored, tmp_path):
 def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
     (taken := tmp_path / "taken.json").write_text("{}")
     plan = Plan(
-        {"raw": stored, "gone": tmp_path / "gone.json"},
+        {"raw": InputPaths(stored), "gone": InputPaths(tmp_path / "gone.json")},
         [
             load_step(fields=[["a"], ["zz"]]),
             double_step(["q"], ["a"]),
@@ -82,7 +82,7 @@ def test_the_load_hook_gives_forms_checked_against_readers(stored):
 
     implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
     with pytest.raises(PlanError, match=r"'bag'\[a\] is \('annchain:numpy',\), expected \('annchain:scipy-csr',\)"):
-        Plan({"raw": stored}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]).check()
+        Plan({"raw": InputPaths(stored)}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]).check()
 
 
 def test_a_failing_step_publishes_no_target(stored, tmp_path):
@@ -95,7 +95,7 @@ def test_a_failing_step_publishes_no_target(stored, tmp_path):
 
     with pytest.raises(RuntimeError, match="boom"):
         Plan(
-            {"raw": stored},
+            {"raw": InputPaths(stored)},
             [load_step(), save_step(tmp_path / "early.json", [["a"]]), {"step": fail, "inputs": {"bag": "bag"}}],
         ).run()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["in.json"]
@@ -111,7 +111,7 @@ def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
 
 
 def test_yaml_round_trip_keeps_relative_paths(stored, tmp_path):
-    plan = Plan({"raw": stored}, [load_step(fields=[["a"]]), save_step(tmp_path / "o.json", [["a"]])])
+    plan = Plan({"raw": InputPaths(stored)}, [load_step(fields=[["a"]]), save_step(tmp_path / "o.json", [["a"]])])
     plan.to_yaml(f := tmp_path / "plan.yml")
     text = f.read_text()
     assert "in.json" in text and str(tmp_path) not in text
@@ -123,7 +123,7 @@ def test_a_relative_target_stays_relative_to_the_plan_folder(stored, tmp_path, m
     (elsewhere := tmp_path / "elsewhere").mkdir()
     (tmp_path / "sub").mkdir()
     monkeypatch.chdir(elsewhere)
-    plan = Plan({"raw": stored}, [load_step(fields=[["a"]]), save_step("o.json", [["a"]])], folder=tmp_path)
+    plan = Plan({"raw": InputPaths(stored)}, [load_step(fields=[["a"]]), save_step("o.json", [["a"]])], folder=tmp_path)
     plan.to_yaml(f := tmp_path / "sub" / "plan.yml")
     Plan.load(f).run()
     assert read(tmp_path / "o.json") == {"a": [1.0, 2.0, 3.0]}
@@ -303,8 +303,12 @@ def _shout(word):
     return word.upper()
 
 
-def test_a_string_called_in_python_is_a_value_not_a_path():
+def test_a_string_in_python_is_a_value_and_a_path_is_given_as_input_paths(stored):
     assert shout("world") == "WORLD"
+    assert Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}]).run()["loud"] == "WORLD"
+    with pytest.raises(PlanError, match=r"is of type str; the step takes InputPaths; give a path as InputPaths"):
+        toy.load(str(stored))
+    assert set(toy.load(InputPaths(stored))) == {("a",), ("m", "x")}
 
 
 @step("tests:take_whole", outputs={"n": int})

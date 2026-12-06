@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 from frames import add_ratio
 
-from annchain import Chain, Plan, PlanError
+from annchain import Chain, InputPaths, Plan, PlanError
 
 
 @pytest.fixture
@@ -33,15 +33,15 @@ def test_a_step_adds_only_its_column_in_python():
 
 
 def test_a_plan_reads_adds_and_writes(counts, tmp_path):
-    Plan({"counts": counts}, [read(), ratio(), write(out := tmp_path / "ratio.csv", [["ratio"]])]).run()
+    Plan({"counts": InputPaths(counts)}, [read(), ratio(), write(out := tmp_path / "ratio.csv", [["ratio"]])]).run()
     assert pd.read_csv(out).to_dict("list") == {"ratio": [0.5, 0.8]}
 
 
 def test_a_missing_column_is_refused_before_anything_runs(counts):
     with pytest.raises(PlanError, match=r"\[hit\].*are not stored"):
-        Plan({"counts": counts}, [read(fields=[("hit",), ("total",)])]).check()
+        Plan({"counts": InputPaths(counts)}, [read(fields=[("hit",), ("total",)])]).check()
     with pytest.raises(PlanError, match=r"reads \['\[total\]'\] of 'frame'"):  # this load leaves total out
-        Plan({"counts": counts}, [read(fields=[("hits",)]), ratio()]).check()
+        Plan({"counts": InputPaths(counts)}, [read(fields=[("hits",)]), ratio()]).check()
 
 
 def test_a_later_plan_reads_what_an_earlier_one_writes(counts, tmp_path):

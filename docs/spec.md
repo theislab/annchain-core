@@ -110,7 +110,7 @@ The engine knows no storage format: how a path is read or written is a step’s.
 
 - Data MUST enter a plan only through load steps and leave it only through write steps. The engine reads and writes no
   data itself.
-- A path reaches a step as a `InputPaths`: one path, or several read as one. The step opens it, so how it is
+- A path reaches a step as an `InputPaths`: one path, or several read as one. The step opens it, so how it is
   opened is a step parameter.
 - A target MUST NOT exist when the plan is checked. Every target is written once and never changed. A plan MUST NOT
   write to its inputs.
@@ -286,8 +286,9 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 
 ### 8.1 Plans
 
-- A plan is `inputs` and `steps`. An input is a path, or a list of paths read as one (a `InputPaths`), or, in
-  Python, a value in memory. Relative paths, of inputs and targets, are relative to the plan file (in Python, to
+- A plan is `inputs` and `steps`. In YAML and on the command line an input is a path, or a list of paths read as
+  one `InputPaths`. In Python an input is a value as given: a file MUST be given as `InputPaths(...)`, and a string
+  is a string. Relative paths, of inputs and targets, are relative to the plan file (in Python, to
   the plan's `folder`).
 - A plan step names its `step`, binds each data input to an object (`inputs`), MAY rename new outputs (`outputs`, by
   default their own names), MAY name its implementation (`impl`), and gives its parameters.

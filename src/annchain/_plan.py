@@ -83,7 +83,7 @@ class PlanStep:
 
 
 def _source(v: Any, folder: str | Path | None = None) -> Any:
-    """A plan input: a path or a list of them is a :class:`InputPaths`, anything else a value."""
+    """A plan input from YAML or the command line: a path or a list of them is a :class:`InputPaths`."""
     if isinstance(v, str | Path) or (isinstance(v, list) and v and all(isinstance(p, str | Path) for p in v)):
         return InputPaths(_path(p, folder) for p in (v if isinstance(v, list) else [v]))
     return v
@@ -131,7 +131,8 @@ class Plan:
     Parameters
     ----------
     inputs
-        Object name -> a path or a list of paths (a :class:`InputPaths`, for a step that reads paths), or a value.
+        Object name -> a value, or :class:`InputPaths` for a step that reads files. In a plan's dict, as in YAML,
+        a path or a list of paths is an :class:`InputPaths`.
     steps
         :class:`PlanStep` objects, or their dicts as in ``chain.yml``.
     folder
@@ -140,14 +141,18 @@ class Plan:
 
     def __init__(self, inputs: Mapping[str, Any], steps, *, folder: str | Path | None = None) -> None:
         self.folder = folder
-        self.inputs = {k: _source(v, folder) for k, v in inputs.items()}
+        self.inputs = {
+            k: InputPaths(_path(p, folder) for p in v.paths) if isinstance(v, InputPaths) else v
+            for k, v in inputs.items()
+        }
         self.steps = [s if isinstance(s, PlanStep) else PlanStep.from_dict(s) for s in steps]
 
     @classmethod
     def from_dict(cls, d: Mapping, folder: str | Path | None = None) -> Plan:
         if extra := set(d) - {"inputs", "steps"}:
             raise ValueError(f"a plan has inputs and steps, not {sorted(extra)}")
-        return cls(d.get("inputs") or {}, d["steps"], folder=folder)
+        inputs = {k: _source(v, folder) for k, v in (d.get("inputs") or {}).items()}
+        return cls(inputs, d["steps"], folder=folder)
 
     @classmethod
     def load(cls, path: str | Path) -> Plan:
@@ -253,7 +258,13 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
         if obj.value is not None and obj.type.handler is None and want.holds(obj.value):  # a list as list[Bag]
             obj = objs[name] = _in_memory(want, obj.value)
         if not (want.holds(obj.value) if obj.value is not None else _may_be(obj.type.cls, annotation)):
-            hint = "; read it with a load step" if obj.ref is not None else ""
+            hint = (
+                "; read it with a load step"
+                if obj.ref is not None
+                else "; give a path as InputPaths(...)"
+                if want.cls is InputPaths
+                else ""
+            )
             errors.append(f"input {inp!r}: {name!r} is of type {obj.type.name}; the step takes {want.name}{hint}")
             continue
         bound[inp] = obj

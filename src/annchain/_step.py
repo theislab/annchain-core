@@ -38,7 +38,7 @@ from types import NoneType, UnionType
 from typing import Any
 
 from annchain._fieldpaths import EVERY_MEMBER, show, under
-from annchain._types import FORMS, InputPaths, OutputPath, RegisteredType, type_of
+from annchain._types import FORMS, OutputPath, RegisteredType, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
 
 STEPS: dict[str, Step] = {}
@@ -138,7 +138,7 @@ class Step:
         return [p for p in _signature(self.fn).parameters.values() if p.kind is p.KEYWORD_ONLY]
 
     def __call__(self, *args, impl: str | None = None, **kwargs):
-        from annchain._plan import Plan, PlanStep, _source
+        from annchain._plan import Plan, PlanStep
 
         if len(args) > len(self.input_names):
             raise TypeError(
@@ -148,9 +148,7 @@ class Step:
         values |= {k: kwargs.pop(k) for k in list(kwargs) if k in self.input_names}
         if missing := [n for n in self.input_names if n not in values]:
             raise TypeError(f"{self.name} needs the inputs {missing}")
-        plan = Plan({}, [PlanStep(self, inputs={n: n for n in values}, impl=impl, **kwargs)])
-        plan.inputs = {n: _source(v) if self._annotation(n) is InputPaths else v for n, v in values.items()}
-        state = plan.run()
+        state = Plan(values, [PlanStep(self, inputs={n: n for n in values}, impl=impl, **kwargs)]).run()
         new = {o: state[o] for o in self.outputs}
         return None if not new else next(iter(new.values())) if len(new) == 1 else new
 

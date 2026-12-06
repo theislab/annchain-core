@@ -39,7 +39,7 @@ In scope: data to data, through registered types (AnnData and its steps are the 
 
 ## 3. Data on disk: load and write steps
 
-- Data enters a plan through a **load step**, a step reading a `InputPaths` (the paths a plan input names). Its
+- Data enters a plan through a **load step**, a step reading an `InputPaths` (the paths a plan input names). Its
   `stored=` hook returns, from metadata only, the fields its output will have and their forms, so the planner checks
   the plan on what the files hold before anything is read.
 - Data leaves through a **write step**: a step with a parameter annotated `OutputPath`. The engine refuses a target that
@@ -156,8 +156,9 @@ steps:
   - {step: "anndata:write", inputs: {adata: adata}, target: prep/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
 ```
 
-An input is a path or a list of paths (a `InputPaths`, for a load step) or, in Python, a value. Fields the plan adds
-that no write step takes are **intermediates**: used in memory, never written (`obs/is_fit` above).
+In YAML an input is a path or a list of paths, read by a load step as one `InputPaths`. In Python an input is a
+value, and files are given explicitly as `InputPaths(...)`. Fields the plan adds that no write step takes are
+**intermediates**: used in memory, never written (`obs/is_fit` above).
 
 **The planner** checks a plan before anything runs, from metadata and declarations only (no data is read):
 

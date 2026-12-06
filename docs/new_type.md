@@ -6,7 +6,7 @@ write steps that bring a CSV file in and out of a plan. It uses only the public 
 
 - `register_type` names the class and gives its field handler: `parse` reads a field from a plan (`[ratio]`),
   `fields` lists a value's fields, `select` gives a step only the fields it reads, and `put` adds one.
-- The load reads a `InputPaths`. Its `stored` hook reads the CSV header only, so the planner knows the columns, and
+- The load reads an `InputPaths`. Its `stored` hook reads the CSV header only, so the planner knows the columns, and
   refuses a plan reading one that is not there, before anything runs.
 - The write takes an `OutputPath`: a path that must not exist, published once every step of the plan has run.
 
