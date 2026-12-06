@@ -61,27 +61,5 @@
 
 ## AnnData
 
-The `annchain-extra` package (theislab/annchain-extra) registers the `anndata:anndata`, `anndata:list` and
-`anndata:dict` types, and these steps, through the `annchain.types` and `annchain.steps` entry points.
-
-```{eval-rst}
-.. module:: annchain_extra
-.. currentmodule:: annchain_extra
-
-.. autosummary::
-    :toctree: generated
-
-    load
-    write
-    select
-    sort
-    concat
-    materialize
-    add_materialized
-    add_split_labels
-    add_mask
-    add_normalized
-    add_pca
-    add_zscore
-    add_whitening
-```
+AnnData’s type and steps are the [annchain-extra](https://github.com/theislab/annchain-extra) package; see the
+{doc}`AnnData page <anndata>`.
