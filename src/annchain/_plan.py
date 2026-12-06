@@ -23,7 +23,7 @@ import yaml
 from annchain._fieldpaths import show, under, within
 from annchain._run import call
 from annchain._step import Declaration, Step, _path, _plain, declare, get_step, same_as
-from annchain._types import PathReference, Target, Type, forms_of, type_of
+from annchain._types import PathReference, RegisteredType, Target, forms_of, type_of
 from annchain.fields import ALL_FIELDS, Field
 
 Known = dict[Field, tuple[str, ...]]
@@ -88,14 +88,14 @@ def _source(v: Any, folder: str | Path | None = None) -> Any:
 
 @dataclass
 class _Obj:
-    type: Type
+    type: RegisteredType
     fields: Known
     ref: PathReference | None = None
     value: Any = None
     """An in-memory input, typed by what reads it: a list may be a ``list[ad.AnnData]``."""
 
 
-def _in_memory(t: Type, value: Any) -> _Obj:
+def _in_memory(t: RegisteredType, value: Any) -> _Obj:
     fields = t.handler.fields(value) if t.handler is not None else {ALL_FIELDS: value}
     return _Obj(t, {f: forms_of(el) for f, el in fields.items()}, value=value)
 

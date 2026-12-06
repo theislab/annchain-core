@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class Type:
+class RegisteredType:
     """A registered class, or an opaque one."""
 
     cls: Any
@@ -42,7 +42,7 @@ class Type:
             return isinstance(value, self.cls.__origin__)
 
 
-TYPES: dict[type, Type] = {}
+TYPES: dict[type, RegisteredType] = {}
 _loaded = False
 
 
@@ -55,11 +55,11 @@ def register_type(cls: Any, *, name: str, handler: FieldHandler | None = None) -
         raise ValueError("use a namespaced type name, such as 'anndata:anndata'")
     if cls in TYPES and TYPES[cls].name != name:
         raise ValueError(f"{cls.__qualname__} is already registered as {TYPES[cls].name!r}")
-    TYPES[cls] = Type(cls, name, handler)
+    TYPES[cls] = RegisteredType(cls, name, handler)
     return cls
 
 
-def type_of(annotation: Any) -> Type:
+def type_of(annotation: Any) -> RegisteredType:
     """The registered type of a class (loading the ``annchain.types`` entry points once); else opaque."""
     global _loaded
     if annotation not in TYPES and not _loaded:
@@ -72,8 +72,8 @@ def type_of(annotation: Any) -> Type:
         if c in TYPES:
             return TYPES[c]
     if isinstance(annotation, UnionType):
-        return Type(annotation, " | ".join(a.__qualname__ for a in annotation.__args__))
-    return Type(annotation, getattr(annotation, "__qualname__", repr(annotation)))
+        return RegisteredType(annotation, " | ".join(a.__qualname__ for a in annotation.__args__))
+    return RegisteredType(annotation, getattr(annotation, "__qualname__", repr(annotation)))
 
 
 FORMS: dict[str, Callable[[Any], bool]] = {}

@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from annchain._fieldpaths import show, under
-from annchain._types import FORMS, Target, Type, type_of
+from annchain._types import FORMS, RegisteredType, Target, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldHandler
 
 STEPS: dict[str, Step] = {}
@@ -353,7 +353,7 @@ def declare(
                 out.append(fs.parse([k.format(**params) if isinstance(k, str) else k for k in e]))
         return tuple(dict.fromkeys(out))
 
-    types: dict[str, Type] = {n: type_of(a) for n, a in s.inputs.items()}
+    types: dict[str, RegisteredType] = {n: type_of(a) for n, a in s.inputs.items()}
     reads = {
         n: resolve(s.reads.get(n, ALL_FIELDS), t.handler) if t.handler is not None else (ALL_FIELDS,)
         for n, t in types.items()
