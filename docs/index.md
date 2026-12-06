@@ -17,6 +17,7 @@ design.md
 :hidden: true
 :maxdepth: 1
 
+typed_implementations.md
 notebooks/example
 ```
 

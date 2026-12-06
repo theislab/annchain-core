@@ -60,13 +60,15 @@ Appendix A lists where the current implementation does not conform; Appendix B l
 
 ## 4. Storage
 
-- Stores are zarr v3, written by anndata with the zarrs codec pipeline and sharding. A `.h5ad` file MAY be a base
-  given to a chain; the engine reads each of its elements a step needs into memory, never lazily.
+- AnnData and DataFrame output stores are Zarr v3. A `.h5ad` file MAY be an input base and is read eagerly.
+
+- A whole typed artifact uses its registered writer's format. An opener receives the path and optional input
+  `kwargs`, then the engine checks the returned value against the registered form.
 
 - A base given to a chain MUST NOT be written to. Every store a plan or step writes is written once and never
   changed.
 
-- Every store annchain writes MUST carry, in its root group attrs under the key `annchain`:
+- Every AnnData or DataFrame store annchain writes MUST record the following in its root group attrs under `annchain`:
   - an output store: `{"fields": [...], "base": H, "step": S}`;
   - a new object, AnnData or DataFrame: `{"step": S}`.
 
@@ -79,8 +81,7 @@ Appendix A lists where the current implementation does not conform; Appendix B l
 - An output store MUST only be combined with a base whose hash equals its `base`. A view MUST refuse two of its stores
   holding the same field.
 
-- A store MUST be written under a temporary name in the same directory and renamed to its path once complete, attrs
-  included. A path therefore holds either nothing or a complete store.
+- The engine MUST stage each target in its destination directory and publish it once complete, including any metadata.
 
 ## 5. Steps
 
@@ -127,9 +128,7 @@ An implementation:
    view of an input, an input array as a new layer): it is read-only, and anndata copies it where a later change
    needs to.
 
-scanpy functions called on the AnnData a step was given can break 1–4 (they add `varm` and `uns` keys of their own,
-turn string columns categorical in place, return dask arrays for dask input). An implementation SHOULD call them on
-arrays or on a scratch AnnData, compute dask results, and assign only its declared writes.
+Call Scanpy functions that introduce undeclared fields on arrays or scratch objects.
 
 After each call the engine MUST check 1, 2 and 4 on every input and output and refuse a violation with an error
 naming the step. 3 is refused where it would write into a read-only array or change an `obs` or `var` column, and
@@ -182,11 +181,7 @@ in those objects, so a rerun needs fresh ones. A single-step run loads the reads
 - An implementation that declares several forms for a field MUST handle each, and give the same result for each,
   within the tolerance it documents (for example by using the same solver: scanpy's PCA picks another default solver
   for dask input than for numpy).
-- A step SHOULD compute a lazy element with tools that take dask arrays (scanpy, fast-array-utils, dask) rather than
-  loops of its own. Rechunking (to row blocks, say) is the step's own conversion (§7).
-- Memory is then about one chunk per worker of the configured dask scheduler, plus what the step keeps. How large a
-  chunk is follows from how the store was written; a store written whole by anndata's defaults has 2-D tiles, not
-  row blocks.
+- Rechunking is the implementation’s responsibility (§7). See the [Dask example](typed_implementations.md).
 
 ### 6.4 Lifetime and memory
 
@@ -203,8 +198,8 @@ When a plan’s last step has succeeded, the engine MUST write each target (§8.
 
 - for an input AnnData on disk, the fields the target takes, as an output store (a scratch AnnData holding the names
   and those fields, written with anndata's `write_zarr`);
-- for a new object, the whole object as a new base, with every field it holds when the plan ends (`write_zarr` for an
-  AnnData, `write_elem` for a DataFrame);
+- for a new AnnData or DataFrame, the whole object as a new base (`write_zarr` or `write_elem`);
+- for a new typed output, the whole value with the writer of its single declared form;
 - for an in-memory input AnnData: with one target without fields, the whole object as a new base (`write_zarr`); with
   named targets, output stores, as for an input on disk.
 
@@ -268,8 +263,8 @@ The engine converts between forms; a step converts within one. Precisely:
 - Targets from anything else, from this plan on other inputs, or only some of the plan's targets, MUST be refused:
   outputs are written once and removed by hand.
 - A plan with no targets is never done. A plan that cannot be recorded (in-memory inputs, a step defined in
-  `__main__`, a parameter YAML cannot hold) records `null`, is never done, and a rerun MUST be refused while its
-  targets exist.
+  `__main__`, a parameter YAML cannot hold) records `null` and is never done. Plans reading or writing whole typed
+  artifacts also have write-once targets without automatic resume.
 - Resume never recomputes a done plan, so it does not require steps to be deterministic. Settings that do not change
   results (chunk sizes, thread counts) belong in dask's or anndata's configuration, not in step parameters, where
   they would make a different plan.
@@ -313,6 +308,8 @@ The engine converts between forms; a step converts within one. Precisely:
 
 ## Appendix A. Where the current implementation does not conform
 
+- §6.2: load selection can omit readers using the default eager form.
+- §8.1: when following a plan reference, full-chain preflight can lose the known encoding of unchanged fields.
 - §9.1: compatibility checks for runtime-dependent forms can be completed only at execution.
 
 ## Appendix B. Choices this draft makes

@@ -31,6 +31,10 @@
     step
     anndata
     dataframe
+    typed
+    register_type
+    register_implementation
+    implementation
     same_as
     declare
     Declaration

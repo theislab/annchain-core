@@ -67,13 +67,8 @@ def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
   a step changing what it reads in place fails), and afterwards refuses undeclared
   writes, missing writes, changed obs or var names and overwrites of existing fields.
 - **Calling a step directly** on an in-memory AnnData works like scanpy (writes into the object), with the same checks.
-- **Streaming implementations** declare the dask forms they accept (`accepts={"adata": {"use": DASK_FORMS}}`):
-  arrays still on disk reach them as dask arrays from anndata's lazy reader (`anndata.experimental.read_elem_lazy`,
-  chunked as stored), and they compute with tools that take dask (scanpy, fast-array-utils), not with loops of their
-  own. The planner picks one load per field for all its readers (spec ยง6.2): a field only lazy readers read stays
-  lazy, and a dask field reaching an eager reader is computed once. Memory is then about one stored chunk per dask worker plus what the step keeps, so a store meant to be
-  streamed is written in small row chunks. Reads go through zarrs' codec pipeline, which reads only the chunks a slice
-  needs. `add_pca` is scanpy's PCA (`svd_solver="covariance_eigh"`), in memory and on dask alike.
+- **Streaming implementations** declare the Dask forms they accept. The planner selects a load for all readers.
+  See [typed implementations](typed_implementations.md) for a CSR example using Dask's `map_blocks`.
 - **Names are flat and say what kind of step it is**:
   - `add_*` only adds fields: `add_split_labels`, `add_mask`, `add_pca`, `add_zscore`, `add_whitening`,
     `add_normalized`;
@@ -127,9 +122,9 @@ step.
 
 ## 6. Chains and the planner
 
-The planner checks declared forms through `_anndata.field_satisfies`. The AnnData adapter uses store encodings
-to choose a load, and its runtime code handles live values, materialization, and read-only views. Built-in
-implementations live in `steps/` and declare forms using the registry in `annchain.types`.
+The step contract defines the operation, and each implementation declares its forms. The planner checks
+handoffs and targets from declarations and metadata. The runtime validates live values, with the AnnData adapter
+handling field loads and conversions. Registered openers and writers handle whole typed artifacts.
 
 A chain is data:
 
@@ -349,9 +344,8 @@ Embedding cells with a trained encoder returns to annchain as `add_embedding` (ย
 - **Value checks before running**: e.g. `add_mask` values among a column's categories. A step's `check` hook already
   validates parameters without data; checking values needs the categories, read from the store.
 - **Column-level reads** (`["layers", null, null, "CD3"]`): the field lists already carry them; nothing uses them yet.
-- **Out of core writes**: a streaming step reads on disk, but what it adds is still held in memory until written
-  (fine for a projection or per-group sums, not for a reordered copy of X). Writing large outputs chunk by chunk, e.g.
-  a `sort` that writes an ordered copy out of core, needs the engine to hand the step a target to write into.
+- **Incremental output writers** for operations such as external sort remain open. AnnData can already persist a
+  declared Dask output when the plan finishes.
 - **Virtual composition** (a base plus output stores as one kerchunk reference, from anndata-virtual-steps) is an
   optional reader on top of this engine, not part of it.
 - **Several inputs in one Nextflow task**: views joined by key before a multi-input plan.
