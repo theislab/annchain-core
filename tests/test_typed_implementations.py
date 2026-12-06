@@ -21,7 +21,7 @@ from annchain import (
     run_step,
     step,
 )
-from annchain.types import CSR_DATASET, DASK_CSR, NUMPY, SCIPY_CSR
+from annchain.types import CSR_DATASET, DASK_CSR, NUMPY, SCIPY_CSR, TYPES, _Type
 
 SCALED = ("layers", "scaled")
 
@@ -247,6 +247,13 @@ def test_unsupported_field_fails_in_anndata_and_rolls_back(base, tmp_path):
     with pytest.raises(IORegistryError, match="No method registered for writing.*Group"):
         plan.run()
     assert list(tmp_path.iterdir()) == [base]
+
+
+def test_a_field_is_checked_only_against_its_declared_forms(base, monkeypatch):
+    monkeypatch.setitem(
+        TYPES, "tests:strings", _Type(lambda value: value.startswith("x"), None, None)
+    )  # raises on arrays
+    Plan({"cells": base}, [bind(scale, impl="reference")]).run()
 
 
 def test_typed_source_checks_its_opener_result(tmp_path):
