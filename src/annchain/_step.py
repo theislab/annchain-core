@@ -37,7 +37,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any
 
-from annchain._fieldpaths import show, under
+from annchain._fieldpaths import EVERY_MEMBER, show, under
 from annchain._types import FORMS, OutputPath, RegisteredType, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
 
@@ -443,7 +443,9 @@ def installed() -> list[str]:
 
 
 def _plain(v: Any) -> Any:
-    """A parameter as YAML holds it: tuples as lists, paths as strings."""
+    """A parameter as YAML holds it: tuples as lists, paths as strings, every member of a collection as ``*``."""
+    if v is EVERY_MEMBER:
+        return "*"
     if isinstance(v, list | tuple):
         return [_plain(x) for x in v]
     if isinstance(v, dict):

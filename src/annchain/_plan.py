@@ -71,7 +71,10 @@ class PlanStep:
         out: dict[str, Any] = {"step": self.name, "inputs": self.inputs}
         out |= {"outputs": self.outputs} if self.outputs else {}
         out |= {"impl": self.impl} if self.impl is not None else {}
-        return out | {k: where(params[k]) if k in s.targets else _plain(params[k]) for k in self.params}
+        return out | {
+            k: where(params[k]) if k in s.targets and params[k] is not None else _plain(v)
+            for k, v in self.params.items()
+        }
 
     @classmethod
     def from_dict(cls, d: Mapping) -> PlanStep:
