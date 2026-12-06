@@ -16,7 +16,7 @@
     def _(adata, *, use, out, n_comps): ...
 
 A step's positional parameters are its data inputs, typed by their annotations; its keyword-only parameters are its
-parameters, and one annotated :class:`~annchain.types.Target` is a path it writes. ``reads`` and ``writes`` list per
+parameters, and one annotated :class:`~annchain.Target` is a path it writes. ``reads`` and ``writes`` list per
 input the fields it reads and adds; ``outputs`` are new objects: a class, ``(class, fields)``, or :class:`same_as` an
 input. A field list holds parameter names (the value is a field, ``None`` for none, or for a parameter annotated
 ``list[Field]`` several), literal
@@ -38,8 +38,8 @@ from pathlib import Path
 from typing import Any
 
 from annchain._fieldpaths import show, under
+from annchain._types import FORMS, Target, Type, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldAccess
-from annchain.types import FORMS, Target, Type, type_of
 
 STEPS: dict[str, Step] = {}
 
@@ -123,7 +123,7 @@ class Step:
 
     @functools.cached_property
     def targets(self) -> tuple[str, ...]:
-        """Parameters annotated :class:`~annchain.types.Target`: paths the step writes."""
+        """Parameters annotated :class:`~annchain.Target`: paths the step writes."""
         return tuple(p.name for p in self._params if self._hints.get(p.name) is Target)
 
     @functools.cached_property

@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from typing import Any, Protocol
 
 from annchain._fieldpaths import EVERY_MEMBER, missing, show
-from annchain.types import type_of
+from annchain._types import type_of
 
 Field = tuple
 ALL_FIELDS: Field = ()

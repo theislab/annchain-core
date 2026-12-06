@@ -7,8 +7,8 @@ from typing import Any
 
 from annchain._fieldpaths import missing, outside, show, within
 from annchain._step import Declaration, same_as
+from annchain._types import Target, matches, type_of
 from annchain.fields import ALL_FIELDS, Field
-from annchain.types import Target, matches, type_of
 
 
 def _same(a: Any, b: Any) -> bool:
