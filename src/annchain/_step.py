@@ -35,7 +35,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from pathlib import Path
-from types import UnionType
 from typing import Any
 
 from annchain.types import ALL, ANY, FORMS, Field, Fields, Target, Type, show, type_of, within
@@ -104,9 +103,7 @@ class Step:
         for n in self.input_names:
             if n not in self._hints:
                 raise TypeError(f"step {self.name!r}: {n!r} is a data input, so a positional parameter with a type")
-            if isinstance(a := self._hints[n], UnionType) or typing.get_origin(a) is typing.Union:
-                raise TypeError(f"step {self.name!r}: input {n!r} is {a}; a data input has one type")
-            out[n] = a
+            out[n] = self._hints[n]
         for what, given in (("reads", self.reads), ("writes", self.writes)):
             for n in given:
                 if type_of(out[n]).fields is None:

@@ -75,7 +75,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs): ...
 ```
 
 - **A step is a contract**: its body is only a docstring. Its positional parameters are its data inputs, typed by their
-  annotations (evaluated when the step is first checked; unions are refused); its keyword-only parameters are its
+  annotations (evaluated when the step is first checked); its keyword-only parameters are its
   parameters.
 - **`reads` / `writes`** list per input the fields it reads and adds; **`outputs`** are new objects: a class, `(class,
   fields)`, or `same_as(input)`. An entry is a parameter name (its value a field, `None` for none, or several for a

@@ -20,11 +20,11 @@ def test_a_step_body_is_only_a_contract():
             return 1
 
 
-def test_inputs_have_one_evaluable_type_checked_when_the_step_is_used():
+def test_inputs_have_an_evaluable_type_checked_when_the_step_is_used():
     @step("tests:unannotated")
     def unannotated(bag): ...
 
-    @step("tests:union")
+    @step("tests:union", reads={"bag": [["a"]]})
     def union(bag: Bag | int): ...
 
     @step("tests:later")
@@ -32,7 +32,7 @@ def test_inputs_have_one_evaluable_type_checked_when_the_step_is_used():
 
     for s, message in [
         (unannotated, "positional parameter with a type"),
-        (union, "a data input has one type"),
+        (union, "Bag | int has no registered fields"),
         (later, "cannot evaluate its annotations"),
     ]:
         implementation(s, name="x", accepts=ANY, produces=ANY)(lambda bag: None)
