@@ -70,7 +70,9 @@ accepts either form. Use `CSR_DATASET` for a backed CSR handle from
 `open_view()`. A field selector can be a tuple such as `X` or a field
 parameter name such as `"use"`. Omitting `accepts` passes the available form
 through, including a Dask array or a backed handle. Declare an in-memory form
-if your implementation needs one.
+if your implementation needs one. Omitting `produces` leaves an output
+unchecked, lazy or not; a later reader that declares a form checks it at
+handoff, and anndata computes a lazy value when writing it.
 See [forms and conversion rules](spec.md#63-forms).
 
 To share one conversion among several readers, add a materialization step and

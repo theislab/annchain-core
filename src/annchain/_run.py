@@ -18,15 +18,9 @@ from annchain._step import ALL, Declaration, declare, same_as
 from annchain.types import accepts, is_typed_source
 
 
-def _is_lazy(value: Any) -> bool:
-    return isinstance(value, fau.DaskArray | fau.ZarrArray | fau.CSDataset)
-
-
 def _validate_output(value: Any, forms: tuple[str, ...], where: str) -> None:
     if forms and not accepts(value, forms):
         raise TypeError(f"{where} must match {forms}")
-    if not forms and _is_lazy(value):
-        raise TypeError(f"{where} is lazy or on-disk; declare its output form")
 
 
 def _read_only(value) -> Any:

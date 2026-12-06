@@ -68,7 +68,7 @@ def two_frames(adata):
     outputs={"adata": anndata(writes=["out"])},
 )
 def lazy_out(adata, *, out):
-    adata.layers[out[1]] = adata.X  # lazy from disk: must be refused
+    adata.layers[out[1]] = adata.X  # lazy from disk; anndata computes it when writing
 
 
 register_implementation(lazy_out, accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}})
@@ -81,9 +81,8 @@ def test_the_engine_refuses_what_breaks_the_contract(adata, base, tmp_path):
         touch_other(adata.copy(), adata.copy(), out=["obs", "t"])
     with pytest.raises(ValueError, match=r"undeclared outputs \['extra'\]"):
         two_frames(adata)
-    with pytest.raises(TypeError, match="lazy or on-disk"):
-        run_step("lazy_out", {"adata": base}, {"adata": tmp_path / "o.zarr"}, {"out": ["layers", "copy"]})
-    assert not (tmp_path / "o.zarr").exists()
+    run_step("lazy_out", {"adata": base}, {"adata": tmp_path / "o.zarr"}, {"out": ["layers", "copy"]})
+    np.testing.assert_array_equal(ad.read_zarr(tmp_path / "o.zarr").layers["copy"].toarray(), adata.X.toarray())
 
 
 @step("needs_memory", inputs={"adata": anndata(reads=[["layers", None]])}, outputs={"adata": anndata(writes=["out"])})
@@ -190,7 +189,7 @@ def test_a_failed_write_leaves_no_targets(base, tmp_path, monkeypatch):
     outputs={"made": anndata(fields=[["layers", None]])},
 )
 def lazy_new(adata):
-    return ad.AnnData(adata.X)  # lazy from disk: must be refused
+    return ad.AnnData(adata.X)  # lazy from disk; anndata computes it when writing
 
 
 register_implementation(lazy_new, accepts={"adata": {("layers", None): CPU_ARRAYS + DASK_FORMS}})
@@ -219,8 +218,8 @@ def store_then_bad_frame(adata, *, out):
 
 
 def test_outputs_and_failures_of_a_single_step(adata, base, tmp_path):
-    with pytest.raises(TypeError, match="lazy or on-disk"):
-        run_step("lazy_new", {"adata": base}, {"made": tmp_path / "m.zarr"}, {})
+    run_step("lazy_new", {"adata": base}, {"made": tmp_path / "m.zarr"}, {})
+    np.testing.assert_array_equal(ad.read_zarr(tmp_path / "m.zarr").X.toarray(), adata.X.toarray())
     with pytest.raises(ValueError, match="removed"):
         drop_read(adata, out=["obs", "d"])
     with pytest.raises(ValueError, match="declares no new outputs"):
