@@ -2,18 +2,45 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import anndata as ad
+import numpy as np
 import pandas as pd
+from fast_array_utils import types as fau
 
-from annchain._anndata import _values
 from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
 from annchain._io import View, reading, taken
 from annchain._step import ALL, Declaration, declare, same_as
 from annchain.types import accepts, is_typed_source
+
+
+def _is_lazy(value: Any) -> bool:
+    return isinstance(value, fau.DaskArray | fau.ZarrArray | fau.CSDataset)
+
+
+def _validate_output(value: Any, forms: tuple[str, ...], where: str) -> None:
+    if forms and not accepts(value, forms):
+        raise TypeError(f"{where} must match {forms}")
+    if not forms and _is_lazy(value):
+        raise TypeError(f"{where} is lazy or on-disk; declare its output form")
+
+
+def _read_only(value) -> Any:
+    """``value`` shared, not copied, but read-only where it is an array; anything else is a copy."""
+    if isinstance(value, np.ndarray):
+        value = value.view()
+        value.flags.writeable = False
+    elif isinstance(value, fau.CSBase):
+        shared = copy.copy(value)  # the same arrays, index dtypes included, and the same cached flags
+        shared.data, shared.indices, shared.indptr = (_read_only(a) for a in (value.data, value.indices, value.indptr))
+        value = shared
+    elif isinstance(value, pd.DataFrame | dict | list):  # a change in place is lost rather than refused
+        value = copy.deepcopy(value)
+    return value
 
 
 def _check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
@@ -68,11 +95,11 @@ def call(decl: Declaration, objects: Mapping[str, Any]):
                 ) from error
         out = ad.AnnData(obs=pd.DataFrame(index=obj.obs_names), var=pd.DataFrame(index=obj.var_names))
         for f in reads:
-            put(out, f, _values.read_only(get(obj, f)))
+            put(out, f, _read_only(get(obj, f)))
         return out
 
     def check_output(name, f, value):
-        _values.validate_output(value, decl._forms("produces", name, f), f"{decl.name}/{chosen.name}: {name}.{show(f)}")
+        _validate_output(value, decl._forms("produces", name, f), f"{decl.name}/{chosen.name}: {name}.{show(f)}")
 
     inputs = {n: prepare(n, objects[n]) for n in decl.spec.inputs}
     given: dict[str, dict[Field, Any]] = {}

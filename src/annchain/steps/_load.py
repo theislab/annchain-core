@@ -7,9 +7,7 @@ from typing import Any
 from annchain._fields import Field, afield, show
 from annchain._io import View
 from annchain._step import anndata, implementation, register_implementation, step, typed
-from annchain.types import CPU_ARRAYS, CSC_DATASET, CSR_DATASET, PATH_REFERENCE, ZARR_ARRAY, PathReference
-
-_BACKED_ARRAYS = (ZARR_ARRAY, CSR_DATASET, CSC_DATASET)
+from annchain.types import BACKED_ARRAYS, CPU_ARRAYS, PATH_REFERENCE, PathReference
 
 
 def _selected(fields: Sequence) -> dict[Field, str | None]:
@@ -64,7 +62,7 @@ register_implementation(load_anndata, produces={"adata": lambda p: _output_forms
 
 
 @implementation(
-    load_anndata, name="backed", produces={"adata": lambda p: _output_forms(_selected(p["fields"]), _BACKED_ARRAYS)}
+    load_anndata, name="backed", produces={"adata": lambda p: _output_forms(_selected(p["fields"]), BACKED_ARRAYS)}
 )
 def _load_backed(source: PathReference, *, fields: Sequence[Any], stores: Sequence[str | Path] = ()):
-    return _load(source, fields, stores, _BACKED_ARRAYS)
+    return _load(source, fields, stores, BACKED_ARRAYS)

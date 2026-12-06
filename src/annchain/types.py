@@ -101,18 +101,27 @@ CSC_DATASET = register_type("annchain:csc-dataset", lambda value: isinstance(val
 DASK_NUMPY = register_type("annchain:dask-numpy", lambda value: _dask_blocks(value, np.ndarray))
 DASK_CSR = register_type("annchain:dask-scipy-csr", lambda value: _dask_blocks(value, fau.csr_matrix | fau.csr_array))
 DASK_CSC = register_type("annchain:dask-scipy-csc", lambda value: _dask_blocks(value, fau.csc_matrix | fau.csc_array))
+
+
+def _open_read_only(open_zarr: Callable[..., Any]) -> Callable[..., Any]:
+    def opener(store: Path, /, **kwargs: Any) -> Any:
+        if "mode" in kwargs:
+            raise ValueError("zarr sources open read-only; remove 'mode' from kwargs")
+        return open_zarr(store, mode="r", **kwargs)
+
+    return opener
+
+
 ZARR_ARRAY = register_type(
-    "annchain:zarr-array",
-    lambda value: isinstance(value, fau.ZarrArray),
-    opener=lambda store, /, **kwargs: zarr.open_array(store, mode="r", **kwargs),
+    "annchain:zarr-array", lambda value: isinstance(value, fau.ZarrArray), opener=_open_read_only(zarr.open_array)
 )
 PATH_REFERENCE = register_type(
     "annchain:path-reference", lambda value: isinstance(value, PathReference), opener=PathReference
 )
 ZARR_GROUP = register_type(
-    "annchain:zarr-group",
-    lambda value: isinstance(value, fau.ZarrGroup),
-    opener=lambda store, /, **kwargs: zarr.open_group(store, mode="r", **kwargs),
+    "annchain:zarr-group", lambda value: isinstance(value, fau.ZarrGroup), opener=_open_read_only(zarr.open_group)
 )
 DASK_FORMS = (DASK_NUMPY, DASK_CSR, DASK_CSC)
 CPU_ARRAYS = (NUMPY, SCIPY_CSR, SCIPY_CSC)
+BACKED_ARRAYS = (ZARR_ARRAY, CSR_DATASET, CSC_DATASET)
+"""Dense, CSR and CSC, in the same order in ``CPU_ARRAYS``, ``DASK_FORMS`` and ``BACKED_ARRAYS``."""

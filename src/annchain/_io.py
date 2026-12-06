@@ -22,9 +22,8 @@ import pandas as pd
 import zarr
 from anndata.experimental import read_elem_lazy
 
-from annchain._anndata._forms import choose_load_mode
 from annchain._fields import RAW_ERROR, Field, X, afield, put, show
-from annchain.types import accepts, is_typed_source, writer_of
+from annchain.types import BACKED_ARRAYS, CPU_ARRAYS, DASK_FORMS, ZARR_GROUP, accepts, is_typed_source, writer_of
 
 
 def _read(elem) -> Any:
@@ -36,6 +35,35 @@ def _read(elem) -> Any:
 ATTR = "annchain"
 """Attrs key of an output store: ``{fields, base, step}``."""
 H5 = (".h5ad", ".h5")
+_ARRAY_FORMS = dict(
+    zip(("array", "csr_matrix", "csc_matrix"), zip(CPU_ARRAYS, DASK_FORMS, BACKED_ARRAYS, strict=True), strict=True)
+)
+"""Encoding type -> (eager, lazy, backed) form."""
+_STORED_ARRAY_FORMS = {*CPU_ARRAYS, *DASK_FORMS, *BACKED_ARRAYS, ZARR_GROUP}
+
+
+def _choose_load_mode(
+    encoding: str | None,
+    readers: list[tuple[str, tuple[str, ...]]],
+    *,
+    can_back: bool,
+    whole: bool,
+    where: str,
+) -> str | bool:
+    """Choose one store load that can serve all readers of a field."""
+    eager, lazy, backed = _ARRAY_FORMS.get(encoding or "") or (None, None, None)
+    options: list[tuple[str | bool, str | None]] = [(False, eager)]
+    if eager is not None and can_back:
+        if lazy is not None and any(lazy in forms for _, forms in readers):
+            options.insert(0, ("dask", lazy))
+        if not whole:
+            options.append((True, backed))
+    for mode, form in options:
+        if all(form in forms or (not mode and bool(set(forms) - _STORED_ARRAY_FORMS)) for _, forms in readers):
+            return mode
+    expected = "; ".join(f"{label} expected {forms}" for label, forms in readers)
+    available = tuple(form for _, form in options if form is not None) or ("eager value",)
+    raise ValueError(f"{where} can load as {available}; {expected}")
 
 
 def open_group(path):
@@ -145,7 +173,7 @@ class View:
                 for f in fields:
                     elem = group["X"] if f == X else group[f[0]][f[1]]
                     encoding = elem.attrs.get("encoding-type")
-                    modes[f] = choose_load_mode(
+                    modes[f] = _choose_load_mode(
                         encoding,
                         requirements[f],
                         can_back=_can_back(path, f, encoding),

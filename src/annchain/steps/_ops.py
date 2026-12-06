@@ -10,17 +10,7 @@ from fast_array_utils import types as fau
 from annchain._fields import Field, get, put
 from annchain._fields import mask as as_mask
 from annchain._step import ALL, anndata, register_implementation, same_as, step
-from annchain.types import (
-    CSC_DATASET,
-    CSR_DATASET,
-    DASK_CSC,
-    DASK_CSR,
-    DASK_NUMPY,
-    NUMPY,
-    SCIPY_CSC,
-    SCIPY_CSR,
-    ZARR_ARRAY,
-)
+from annchain.types import BACKED_ARRAYS, CPU_ARRAYS, DASK_FORMS
 
 
 def _check_select(p) -> None:
@@ -107,11 +97,7 @@ def materialize(adata):
     return adata.to_memory()
 
 
-_MATERIALIZE_FROM = {
-    NUMPY: (NUMPY, DASK_NUMPY, ZARR_ARRAY),
-    SCIPY_CSR: (SCIPY_CSR, DASK_CSR, CSR_DATASET),
-    SCIPY_CSC: (SCIPY_CSC, DASK_CSC, CSC_DATASET),
-}
+_MATERIALIZE_FROM = {forms[0]: forms for forms in zip(CPU_ARRAYS, DASK_FORMS, BACKED_ARRAYS, strict=True)}
 
 
 def _check_materialized(p) -> None:
