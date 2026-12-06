@@ -60,11 +60,12 @@ class PlanStep:
     def name(self) -> str:
         return self.step if isinstance(self.step, str) else self.step.name
 
-    def to_dict(self, where: Callable[[Path], str] = str) -> dict:
+    def to_dict(self, where: Callable[[Path], str] = str, folder: str | Path | None = None) -> dict:
+        """The step as plain data; target paths, relative to ``folder``, are written by ``where``."""
         s = get_step(self.step)
         if s.fn.__module__ == "__main__":
             raise ValueError(f"step {self.name!r} is defined in __main__; a plan using it cannot rerun elsewhere")
-        params = declare(s, self.params, self.impl).params
+        params = declare(s, self.params, self.impl, folder=folder).params
         out: dict[str, Any] = {"step": self.name, "inputs": self.inputs}
         out |= {"outputs": self.outputs} if self.outputs else {}
         out |= {"impl": self.impl} if self.impl is not None else {}
@@ -163,7 +164,7 @@ class Plan:
             if not isinstance(v, PathReference):
                 raise ValueError(f"input {k!r} is an in-memory {type(v).__name__}; write it to a path first")
             inputs[k] = where(v.paths[0]) if len(v.paths) == 1 else [where(p) for p in v.paths]
-        return {"inputs": inputs, "steps": [s.to_dict(where) for s in self.steps]}
+        return {"inputs": inputs, "steps": [s.to_dict(where, self.folder) for s in self.steps]}
 
     def to_yaml(self, path: str | Path) -> None:
         """Write the plan to ``path``, its paths relative to the file."""

@@ -107,6 +107,16 @@ def test_yaml_round_trip_keeps_relative_paths(stored, tmp_path):
     assert read(tmp_path / "o.json") == {"a": [1.0, 2.0, 3.0]}
 
 
+def test_a_relative_target_stays_relative_to_the_plan_folder(stored, tmp_path, monkeypatch):
+    (elsewhere := tmp_path / "elsewhere").mkdir()
+    (tmp_path / "sub").mkdir()
+    monkeypatch.chdir(elsewhere)
+    plan = Plan({"raw": stored}, [load(fields=[["a"]]), save("o.json", [["a"]])], folder=tmp_path)
+    plan.to_yaml(f := tmp_path / "sub" / "plan.yml")
+    Plan.load(f).run()
+    assert read(tmp_path / "o.json") == {"a": [1.0, 2.0, 3.0]}
+
+
 def chain(stored, tmp_path):
     return Chain(
         {
