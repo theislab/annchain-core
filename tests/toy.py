@@ -5,8 +5,8 @@ import json
 import numpy as np
 
 from annchain import (
+    OutputPath,
     PathReference,
-    Target,
     implementation,
     register_type,
     step,
@@ -75,7 +75,7 @@ def _load(source, *, fields):
 
 
 @step("tests:save", reads={"bag": ["fields"]})
-def save(bag: Bag, *, target: Target, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+def save(bag: Bag, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of ``bag`` as a JSON file."""
 
 

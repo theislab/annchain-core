@@ -128,14 +128,14 @@ The engine itself never converts a value; a step that converts says what it cost
 
 A class registered without fields, or not registered at all, is opaque: a step gets the value whole, and forms apply to
 the whole value. A path reaches a step as a `PathReference` and the step opens it, so how it is opened is a checked
-parameter. Data leaves through a step with a `Target` parameter:
+parameter. Data leaves through a step with an `OutputPath` parameter:
 
 ```python
 import json
 
 import zarr
 
-from annchain import PathReference, Target, implementation, step
+from annchain import PathReference, OutputPath, implementation, step
 
 
 @step("example:open_array", outputs={"array": zarr.Array})
@@ -159,7 +159,7 @@ def _(array):
 
 
 @step("example:save_total")
-def save_total(total: float, *, target: Target):
+def save_total(total: float, *, target: OutputPath):
     """``total`` as a JSON file."""
 
 

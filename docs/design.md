@@ -42,7 +42,7 @@ In scope: data to data, through registered types (AnnData and its steps are the 
 - Data enters a plan through a **load step**, a step reading a `PathReference` (the paths a plan input names). Its
   `stored=` hook returns, from metadata only, the fields its output will have and their forms, so the planner checks
   the plan on what the files hold before anything is read.
-- Data leaves through a **write step**: a step with a parameter annotated `Target`. The engine refuses a target that
+- Data leaves through a **write step**: a step with a parameter annotated `OutputPath`. The engine refuses a target that
   exists, gives the step a staged path next to it, and publishes every target of the plan together once all its steps
   have run; a failure leaves none.
 - AnnData's load and write (a base and its stores, lazy and backed fields): see the [AnnData page](anndata.md).

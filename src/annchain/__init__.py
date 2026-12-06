@@ -5,7 +5,7 @@ See ``docs/design.md``.
 
 from annchain._plan import Chain, Plan, PlanError, PlanStep
 from annchain._step import Step, get_step, implementation, step
-from annchain._types import PathReference, Target, register_form, register_type
+from annchain._types import OutputPath, PathReference, register_form, register_type
 
 __all__ = [
     "Chain",
@@ -14,7 +14,7 @@ __all__ = [
     "PlanError",
     "PlanStep",
     "Step",
-    "Target",
+    "OutputPath",
     "get_step",
     "implementation",
     "register_form",

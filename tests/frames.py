@@ -1,7 +1,7 @@
 """A worked example of a type: pandas DataFrames, whose fields are columns, with a load, a write and a step.
 
 Only the public API: ``register_type`` with a field handler, ``step`` and ``implementation``, ``PathReference`` for
-the load and ``Target`` for the write. The docs show this file.
+the load and ``OutputPath`` for the write. The docs show this file.
 """
 
 from collections.abc import Iterable
@@ -9,7 +9,7 @@ from typing import Any
 
 import pandas as pd
 
-from annchain import PathReference, Target, implementation, register_type, step
+from annchain import OutputPath, PathReference, implementation, register_type, step
 from annchain.fields import ALL_FIELDS, Field
 
 
@@ -62,7 +62,7 @@ def _add_ratio(frame, *, num, den, out):
 
 
 @step("example:write_csv", reads={"frame": ["fields"]})
-def write_csv(frame: pd.DataFrame, *, target: Target, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+def write_csv(frame: pd.DataFrame, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of ``frame`` as a CSV file."""
 
 

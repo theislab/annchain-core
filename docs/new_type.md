@@ -8,7 +8,7 @@ write steps that bring a CSV file in and out of a plan. It uses only the public 
   `fields` lists a value's fields, `select` gives a step only the fields it reads, and `put` adds one.
 - The load reads a `PathReference`. Its `stored` hook reads the CSV header only, so the planner knows the columns, and
   refuses a plan reading one that is not there, before anything runs.
-- The write takes a `Target`: a path that must not exist, published once every step of the plan has run.
+- The write takes an `OutputPath`: a path that must not exist, published once every step of the plan has run.
 
 ```{literalinclude} ../tests/frames.py
 :language: python

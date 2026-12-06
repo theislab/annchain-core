@@ -30,10 +30,10 @@ What this document says about AnnData is the `annchain-extra` package’s.
   its parameters (§5.1). **Implementation**: a named function that does the step's work, with the forms it accepts
   and produces (§5.2).
 - **Load step**: a step that takes paths (`PathReference` inputs) and returns a new object. **Write step**: a step
-  with a `Target` parameter, a path it writes.
+  with an `OutputPath` parameter, a path it writes.
 - **Plan**: inputs and steps, run in memory in one process. **Chain**: plans in order, linked by paths: a later plan
-  loads what an earlier plan writes. **Target**: a path a write step writes. **Intermediate**: a field or object a
-  plan makes that no write step writes.
+  loads what an earlier plan writes. **Target**: a path a write step writes, its `OutputPath` parameter.
+  **Intermediate**: a field or object a plan makes that no write step writes.
 - **Engine**: the code that runs steps: a plan run, or a direct call of a step (a plan of that one step). **Planner**:
   the code that checks a plan or chain before anything runs.
 
@@ -139,7 +139,7 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 - Its positional parameters are its **data inputs**. Each MUST be annotated with a type; a union is an unregistered
   type, so a step takes it whole. Annotations are evaluated when the step is first checked, so they may name classes
   imported later.
-- Its keyword-only parameters are its **parameters**. One annotated `Target` is a path it writes; one annotated
+- Its keyword-only parameters are its **parameters**. One annotated `OutputPath` is a path it writes; one annotated
   `list[...]` or `tuple[...]` holds several fields.
 - `reads` and `writes` give, per fielded input, the fields it reads and adds. An entry is a parameter name (its value
   is a field, `None` for none, or for a list parameter several), a template list formatted with the parameters
@@ -172,8 +172,8 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 ### 5.3 Calling convention
 
 An implementation is called as `fn(*inputs, **params)`: the inputs positionally, in the step’s order, then the
-parameters, defaults filled in, field parameters parsed to fields and each `Target` parameter as a `Target` whose
-`path` is the staged path.
+parameters, defaults filled in, field parameters parsed to fields and each `OutputPath` parameter as an `OutputPath`
+whose `path` is the staged path.
 
 - A fielded input is a new value holding only the input's declared reads (§5.4). An AnnData input holds the input's
   obs and var names and exactly those fields. The implementation adds each declared write by assigning into it:
@@ -364,7 +364,7 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
   the device". Read-only cannot be enforced on device.
 - **Compiled code in the same process** (Rust through PyO3 and rust-numpy, C++): the Python function is the
   implementation and receives the forms of §3.3; borrowing arrays read-only and releasing the GIL is its business.
-- **A separate program** fits as a step that takes paths and `Target` parameters and runs the program on them. Since
+- **A separate program** fits as a step that takes paths and `OutputPath` parameters and runs the program on them. Since
   targets are published only when a plan ends, it reads only paths that exist when its plan starts, so within a chain
   it starts a plan.
 

@@ -9,11 +9,11 @@ from toy import Bag
 
 from annchain import (
     Chain,
+    OutputPath,
     PathReference,
     Plan,
     PlanError,
     PlanStep,
-    Target,
     implementation,
     step,
 )
@@ -102,7 +102,7 @@ def test_a_failing_step_publishes_no_target(stored, tmp_path):
 
 def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
     @step("tests:lazy_writer")
-    def lazy_writer(bag: Bag, *, target: Target): ...
+    def lazy_writer(bag: Bag, *, target: OutputPath): ...
 
     implementation(lazy_writer, name="x", accepts={}, produces={})(lambda bag, *, target: None)
     with pytest.raises(ValueError, match="nothing was written"):
@@ -272,5 +272,5 @@ def test_a_path_reference_made_by_hand_takes_strings(stored):
 
 
 def test_a_target_may_be_given_as_a_target(bag, tmp_path):
-    toy.save(bag, target=Target(tmp_path / "o.json"), fields=[["a"]])
+    toy.save(bag, target=OutputPath(tmp_path / "o.json"), fields=[["a"]])
     assert read(tmp_path / "o.json") == {"a": [0.0, 1.0, 2.0]}

@@ -26,7 +26,7 @@
     register_type
     register_form
     PathReference
-    Target
+    OutputPath
 ```
 
 ## Fields

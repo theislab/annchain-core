@@ -1,9 +1,9 @@
 """Plans and chains.
 
-A :class:`Plan` is steps over named objects, checked as a whole before anything runs, then run in memory in one
-process. Data enters through steps that read paths (loads) and leaves through steps that write :class:`Target` paths;
-targets are published together once every step has run. A :class:`Chain` is plans in order, linked by paths: a later
-plan reads what an earlier one writes, so each plan can be its own process.
+A :class:`Plan` is steps over named objects, checked as a whole before anything runs, then run in memory in one process.
+Data enters through steps that read paths (loads) and leaves through steps that write :class:`OutputPath` paths; targets
+are published together once every step has run. A :class:`Chain` is plans in order, linked by paths: a later plan reads
+what an earlier one writes, so each plan can be its own process.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import yaml
 from annchain._fieldpaths import show, under, within
 from annchain._run import call
 from annchain._step import BoundStep, Step, _path, _plain, bind, get_step
-from annchain._types import PathReference, RegisteredType, Target, forms_of, type_of
+from annchain._types import OutputPath, PathReference, RegisteredType, forms_of, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 Known = dict[Field, tuple[str, ...]]
@@ -217,7 +217,7 @@ class Plan:
         state = dict(self.inputs)
         with _staging() as stage:
             for s, decl in zip(self.steps, decls, strict=True):
-                targets = {k: Target(stage(p)) for k, p in decl.targets.items()}
+                targets = {k: OutputPath(stage(p)) for k, p in decl.targets.items()}
                 new = call(decl, {inp: state[s.inputs[inp]] for inp in decl.step.inputs}, targets)
                 state.update({s.outputs.get(o, o): v for o, v in new.items()})
         return state

@@ -16,8 +16,8 @@
     def _(adata, *, use, out, n_comps): ...
 
 A step's positional parameters are its data inputs, typed by their annotations; its keyword-only parameters are its
-parameters, and one annotated :class:`~annchain.Target` is a path it writes. ``reads`` and ``writes`` list per input the
-fields it reads and adds; ``outputs`` are new objects: a class, ``(class, fields)``, or
+parameters, and one annotated :class:`~annchain.OutputPath` is a path it writes. ``reads`` and ``writes`` list per input
+the fields it reads and adds; ``outputs`` are new objects: a class, ``(class, fields)``, or
 :class:`~annchain.fields.same_fields_as` an input. A field list holds parameter names (the value is a field, ``None``
 for none, or for a parameter annotated ``list[Field]`` several), literal fields formatted with the parameters
 (``["varm", "{out[1]}"]``), callables taking the parameters and returning fields, or ``ALL_FIELDS``.
@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from annchain._fieldpaths import show, under
-from annchain._types import FORMS, RegisteredType, Target, type_of
+from annchain._types import FORMS, OutputPath, RegisteredType, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
 
 STEPS: dict[str, Step] = {}
@@ -115,8 +115,8 @@ class Step:
 
     @functools.cached_property
     def targets(self) -> tuple[str, ...]:
-        """Parameters annotated :class:`~annchain.Target`: paths the step writes."""
-        return tuple(p.name for p in self._params if self._hints.get(p.name) is Target)
+        """Parameters annotated :class:`~annchain.OutputPath`: paths the step writes."""
+        return tuple(p.name for p in self._params if self._hints.get(p.name) is OutputPath)
 
     @functools.cached_property
     def lists(self) -> tuple[str, ...]:
@@ -279,9 +279,9 @@ class BoundStep:
         }
 
 
-def _path(p: str | Path | Target, folder: str | Path | None) -> Path:
+def _path(p: str | Path | OutputPath, folder: str | Path | None) -> Path:
     """``p`` as an absolute path, a relative one taken relative to ``folder`` (else the working directory)."""
-    p = p.path if isinstance(p, Target) else Path(p)
+    p = p.path if isinstance(p, OutputPath) else Path(p)
     return (p if folder is None or p.is_absolute() else Path(folder) / p).resolve()
 
 
@@ -299,7 +299,7 @@ def bind(
 ) -> BoundStep:
     """Bind ``step`` to ``params`` and implementation ``impl``; unknown or missing parameters raise.
 
-    Target paths are relative to ``folder``.
+    Output paths are relative to ``folder``.
     """
     s = get_step(step)
     sig = s._params
