@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from annchain._step import Declaration, same_as
-from annchain.types import ALL, Field, Target, matches, show, type_of, within
+from annchain.types import ALL, Field, Target, matches, missing, outside, show, type_of, within
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -37,8 +37,8 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
             given[n] = value
             continue
         have = t.fields.fields(value)
-        if missing := [show(f) for f in decl.reads[n] if f != ALL and not any(within(h, f) for h in have)]:
-            raise KeyError(f"{decl.label}: input {n!r} lacks {missing}")
+        if unread := [show(f) for f in missing(decl.reads[n], have) if f != ALL]:
+            raise KeyError(f"{decl.label}: input {n!r} lacks {unread}")
         if clash := [show(w) for w in decl.writes.get(n, ()) if any(within(h, w) or within(w, h) for h in have)]:
             raise ValueError(f"{decl.label} would overwrite {clash} of input {n!r}")
         given[n] = t.fields.select(value, decl.reads[n])
@@ -55,8 +55,8 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
         writes = decl.writes.get(n, ())
         if removed := sorted(map(show, old.keys() - now.keys())):
             raise ValueError(f"{decl.label} removed {removed} of {n!r}, which it read; a step only adds fields")
-        extra = sorted(show(f) for f in now.keys() - old.keys() if not any(within(f, w) for w in writes))
-        absent = sorted(show(w) for w in writes if not any(within(f, w) for f in now))
+        extra = sorted(map(show, outside(now.keys() - old.keys(), writes)))
+        absent = sorted(map(show, missing(writes, now)))
         if extra or absent:
             raise ValueError(f"{decl.label}: wrote undeclared {extra}, did not write {absent}")
         if replaced := sorted(show(f) for f in old if not _same(now[f], old[f])):
@@ -84,8 +84,7 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
         elif ALL in fields:
             undeclared, lacking = set(), set()
         else:
-            undeclared = {h for h in have if not any(within(h, f) for f in fields)}
-            lacking = {f for f in fields if not any(within(h, f) for h in have)}
+            undeclared, lacking = set(outside(have, fields)), set(missing(fields, have))
         if undeclared or lacking:
             raise ValueError(
                 f"{decl.label}: output {o!r} has {sorted(map(show, undeclared))} undeclared, "

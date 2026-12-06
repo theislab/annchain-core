@@ -34,6 +34,18 @@ def within(f: Field, prefix: Field) -> bool:
     return len(f) >= len(prefix) and all(p == "*" or p == k for p, k in zip(prefix, f, strict=False))
 
 
+def missing(wanted: Iterable[Field], have: Iterable[Field]) -> list[Field]:
+    """The fields of ``wanted`` with none of ``have`` under them."""
+    have = list(have)
+    return [w for w in wanted if not any(within(h, w) for h in have)]
+
+
+def outside(have: Iterable[Field], declared: Iterable[Field]) -> list[Field]:
+    """The fields of ``have`` under none of ``declared``."""
+    declared = list(declared)
+    return [h for h in have if not any(within(h, d) for d in declared)]
+
+
 def show(f: Field) -> str:
     """``f`` as in messages: ``[obsm, pca]``."""
     return "[" + ", ".join("null" if k is None else str(k) for k in f) + "]"
@@ -146,8 +158,8 @@ class Collection:
         for m, v in self._items(value):
             mine = [f[1:] for f in fields if f[:1] in ((), ("*",), (m,))]
             have = self._fields.fields(v)
-            if missing := [show(f) for f in mine if f and not any(within(h, f) for h in have)]:
-                raise KeyError(f"[{m}] has no {missing}")
+            if lacking := [show(f) for f in missing(mine, have) if f]:
+                raise KeyError(f"[{m}] has no {lacking}")
             out[m] = self._fields.select(v, mine)
         return out if isinstance(value, dict) else [out[i] for i in range(len(value))]
 
