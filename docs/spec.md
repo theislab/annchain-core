@@ -35,7 +35,7 @@ Appendix A lists where the current implementation does not conform; Appendix B l
   **whole-object read** is an input declared to read every field (`reads="*"`).
 - **Implementation**: a named function with the step's signature, and the forms it accepts and produces per field
   (and per typed port). A step is a name, a declaration and its implementations: the decorated function is the
-  `reference`, others are registered by name (§9.1).
+  step's own implementation, named with `@step(..., impl=...)` or unnamed; others are registered by name (§9.1).
 - **Plan**: inputs, steps and write targets, run in one process. **Chain**: named plans, a later one reading what an
   earlier one wrote. **Target**: a path, with the fields written there, or without fields (§8.3). **Intermediate**: a
   field a plan adds to an input AnnData that no target takes, or a new object no target takes.
@@ -267,15 +267,15 @@ A step that converts SHOULD document the cost, such as loading an entire field o
 - Every implementation of a step MUST share its logical declaration (inputs, reads, writes,
   new outputs, parameters and defaults). Implementations declare their accepted and produced
   representation forms separately.
-- A plan step with alternatives MUST name an implementation with `impl:`. A step with only
-  its reference implementation MAY omit it. Standalone store execution uses `--impl` under the
-  same rule. A direct Python call to the decorated function uses the reference.
-- The planner MUST reject a missing required choice or an unknown implementation, check compatible
+- A plan step without `impl:` runs the step's own implementation, so registering another one
+  changes no plan. Standalone store execution uses `--impl` under the same rule. A direct
+  Python call to the decorated function runs it.
+- The planner MUST reject an unknown implementation, check compatible
   forms where they are known from declarations, and decide loading (§6.2) using the selected
   implementation. The engine MUST validate the observed forms at handoff. The explicit choice is
   part of the plan record (§4). [Typed implementations](typed_implementations.md) describes the forms and checks.
 - Given the same inputs in the same form, an implementation MUST return, for every array element it writes, the
-  reference's element type (dense or sparse, its format) and dtype, and values within a tolerance the step documents
+  step's own implementation's element type (dense or sparse, its format) and dtype, and values within a tolerance the step documents
   per field (for PCA: each component equal up to sign, within a stated rtol and atol). A step with several
   implementations MUST have a test that runs every installed one on the same inputs and checks this.
 
@@ -283,7 +283,7 @@ A step that converts SHOULD document the cost, such as loading an entire field o
 
 - **GPU**: a device form (CuPy arrays, or Dask arrays of CuPy chunks) can be produced by a step and passed to
   later steps that declare it. This needs
-  the type rule of §9.1 relaxed to "the reference's type, on the device", and a decision on what "installed" means (a
+  the type rule of §9.1 relaxed to "the own implementation's type, on the device", and a decision on what "installed" means (a
   GPU present, not only cupy importable). Read-only cannot be enforced on device.
 - **Compiled code in the same process** (Rust through PyO3 and rust-numpy, C++): the Python function is the
   implementation and receives the forms of §6.3; borrowing arrays read-only and releasing the GIL is its business.

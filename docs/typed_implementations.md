@@ -5,8 +5,8 @@ forms they accept and produce. The plan’s `write:` selects what to save.
 
 ## One step, two implementations
 
-Both implementations remove counts below 2. The reference filters one SciPy
-CSR matrix. The Dask implementation uses [`map_blocks`][map-blocks] to apply
+Both implementations remove counts below 2. The decorated function, named
+`scipy`, filters one SciPy CSR matrix. The Dask implementation uses [`map_blocks`][map-blocks] to apply
 the same filter to each CSR block.
 
 ```python
@@ -29,6 +29,7 @@ def filter_counts(block):
     "add_filtered",
     inputs={"adata": anndata(reads=[X])},
     outputs={"adata": anndata(writes=[FILTERED])},
+    impl="scipy",
 )
 def add_filtered(adata):
     adata.layers["filtered"] = filter_counts(adata.X)
@@ -58,9 +59,11 @@ Dask graph. A Dask reader can consume the graph directly. A reader requiring
 in-memory CSR can use a new field added by `add_materialized`. AnnData
 computes the graph when writing a Zarr target.
 
-Use `impl: stream` or `impl: reference` in a plan, or `--impl` in a standalone
-run. A direct Python call uses the reference. If a step has only the reference
-implementation, the plan can omit `impl`.
+Use `impl: stream` or `impl: scipy` in a plan, or `--impl` in a standalone
+run. Without `impl`, and in a direct Python call, the decorated function runs,
+so a plugin that adds an implementation to a step changes no existing plan.
+Implementation names are per step; a plugin adding one to another package’s
+step can prefix it, as in `rapids:gpu`.
 
 Forms can be a single ID or a tuple. For example, `(SCIPY_CSR, DASK_CSR)`
 accepts either form. Use `CSR_DATASET` for a backed CSR handle from
@@ -87,8 +90,8 @@ backed inputs and compute just the part it needs.
 ## Load an AnnData explicitly
 
 Start a file-based plan with `load_anndata`. It loads the fields listed in
-`fields` and keeps both axis indices. Use `impl: reference` for in-memory
-fields or `impl: backed` for array handles from Zarr.
+`fields` and keeps both axis indices. Use `impl: memory` (the default) for
+in-memory fields or `impl: backed` for array handles from Zarr.
 
 ```yaml
 inputs:

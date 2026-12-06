@@ -81,16 +81,16 @@ port = typed
 
 @dataclass(frozen=True)
 class Implementation:
-    name: str
+    name: str | None
     fn: Callable
     accepts: Mapping
     produces: Mapping
 
 
 def implementation(step, *, name: str, accepts=None, produces=None):
-    """Register a named implementation. An AnnData port can resolve forms from its bound parameters."""
+    """Register another implementation of a step, by name. An AnnData port can resolve forms from its parameters."""
     spec = spec_of(get_step(step))
-    if name == "reference" or name in spec.alternatives:
+    if name in spec.implementations():
         raise ValueError(f"{spec.name}: implementation {name!r} is already registered")
 
     def register(fn):
@@ -98,7 +98,7 @@ def implementation(step, *, name: str, accepts=None, produces=None):
             # Annotations do not affect the step's calling convention.
             params = lambda f: [p.replace(annotation=p.empty) for p in inspect.signature(f).parameters.values()]
             if params(fn) != params(spec.fn):
-                raise TypeError(f"{spec.name}: {name!r} must use the reference signature")
+                raise TypeError(f"{spec.name}: {name!r} must have the signature of {spec.fn.__qualname__}")
         spec.alternatives[name] = Implementation(name, fn, accepts or {}, produces or {})
         return fn
 
@@ -106,10 +106,10 @@ def implementation(step, *, name: str, accepts=None, produces=None):
 
 
 def register_implementation(step, *, accepts=None, produces=None):
-    """Declare the reference implementation's forms, optionally from bound parameters per AnnData port."""
+    """Declare the forms of the step's own implementation, optionally from bound parameters per AnnData port."""
     fn = get_step(step)
     spec = spec_of(fn)
-    fn.__dict__[ATTR] = replace(spec, reference=Implementation("reference", spec.fn, accepts or {}, produces or {}))
+    fn.__dict__[ATTR] = replace(spec, main=Implementation(spec.main.name, spec.fn, accepts or {}, produces or {}))
 
 
 @dataclass(frozen=True)
@@ -119,17 +119,20 @@ class Spec:
     inputs: dict[str, anndata | dataframe | typed]
     outputs: dict[str, anndata | dataframe | typed]
     check: Callable[[dict[str, Any]], None] | None = None
-    reference: Implementation | None = None
+    main: Implementation = field(default=None)  # type: ignore[assignment]  # set by @step: the decorated function
     alternatives: dict[str, Implementation] = field(default_factory=dict)
 
+    def implementations(self) -> dict[str, Implementation]:
+        """The implementations selectable by name; an unnamed decorated function runs when impl is omitted."""
+        return ({} if self.main.name is None else {self.main.name: self.main}) | self.alternatives
+
     def resolve(self, name=None):
-        choices = {"reference": self.reference, **self.alternatives}
+        """The implementation ``name``; with none given, the decorated function, so a plugin adding one changes no plan."""
+        choices = self.implementations()
         if name is None:
-            if self.alternatives:
-                raise ValueError(f"{self.name}: specify impl; available implementations: {', '.join(choices)}")
-            name = "reference"
+            return self.main
         if name not in choices:
-            raise ValueError(f"{self.name}: unknown implementation {name!r}; available: {', '.join(choices)}")
+            raise ValueError(f"{self.name}: unknown implementation {name!r}; available: {', '.join(map(str, choices))}")
         return choices[name]
 
 
@@ -153,11 +156,17 @@ class Declaration:
     _implementation: Implementation | None = None
     _capabilities: dict[str, dict[str, dict[Field | None, tuple[str, ...]]]] = field(default_factory=dict)
 
+    @property
+    def label(self) -> str:
+        """The step, and the selected implementation where it has a name: ``add_pca/dask``."""
+        name = self.implementation.name
+        return self.name if name is None else f"{self.name}/{name}"
+
     def for_impl(self, name: str | None) -> Declaration:
         """Bind the implementation selected for this invocation."""
         impl = self.spec.resolve(name)
         capabilities: dict[str, dict[str, dict[Field | None, tuple[str, ...]]]] = {}
-        label = f"{self.name}/{impl.name}"
+        label = self.name if impl.name is None else f"{self.name}/{impl.name}"
         for direction, ports in (("accepts", self.spec.inputs), ("produces", self.spec.outputs)):
             requested = getattr(impl, direction)
             if not isinstance(requested, Mapping):
@@ -258,11 +267,13 @@ def step(
     inputs: Mapping,
     outputs: Mapping | None = None,
     check: Callable[[dict[str, Any]], None] | None = None,
+    impl: str | None = None,
 ) -> Callable:
     """Declare and register a step; see the module docs. Calling the result checks it like a chain would.
 
     ``check`` gets the resolved parameters and raises on a bad combination, so the planner reports it before any data
-    is read (e.g. a mask of the wrong axis).
+    is read (e.g. a mask of the wrong axis). ``impl`` names the decorated function as an implementation, so others can
+    be added with :func:`implementation`; a direct call always runs the decorated function.
     """
 
     def register(fn: Callable) -> Callable:
@@ -293,7 +304,7 @@ def step(
             objects |= {k: kwargs.pop(k) for k in list(kwargs) if k in inputs}
             return apply(call, objects, kwargs)
 
-        call.__dict__[ATTR] = Spec(name, fn, dict(inputs), outputs_, check, Implementation("reference", fn, {}, {}))
+        call.__dict__[ATTR] = Spec(name, fn, dict(inputs), outputs_, check, Implementation(impl, fn, {}, {}))
         STEPS[name] = call
         return call
 

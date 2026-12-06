@@ -68,7 +68,7 @@ def _check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
                     continue
                 mismatches.append(f"{name}.{show(f)} is {type(value).__name__}, expected {forms}")
     if mismatches:
-        raise TypeError(f"{decl.name}/{decl.implementation.name}: {'; '.join(mismatches)}")
+        raise TypeError(f"{decl.label}: {'; '.join(mismatches)}")
 
 
 def call(decl: Declaration, objects: Mapping[str, Any]):
@@ -99,7 +99,7 @@ def call(decl: Declaration, objects: Mapping[str, Any]):
         return out
 
     def check_output(name, f, value):
-        _validate_output(value, decl._forms("produces", name, f), f"{decl.name}/{chosen.name}: {name}.{show(f)}")
+        _validate_output(value, decl._forms("produces", name, f), f"{decl.label}: {name}.{show(f)}")
 
     inputs = {n: prepare(n, objects[n]) for n in decl.spec.inputs}
     given: dict[str, dict[Field, Any]] = {}
@@ -179,7 +179,8 @@ def apply(fn, objects: Mapping[str, Any], params: Mapping[str, Any]):
     A step called directly on in-memory objects: added fields go into them (like scanpy), new outputs are returned
     (one object, or a dict for several, or ``None``).
     """
-    decl = declare(fn, params).for_impl("reference")
+    decl = declare(fn, params)
+    decl = decl.for_impl(decl.spec.main.name)  # a direct call runs the decorated function
     if missing := [n for n in decl.spec.inputs if n not in objects]:
         raise TypeError(f"{decl.name} needs the inputs {missing}")
     new = call(decl, objects)

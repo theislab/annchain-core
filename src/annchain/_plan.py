@@ -511,7 +511,6 @@ class Plan:
 
     def _compatible_outputs(self, index, step, decl, objs, readers):
         """Check declared handoffs for the selected producer."""
-        producer = decl.implementation.name
         writes = {(name, f): step.inputs[name] for name, fields in decl.writes.items() for f in fields}
         for name, (kind, fields) in decl.new.items():
             obj = step.outputs.get(name, name)
@@ -537,8 +536,8 @@ class Plan:
                 possible.intersection_update(accepted)
                 if not possible:
                     raise PlanError(
-                        f"{decl.name}/{producer}: {obj!r} output {f or port!r} declares {produced}, "
-                        f"incompatible with later readers through {read_decl.name}/{read_decl.implementation.name} "
+                        f"{decl.label}: {obj!r} output {f or port!r} declares {produced}, "
+                        f"incompatible with later readers through {read_decl.label} "
                         f"accepting {accepted}"
                     )
 
@@ -557,7 +556,7 @@ class Plan:
                     info.reads.update(reads)
                 if info.view is not None:
                     for f, forms in decl._field_forms("accepts", inp):
-                        requirements[name][f].append((f"{decl.name}/{decl.implementation.name}", forms))
+                        requirements[name][f].append((decl.label, forms))
         errors = []
         for name, by_field in requirements.items():
             info = objs[name]

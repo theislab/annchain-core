@@ -23,9 +23,9 @@ and this project adheres to [Semantic Versioning][].
   workflow (Nextflow's `-resume` with one plan per task, `annchain chain --plan`)
 - `annchain chain --plan` runs one plan; `--input` / `--write` replace that plan's, references staying references
 - A name means one object: a step's new output takes a name no object has yet
-- Implementations: a step's reference and named alternatives (`register_implementation`, `@implementation`) declare the
-  forms they accept and produce per field (`annchain.types`: in-memory, Dask and backed forms); a plan picks one with
-  `impl:`, and the planner checks each handoff and picks one load per stored field. A field a reader declares no form
+- Implementations: a step's own implementation (named with `@step(..., impl=...)`) and named alternatives
+  (`register_implementation`, `@implementation`) declare the forms they accept and produce per field (`annchain.types`:
+  in-memory, Dask and backed forms); a plan picks one with `impl:` and otherwise runs the step's own, and the planner checks each handoff and picks one load per stored field. A field a reader declares no form
   for reaches it as it is. Reads use zarrs' codec pipeline.
 - Typed objects (`typed`, formerly `port`) passed whole between steps, with forms registered by `register_type`, which
   may also register an opener (path to value, with per-source `kwargs`) and a writer (value to path)

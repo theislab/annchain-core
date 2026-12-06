@@ -48,6 +48,7 @@ def _load(source: PathReference, fields: Sequence, stores: Sequence[str | Path],
     "load_anndata",
     inputs={"source": typed(PATH_REFERENCE)},
     outputs={"adata": anndata(fields=[lambda params: _selected(params["fields"])])},
+    impl="memory",
 )
 def load_anndata(source: PathReference, *, fields: Sequence[Any], stores: Sequence[str | Path] = ()):
     """Read selected fields of a Zarr or H5AD AnnData into memory.

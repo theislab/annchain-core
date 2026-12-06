@@ -49,7 +49,7 @@ BUNDLE = register_type(
 )
 
 
-@step("emit_artifact", inputs={}, outputs={"runs": port((JSON, BUNDLE))})
+@step("emit_artifact", inputs={}, outputs={"runs": port((JSON, BUNDLE))}, impl="json")
 def emit():
     return Runs(("first", "second"))
 
@@ -64,7 +64,7 @@ def consume(runs):
     return ad.AnnData(uns={"count": len(runs.labels)})
 
 
-@pytest.mark.parametrize(("impl", "type_id", "name"), [("reference", JSON, "runs.json"), ("bundle", BUNDLE, "runs")])
+@pytest.mark.parametrize(("impl", "type_id", "name"), [("json", JSON, "runs.json"), ("bundle", BUNDLE, "runs")])
 def test_artifact_passes_between_plans(tmp_path, impl, type_id, name):
     artifact = tmp_path / name
     summary = tmp_path / "summary.zarr"
@@ -85,7 +85,7 @@ def test_artifact_passes_between_plans(tmp_path, impl, type_id, name):
 def test_standalone_cli_artifact_round_trip(tmp_path):
     artifact = tmp_path / "runs.json"
     output = tmp_path / "summary.zarr"
-    main(["run", "emit_artifact", "--impl", "reference", "-o", f"runs={artifact}"])
+    main(["run", "emit_artifact", "--impl", "json", "-o", f"runs={artifact}"])
     main(["run", "read_artifact", "--input", "runs", JSON, str(artifact), "-o", f"summary={output}"])
     assert ad.read_zarr(output).uns["count"] == 2
 
@@ -163,7 +163,7 @@ def test_staged_artifact_path_keeps_the_producer_type(tmp_path):
     chain = Chain(
         {
             "prepare": Plan(
-                {}, [{"step": emit, "inputs": {}, "impl": "reference"}], write={"runs": tmp_path / "unstaged.json"}
+                {}, [{"step": emit, "inputs": {}, "impl": "json"}], write={"runs": tmp_path / "unstaged.json"}
             ),
             "finish": Plan(
                 {"runs": {"plan": "prepare"}},

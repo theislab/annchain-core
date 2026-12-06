@@ -14,7 +14,7 @@ def source(path):
     return {"type": PATH_REFERENCE, "path": str(path)}
 
 
-def load(fields, impl="reference", **params):
+def load(fields, impl="memory", **params):
     return {"step": "load_anndata", "inputs": {"source": "file"}, "impl": impl, "fields": fields, **params}
 
 

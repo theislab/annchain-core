@@ -30,6 +30,7 @@ SCALED = ("layers", "scaled")
     "typed_scale",
     inputs={"adata": anndata(reads=[X])},
     outputs={"adata": anndata(writes=[SCALED])},
+    impl="scipy",
 )
 def scale(adata):
     adata.layers["scaled"] = adata.X * 2
@@ -98,11 +99,10 @@ def test_requires_an_explicit_materialization_step_for_an_eager_consumer(base, a
     np.testing.assert_array_equal(result.obs["sums"], np.asarray(adata.X.sum(axis=1)).ravel() * 2)
 
 
-def test_requires_impl_for_steps_with_alternatives(base, tmp_path):
-    with pytest.raises(PlanError, match="specify impl"):
-        Plan({"cells": base}, [bind(scale)]).check()
-    with pytest.raises(ValueError, match="specify impl"):
-        run_step(scale, {"adata": base}, {"adata": tmp_path / "out.zarr"}, {})
+def test_omitted_impl_runs_the_decorated_function(base, tmp_path):
+    assert Plan({"cells": base}, [bind(scale)]).check()[0].implementation.name == "scipy"
+    with pytest.raises(PlanError, match="unknown implementation 'gpu'; available: scipy, stream, either"):
+        Plan({"cells": base}, [bind(scale, impl="gpu")]).check()
 
 
 def test_checks_declared_output_and_persistence(base, tmp_path):
@@ -111,7 +111,7 @@ def test_checks_declared_output_and_persistence(base, tmp_path):
     with pytest.raises(PlanError, match="compatible with later readers"):
         Chain({"main": Plan({"cells": base}, [bind(scale, impl="stream"), bind(dense_only)])}).check()
     expected = ad.read_zarr(base).X.toarray() * 2
-    for impl in ("reference", "stream", "either"):
+    for impl in ("scipy", "stream", "either"):
         for named in (False, True):
             target = tmp_path / f"{impl}-{named}.zarr"
             output = {"path": target, "fields": [SCALED]} if named else target
@@ -134,6 +134,7 @@ def read_runs(root):
 @step(
     "typed_consume_runs",
     inputs={"runs": port((RUNS, "annchain:zarr-group"))},
+    impl="runs",
 )
 def consume_runs(runs):
     assert runs == ("run0", "run1")
@@ -158,7 +159,7 @@ inputs:
   root: {type: 'annchain:zarr-group', path: runs.zarr}
 steps:
   - {step: typed_read_runs, inputs: {root: root}}
-  - {step: typed_consume_runs, impl: reference, inputs: {runs: runs}}
+  - {step: typed_consume_runs, impl: runs, inputs: {runs: runs}}
   - {step: typed_consume_runs, impl: group, inputs: {runs: root}}
 """)
     plan = Plan.load(path)
@@ -356,7 +357,7 @@ def test_zarr_sources_stay_read_only(tmp_path):
 
 def test_anndata_field_checks_ignore_unrelated_registered_matchers(base, monkeypatch):
     monkeypatch.setitem(TYPES, "tests:strings", _Type(lambda value: value.startswith("x"), None, None))
-    Plan({"cells": base}, [bind(scale, impl="reference")]).run()
+    Plan({"cells": base}, [bind(scale, impl="scipy")]).run()
 
 
 def test_typed_source_checks_its_opener_result(tmp_path):
