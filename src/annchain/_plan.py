@@ -21,6 +21,7 @@ import anndata as ad
 import pandas as pd
 import yaml
 
+from annchain._anndata import field_satisfies
 from annchain._fields import RAW_ERROR, Field, afield, columns_of, fields_of, get, put, show
 from annchain._io import (
     View,
@@ -40,7 +41,7 @@ from annchain._io import (
 )
 from annchain._run import call
 from annchain._step import ALL, Declaration, _plain, declare, get_step, same_as, spec_of
-from annchain.types import field_satisfies, forms_of, is_typed_source, open_typed, opener_of, writer_type
+from annchain.types import forms_of, is_typed_source, open_typed, opener_of, writer_type
 
 
 class PlanError(ValueError):

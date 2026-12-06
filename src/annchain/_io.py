@@ -22,23 +22,9 @@ import pandas as pd
 import zarr
 from anndata.experimental import read_elem_lazy
 
+from annchain._anndata._forms import choose_load_mode
 from annchain._fields import RAW_ERROR, Field, X, afield, put, show
-from annchain.types import (
-    CSC_DATASET,
-    CSR_DATASET,
-    DASK_CSC,
-    DASK_CSR,
-    DASK_NUMPY,
-    NUMPY,
-    SCIPY_CSC,
-    SCIPY_CSR,
-    ZARR_ARRAY,
-    ZARR_GROUP,
-    accepts,
-    field_satisfies,
-    is_typed_source,
-    writer_of,
-)
+from annchain.types import accepts, is_typed_source, writer_of
 
 
 def _read(elem) -> Any:
@@ -50,12 +36,6 @@ def _read(elem) -> Any:
 ATTR = "annchain"
 """Attrs key of an output store: ``{fields, base, step}``."""
 H5 = (".h5ad", ".h5")
-_ARRAY_FORMS = {
-    "array": (NUMPY, DASK_NUMPY, ZARR_ARRAY),
-    "csr_matrix": (SCIPY_CSR, DASK_CSR, CSR_DATASET),
-    "csc_matrix": (SCIPY_CSC, DASK_CSC, CSC_DATASET),
-}
-_STORED_ARRAY_FORMS = {item for forms in _ARRAY_FORMS.values() for item in forms} | {ZARR_GROUP}
 
 
 def open_group(path):
@@ -165,25 +145,13 @@ class View:
                 for f in fields:
                     elem = group["X"] if f == X else group[f[0]][f[1]]
                     encoding = elem.attrs.get("encoding-type")
-                    eager, lazy, backed = _ARRAY_FORMS.get(encoding, (None, None, None))
-                    readers = requirements[f]
-                    options: list[tuple[str | bool, str | None]] = [(False, eager)]
-                    if eager is not None and _can_back(path, f, encoding):
-                        if lazy is not None and any(lazy in forms for _, forms in readers):
-                            options.insert(0, ("dask", lazy))
-                        if not whole:
-                            options.append((True, backed))
-                    for mode, form in options:
-                        if all(
-                            field_satisfies(form, forms) or (not mode and bool(set(forms) - _STORED_ARRAY_FORMS))
-                            for _, forms in readers
-                        ):
-                            modes[f] = mode
-                            break
-                    else:
-                        expected = "; ".join(f"{label} expected {forms}" for label, forms in readers)
-                        available = tuple(form for _, form in options if form is not None) or ("eager value",)
-                        raise ValueError(f"{path}: {show(f)} can load as {available}; {expected}")
+                    modes[f] = choose_load_mode(
+                        encoding,
+                        requirements[f],
+                        can_back=_can_back(path, f, encoding),
+                        whole=whole,
+                        where=f"{path}: {show(f)}",
+                    )
             finally:
                 if path.suffix in H5:
                     group.close()

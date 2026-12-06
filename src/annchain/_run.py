@@ -2,44 +2,18 @@
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import anndata as ad
-import numpy as np
 import pandas as pd
-from fast_array_utils import types as fau
 
+from annchain._anndata import _values
 from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
 from annchain._io import View, reading, taken
 from annchain._step import ALL, Declaration, declare, same_as
-from annchain.types import DASK_FORMS, accepts, field_satisfies, is_lazy, is_typed_source
-
-
-def _read_only(value) -> Any:
-    """``value`` shared, not copied, but read-only where it is an array; anything else is a copy."""
-    if isinstance(value, np.ndarray):
-        value = value.view()
-        value.flags.writeable = False
-    elif isinstance(value, fau.CSBase):
-        shared = copy.copy(value)  # the same arrays, index dtypes included, and the same cached flags
-        shared.data, shared.indices, shared.indptr = (_read_only(a) for a in (value.data, value.indices, value.indptr))
-        value = shared
-    elif isinstance(value, pd.DataFrame | dict | list):  # a change in place is lost rather than refused
-        value = copy.deepcopy(value)
-    return value
-
-
-def _check_output_form(decl, name, f, value):
-    forms = decl._forms("produces", name, f)
-    if forms and not accepts(value, forms):
-        raise TypeError(f"{decl.name}/{decl.implementation.name}: {name}.{show(f)} must match {forms}")
-    if not forms and is_lazy(value):
-        raise TypeError(
-            f"{decl.name}/{decl.implementation.name}: {name}.{show(f)} is lazy or on-disk; declare its output form"
-        )
+from annchain.types import accepts, is_typed_source
 
 
 def _check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
@@ -63,9 +37,7 @@ def _check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
         if d.kind == "anndata":
             for f in have if decl.reads[name] == ALL else reads:
                 forms = decl._forms("accepts", name, f)
-                if not forms or accepts(value := get(obj, f), forms):
-                    continue
-                if accepts(value, tuple(form for form in DASK_FORMS if field_satisfies(form, forms))):
+                if not forms or _values.input_matches(value := get(obj, f), forms):
                     continue
                 mismatches.append(f"{name}.{show(f)} is {type(value).__name__}, expected {forms}")
     if mismatches:
@@ -88,26 +60,13 @@ def call(decl: Declaration, objects: Mapping[str, Any], *, cache=None):
             raise ValueError(RAW_ERROR)
 
         def prepare_field(f, value):
-            if not is_lazy(value):
-                return value
-            forms = decl._forms("accepts", name, f)
-            if forms and accepts(value, forms):
-                return value
-            key = (id(obj), f)
-            if cache is not None and key in cache:
-                result = cache[key]
-            else:
-                if hasattr(value, "compute"):
-                    result = value.compute()
-                elif hasattr(value, "to_memory"):
-                    result = value.to_memory()
-                else:
-                    result = value[...]
-                if cache is not None:
-                    cache[key] = result
-            if forms and not accepts(result, forms):
-                raise TypeError(f"{decl.name}/{chosen.name}: materialized {name}.{show(f)} must match {forms}")
-            return result
+            return _values.prepare_field(
+                value,
+                decl._forms("accepts", name, f),
+                cache=cache,
+                key=(id(obj), f),
+                where=f"{decl.name}/{chosen.name}: materialized {name}.{show(f)}",
+            )
 
         if reads == ALL:
             try:
@@ -124,8 +83,11 @@ def call(decl: Declaration, objects: Mapping[str, Any], *, cache=None):
             return out
         out = ad.AnnData(obs=pd.DataFrame(index=obj.obs_names), var=pd.DataFrame(index=obj.var_names))
         for f in reads:
-            put(out, f, _read_only(prepare_field(f, get(obj, f))))
+            put(out, f, _values.read_only(prepare_field(f, get(obj, f))))
         return out
+
+    def check_output(name, f, value):
+        _values.validate_output(value, decl._forms("produces", name, f), f"{decl.name}/{chosen.name}: {name}.{show(f)}")
 
     inputs = {n: prepare(n, objects[n]) for n in decl.spec.inputs}
     given: dict[str, dict[Field, Any]] = {}
@@ -166,7 +128,7 @@ def call(decl: Declaration, objects: Mapping[str, Any], *, cache=None):
         if writes:
             added[name] = {f: get(obj, f) for f in writes}
             for f, value in added[name].items():
-                _check_output_form(decl, name, f, value)
+                check_output(name, f, value)
 
     names = list(decl.new)
     if not names and result is not None:
@@ -187,7 +149,7 @@ def call(decl: Declaration, objects: Mapping[str, Any], *, cache=None):
         have = columns_of(obj) if kind == "dataframe" else fields_of(obj)
         if kind == "anndata":
             for f in have:
-                _check_output_form(decl, name, f, get(obj, f))
+                check_output(name, f, get(obj, f))
         if have != want:
             raise ValueError(
                 f"{decl.name}: output {name!r} has {sorted(map(show, have - want))} undeclared, "

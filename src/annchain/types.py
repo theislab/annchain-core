@@ -52,11 +52,6 @@ def forms_of(value: Any) -> tuple[str, ...]:
     return tuple(name for name, entry in TYPES.items() if entry.matches(value))
 
 
-def field_satisfies(form: str | None, accepted: tuple[str, ...]) -> bool:
-    """Whether a field reaches a reader as is or by computing its Dask blocks."""
-    return form is not None and (form in accepted or CPU_FOR_DASK.get(form) in accepted)
-
-
 def opener_of(name: str) -> Callable[..., Any]:
     """Find a registered path opener."""
     if (entry := TYPES.get(name)) is None or entry.opener is None:
@@ -69,11 +64,6 @@ def writer_of(name: str, where: str) -> Callable[[Any, Path], None]:
     if (entry := TYPES.get(name)) is None or entry.writer is None:
         raise ValueError(f"{where} is a typed value with no writer for {name!r}")
     return entry.writer
-
-
-def is_lazy(value: Any) -> bool:
-    """Whether an AnnData element requires reading or computing before use."""
-    return isinstance(value, fau.DaskArray | fau.ZarrArray | fau.CSDataset)
 
 
 def open_typed(name: str, path: str | Path, /, **kwargs: Any) -> Any:
@@ -116,4 +106,3 @@ ZARR_GROUP = register_type(
 )
 DASK_FORMS = (DASK_NUMPY, DASK_CSR, DASK_CSC)
 CPU_ARRAYS = (NUMPY, SCIPY_CSR, SCIPY_CSC)
-CPU_FOR_DASK = dict(zip(DASK_FORMS, CPU_ARRAYS, strict=True))

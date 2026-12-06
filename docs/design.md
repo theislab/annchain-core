@@ -127,6 +127,10 @@ step.
 
 ## 6. Chains and the planner
 
+The planner checks declared forms through `_anndata.field_satisfies`. The AnnData adapter uses store encodings
+to choose a load, and its runtime code handles live values, materialization, and read-only views. Built-in
+implementations live in `steps/` and declare forms using the registry in `annchain.types`.
+
 A chain is data:
 
 ```yaml
