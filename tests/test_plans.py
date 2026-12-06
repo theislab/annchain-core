@@ -1,4 +1,4 @@
-"""Writes that name fields, plans that resume, names that mean one object, and chains of plans passing data through
+"""Writes that name fields, targets written once, names that mean one object, and chains of plans passing data through
 the stores they write."""
 
 import json
@@ -89,16 +89,14 @@ def test_write_targets_are_checked(base, adata, tmp_path):
     assert "'sel' is a new object, written whole" in text
 
 
-def test_a_plan_resumes_when_done_and_refuses_anything_else(base, tmp_path):
+def test_a_rerun_is_refused_before_anything_runs(base, tmp_path):
     out = tmp_path / "prep.zarr"
     plan = Plan({"cells": str(base)}, prep_steps(), {"cells": out})
     plan.run()
     before = sorted((p, p.stat().st_mtime_ns) for p in out.rglob("*"))
-    assert plan.run() == {}  # done: nothing runs, nothing is written
-    assert sorted((p, p.stat().st_mtime_ns) for p in out.rglob("*")) == before
-    changed = Plan({"cells": str(base)}, prep_steps()[:3], {"cells": out})
     with pytest.raises(PlanError, match="exists; outputs are written once"):
-        changed.run()
+        plan.run()  # reruns are the workflow's to decide (Nextflow's -resume)
+    assert sorted((p, p.stat().st_mtime_ns) for p in out.rglob("*")) == before
     two = Plan(
         {"cells": str(base)}, prep_steps(), {"cells": [out, {"path": tmp_path / "x.zarr", "fields": [["obsm", "pca"]]}]}
     )
@@ -110,7 +108,7 @@ def test_a_partly_written_plan_is_refused(base, tmp_path):
     write = {"cells": [tmp_path / "rest.zarr", {"path": tmp_path / "pca.zarr", "fields": [["obsm", "pca"]]}]}
     Plan({"cells": str(base)}, prep_steps(), write).run()
     shutil.rmtree(tmp_path / "pca.zarr")
-    with pytest.raises(PlanError, match="only .* of this plan's targets exist"):
+    with pytest.raises(PlanError, match="rest.zarr exists; outputs are written once"):
         Plan({"cells": str(base)}, prep_steps(), write).run()
 
 
@@ -159,7 +157,8 @@ def test_a_chain_passes_data_between_plans_through_their_stores(base, tmp_path):
     chain.run()
     view = View(base, [tmp_path / "prep.zarr", tmp_path / "z.zarr"])
     assert view.where[("obsm", "z")] == tmp_path / "z.zarr" and view.where[("obsm", "pca")] == tmp_path / "prep.zarr"
-    assert chain.run() == []  # both done: none ran
+    with pytest.raises(PlanError, match="exists; outputs are written once"):
+        chain.run()
 
 
 def test_a_chain_is_checked_whole_before_any_plan_runs(base, tmp_path):
@@ -253,34 +252,6 @@ def test_in_memory_inputs_are_written_whole_or_as_named_fields(adata, make, tmp_
     assert "pca" in ad.read_zarr(tmp_path / "whole.zarr").obsm
     Plan({"cells": make()}, prep_steps(), {"cells": {"path": tmp_path / "f.zarr", "fields": [["obsm", "pca"]]}}).run()
     assert stored(tmp_path / "f.zarr") == [["obsm", "pca"]]
-
-
-def test_resume_notices_that_what_a_plan_read_has_changed(base, tmp_path):
-    two_plans(base, tmp_path).run()
-    shutil.rmtree(tmp_path / "prep.zarr")  # prep changes and is rerun
-    changed = two_plans(base, tmp_path)
-    changed.plans["prep"].steps[-1].params["n_comps"] = 2
-    with pytest.raises(PlanError, match=r"z.zarr was written by this plan from inputs that changed since"):
-        changed.run()
-    assert not (tmp_path / "prep.zarr").exists()  # checked before anything ran
-
-
-def test_resume_notices_another_base(base, tmp_path, make):
-    plan = Plan({"cells": str(base)}, prep_steps(), {"cells": tmp_path / "p.zarr"})
-    plan.run()
-    other = make()
-    other.obs_names = [f"x{i}" for i in range(other.n_obs)]
-    shutil.rmtree(base)
-    other.write_zarr(base)
-    with pytest.raises(PlanError, match="from inputs that changed since"):
-        plan.run()
-
-
-def test_a_new_object_written_whole_resumes(base, tmp_path):
-    steps = [PlanStep("select", inputs={"adata": "cells"}, outputs={"selected": "few"}, axis="var", names=["m0", "m1"])]
-    plan = Plan({"cells": str(base)}, steps, {"few": tmp_path / "few.zarr"})
-    plan.run()
-    assert plan.run() == {}
 
 
 def test_two_plans_cannot_write_one_path(base, tmp_path):

@@ -161,8 +161,7 @@ importable; no data is read):
 - unknown parameters, wrong-axis masks;
 - declared shapes agree (e.g. `n_comps`, widths of `use` and `out`);
 - a step's new output takes a name no object has yet; `select` / `sort` make new objects, the input stays as it was;
-- write targets: named fields made by the plan, each in one target, no path repeated or already there (unless the plan
-  is done; see resume below).
+- write targets: named fields made by the plan, each in one target, no path repeated or already there.
 
 It reports every problem at once and returns the resolved plan: steps with resolved fields, output names, final fields
 per object. It does not execute, schedule, or choose steps or their order.
@@ -224,16 +223,30 @@ plans:
 
 - `{plan: prep}` is prep's object of the same name, after prep: `[base, *stores, *prep's stores]` for an input on
   disk, or the path a new object is written whole to. It resolves recursively, from the plans alone.
+
 - **The whole chain is checked before any plan runs.** A later plan's reads are checked against what the earlier plans
   will write, from their declarations, not from stores that don't exist yet; reading an earlier plan's intermediate is
   an error.
-- **Resume is per plan.** A plan whose targets all exist and record this same plan, run on the same inputs, is done
-  and skipped. "The same inputs" is what each input store records wrote it (so a change upstream reaches every plan
-  after it) and, for a base, its obs and var names (a base is never rewritten in place, §3). Targets from anything
-  else, from this plan on other inputs, or only some of a plan's targets, are an error (outputs are written once).
+
+- **Reruns are the workflow's.** annchain writes each target once and refuses a plan whose target exists; it does
+  not decide whether a plan needs to run again. Run each plan as one workflow task (`annchain chain --plan`) and let
+  the workflow skip unchanged tasks (Nextflow's `-resume` hashes a task's input files and script). Decided December
+  2026, replacing annchain's own resume (a record in each target of the plan and fingerprints of its inputs):
+  - deciding what to rerun is what a workflow manager is for; annchain's job is that one run is correct and leaves
+    complete targets or none;
+  - fingerprints had to understand every kind of input: typed artifacts, and later composed or virtual objects (a
+    concatenation of many stores, a lazy result) have no single store to fingerprint, while a workflow hashes whatever
+    files it hands a task;
+  - a skip can only be per plan, never per step: steps pass results in memory, so a skipped step would leave later
+    steps without its output.
+
+  Targets still record what wrote them, for people and tools to read.
+
 - `annchain check` checks the whole chain; `--plan NAME` checks that plan alone, its references read from where the
   earlier plans wrote them (or where they were staged), and says which earlier plan has not run.
+
 - A file with `inputs, steps, write` at the top is a chain of one plan, named `main`.
+
 - `annchain chain -f chain.yml --plan graphs` runs one plan, e.g. as one workflow task; `--input` (a path, or `[base,
   store, ...]`) and `--write` (a path keeping the target's fields, or a list of `{path, fields}`) replace that plan's,
   for the files a workflow engine staged. An input that refers to an earlier plan stays a reference, found where it

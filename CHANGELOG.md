@@ -19,7 +19,8 @@ and this project adheres to [Semantic Versioning][].
 - `write:` targets that name fields (`{path, fields}`); fields a plan adds that no target takes are intermediates
 - Chains of plans (`annchain.Chain`, `plans:` in a chain file): a later plan reads `{plan: <name>}`, the object of that
   name an earlier plan wrote; the whole chain is checked before any plan runs
-- Resume: a plan whose outputs exist and record that plan, run on the same inputs, is skipped
+- Targets are written once: a plan with an existing target is refused before it runs; reruns are left to the
+  workflow (Nextflow's `-resume` with one plan per task, `annchain chain --plan`)
 - `annchain chain --plan` runs one plan; `--input` / `--write` replace that plan's, references staying references
 - A name means one object: a step's new output takes a name no object has yet
 - Implementations: a step's reference and named alternatives (`register_implementation`, `@implementation`) declare the

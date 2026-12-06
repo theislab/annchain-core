@@ -110,9 +110,7 @@ request backing for arrays in slots such as `obsm`.
 
 Python callers who already have an AnnData can bind it as `cells` and start
 with the first analysis step. Existing path inputs that refer to AnnData
-stores use the same underlying reader. The explicit loader’s path is a typed
-input, so plans using it currently follow the write-once policy for typed
-inputs without automatic resume.
+stores use the same underlying reader.
 
 ## Whole typed values
 
@@ -159,7 +157,7 @@ serves one consumer. For multiple consumers, return a re-iterable object.
 
 Keep sources of lazy outputs readable until the final consumer or write
 finishes. AnnData handles field writes and AnnChain rolls back failed plan
-writes. Typed artifact targets are written once. See [resume and failure
-rules](spec.md#84-resume).
+writes. Targets are written once. See [rerun and failure
+rules](spec.md#84-reruns).
 
 [map-blocks]: https://docs.dask.org/en/stable/generated/dask.array.Array.map_blocks.html

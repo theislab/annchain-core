@@ -24,9 +24,7 @@ import yaml
 from annchain._fields import RAW_ERROR, Field, afield, columns_of, fields_of, get, show
 from annchain._io import (
     View,
-    _fingerprint,
     _paths,
-    _recorded,
     base_hash,
     dataframe_columns,
     kind_of,
@@ -151,8 +149,7 @@ class Plan:
         Object name -> a path, ``{path, fields}``, or a list of them. An AnnData input on disk gets output stores:
         each target holds its ``fields`` (fields the plan added), or every added field no other target names; added
         fields no target takes are intermediates, never written. A new AnnData or a DataFrame is written whole.
-        A plan whose targets all exist, recording this same plan and the same inputs, is done: running it again
-        does nothing.
+        Targets are written once: a plan with an existing target is refused (reruns are the workflow's to decide).
     """
 
     def __init__(self, inputs: Mapping[str, Any], steps, write: Mapping[str, Any] | None = None) -> None:
@@ -239,35 +236,6 @@ class Plan:
         view = View(base, stores)
         return _Obj("anndata", view.fields, view.has_raw, view=view)
 
-    def done(self) -> bool:
-        """Whether every target exists and records this plan, run on the same inputs.
-
-        Raises :class:`PlanError` if only some exist, or some were written by something else, or by this plan from
-        inputs that have changed since: outputs are written once.
-        """
-        paths = [t.path for ts in self.write.values() for t in ts]
-        existing = [p for p in paths if taken(p)]
-        if not existing:
-            return False
-        record = self._provenance()
-        recorded = {p: _recorded(p) for p in existing}
-        if record is not None and all(
-            isinstance(r, dict) and {k: v for k, v in r.items() if k != "implementations"} == record
-            for r in recorded.values()
-        ):
-            if len(existing) == len(paths):
-                return True
-            raise PlanError(f"write: only {existing} of this plan's targets exist; remove them to run it again")
-        problems = []
-        for p, r in recorded.items():
-            if record is not None and isinstance(r, dict) and r.get("plan") == record["plan"]:
-                problems.append(
-                    f"write: {p} was written by this plan from inputs that changed since; remove it to rerun"
-                )
-            else:
-                problems.append(f"write: {p} exists; outputs are written once")
-        raise PlanError("\n".join(problems))
-
     def check(self) -> list[Declaration]:
         """Check the whole plan from metadata and declarations; no data is read.
 
@@ -275,19 +243,19 @@ class Plan:
         """
         return self._checked()[0]
 
-    def _checked(self, *, bound: list[Declaration] | None = None) -> tuple[list[Declaration], dict[str, _Obj], bool]:
-        decls, errors, objs, done = self._simulate(bound=bound)
+    def _checked(self, *, bound: list[Declaration] | None = None) -> tuple[list[Declaration], dict[str, _Obj]]:
+        decls, errors, objs = self._simulate(bound=bound)
         if errors:
             raise PlanError("\n".join(errors))
-        return decls, objs, done
+        return decls, objs
 
     def _simulate(
         self, metas: Mapping[str, _Obj] | None = None, *, bound: list[Declaration] | None = None
-    ) -> tuple[list[Declaration], list[str], dict[str, _Obj], bool]:
+    ) -> tuple[list[Declaration], list[str], dict[str, _Obj]]:
         """Walk the plan on what is known of its inputs.
 
         ``metas`` stand in for looking some up. Returns the resolved steps, every problem, and the objects as the plan
-        leaves them, and whether existing targets can be reused.
+        leaves them.
         """
         errors: list[str] = []
         objs: dict[str, _Obj] = {}
@@ -313,11 +281,12 @@ class Plan:
             decls.append(decl)
             errors += [f"{where}: {e}" for e in self._check_step(s, decl, objs)]
         errors += self._check_write(objs)
-        done = False
-        try:
-            done = self.done()
-        except PlanError as error:
-            errors.extend(str(error).splitlines())
+        errors += [
+            f"write: {t.path} exists; outputs are written once"
+            for ts in self.write.values()
+            for t in ts
+            if taken(t.path)
+        ]
         if not errors:
             errors.extend(self._check_loads(decls, objs))
             steps = list(enumerate(zip(self.steps, decls, strict=True)))
@@ -333,7 +302,7 @@ class Plan:
                     self._compatible_outputs(index, step, decl, objs, readers)
                 except PlanError as error:
                     errors.append(str(error))
-        return decls, errors, objs, done
+        return decls, errors, objs
 
     @staticmethod
     def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj]) -> list[str]:
@@ -440,19 +409,16 @@ class Plan:
     def run(self) -> dict[str, Any]:
         """Check, then run every step in memory in one process, and write ``write``.
 
-        Returns the objects by name (none when the plan is done already).
+        Returns the objects by name.
 
         In-memory inputs are written into, as a step called directly writes into its AnnData; pass copies to keep the
         originals.
         """
-        decls, objs, done = self._checked()
-        if done:
-            return {}
-        record = self._provenance()
-        if record is not None and any(
-            decl.spec.alternatives or s.impl for s, decl in zip(self.steps, decls, strict=True)
-        ):
-            record["implementations"] = [decl.implementation.name for decl in decls]
+        decls, objs = self._checked()
+        try:
+            record: dict | None = {"plan": self.to_dict(), "implementations": [d.implementation.name for d in decls]}
+        except (ValueError, TypeError):  # in-memory inputs, __main__ steps, unwritable parameters: nothing to record
+            record = None
         return self._execute(decls, objs, record)
 
     def _execute(
@@ -602,29 +568,6 @@ class Plan:
                 errors.append(f"input {name!r}: {error}")
         return errors
 
-    def _provenance(self) -> dict | None:
-        """What wrote a plan's targets: the plan, and what it read (see :func:`_fingerprint`)."""
-        try:
-            plan = self.to_dict()
-        except (ValueError, TypeError):  # in-memory inputs, __main__ steps, unwritable parameters: nothing to record
-            return None
-        if any(is_typed_source(v) for v in self.inputs.values()):
-            return None  # Typed inputs do not yet define resume fingerprints.
-        try:
-            for s in self.steps:
-                spec_of(get_step(s.step)).resolve(s.impl)
-        except (KeyError, TypeError, ValueError):
-            return None  # The plan checker reports invalid implementation declarations.
-        return {"plan": plan, "read": self._read_records()}
-
-    def _read_records(self) -> dict[str, list[Any]]:
-        return {
-            name: [{**src, "path": str(src["path"])}]
-            if is_typed_source(src)
-            else [_fingerprint(path) for path in _paths(src)]
-            for name, src in self.inputs.items()
-        }
-
 
 class Chain:
     """Plans in order, passing data between them through the stores they write.
@@ -746,7 +689,7 @@ class Chain:
                     broken.add(name)
             if name in broken:
                 continue
-            decls, problems, objs, _ = self.resolved(name)._simulate(metas)
+            decls, problems, objs = self.resolved(name)._simulate(metas)
             errors += [f"plan {name!r}: {e}" for e in problems]
             for obj in objs:
                 if obj in defined and not _is_ref(plan.inputs.get(obj)):
@@ -782,12 +725,15 @@ class Chain:
             raise PlanError("\n".join(f"plan {name!r}: {line}" for line in str(e).splitlines())) from None
 
     def run(self, only: str | None = None) -> list[str]:
-        """Check the chain (or only plan ``only``), then run each plan in order, skipping plans already done.
+        """Check the chain (or only plan ``only``), then run each plan in order.
 
         Returns the plans that ran. A plan's objects are released when it ends, so each plan frees its memory.
         """
         self.check(only)
-        return [name for name in self.plans if only in (None, name) and self.resolved(name).run()]
+        ran = [name for name in self.plans if only in (None, name)]
+        for name in ran:
+            self.resolved(name).run()
+        return ran
 
 
 def _written_meta(plan: Plan, obj: _Obj, name: str) -> _Obj:

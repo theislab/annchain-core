@@ -74,9 +74,10 @@ Appendix A lists where the current implementation does not conform; Appendix B l
 
   `H`, the **base hash**, is the first 16 lowercase hex digits of the SHA-256 of the UTF-8 bytes of: the obs names
   joined by `\0`, then `\1`, then the var names joined by `\0`, then `\1`. `S` is what wrote the store: a single
-  step's resolved declaration (name, parameters, reads, writes) with `"read"`, the fingerprints of the stores it
-  read, or `{"plan": P, "read": R}` for a plan (§8.4), or
-  `null` when that cannot be recorded (§8.4).
+  step's resolved declaration (name, parameters, reads, writes) and implementation, or
+  `{"plan": P, "implementations": [...]}` for a plan, `P` the plan as data, or `null` when that cannot be recorded
+  (in-memory inputs, a step defined in `__main__`, a parameter YAML cannot hold). The record is for people and tools
+  to read; the engine does not compare it (§8.4).
 
 - An output store MUST only be combined with a base whose hash equals its `base`. A view MUST refuse two of its stores
   holding the same field.
@@ -243,21 +244,15 @@ A step that converts SHOULD document the cost, such as loading an entire field o
   added field the others do not name, as an output store.
 - A new object has at most one target, without fields; one without a target is an intermediate.
 
-### 8.4 Resume
+### 8.4 Reruns
 
-- A plan records, with each target, `{"plan": P, "read": R}`: `P` the plan as data, `R` for each input the
-  fingerprints of the stores it read. A store's fingerprint is what annchain recorded wrote it, if anything;
-  otherwise its base hash for an AnnData, or for a DataFrame `{"index": <the base hash of its index with no var
-  names>, "columns": <its sorted column names>}`.
-- A plan is **done** when all its targets exist and each records this `P` and `R`. A done plan MUST be skipped.
-- Targets from anything else, from this plan on other inputs, or only some of the plan's targets, MUST be refused:
-  outputs are written once and removed by hand.
-- A plan with no targets is never done. A plan that cannot be recorded (in-memory inputs, a step defined in
-  `__main__`, a parameter YAML cannot hold) records `null` and is never done. Plans reading or writing whole typed
-  artifacts also have write-once targets without automatic resume.
-- Resume never recomputes a done plan, so it does not require steps to be deterministic. Settings that do not change
-  results (chunk sizes, thread counts) belong in dask's or anndata's configuration, not in step parameters, where
-  they would make a different plan.
+- Targets are written once. The planner MUST refuse a plan with a target that exists, before anything runs; removing
+  the target is how a user asks for a rerun.
+- Whether a plan needs to run again is the workflow's to decide, not the engine's: run each plan as one workflow task
+  (`annchain chain --plan`) and let the workflow skip tasks whose inputs and parameters did not change (Nextflow's
+  `-resume`). The design explains why (design, "Reruns are the workflow's").
+- Settings that do not change results (chunk sizes, thread counts) belong in dask's or anndata's configuration, not in
+  step parameters, where a workflow would see a different task.
 
 ### 8.5 Failure
 
@@ -278,7 +273,7 @@ A step that converts SHOULD document the cost, such as loading an entire field o
 - The planner MUST reject a missing required choice or an unknown implementation, check compatible
   forms where they are known from declarations, and decide loading (§6.2) using the selected
   implementation. The engine MUST validate the observed forms at handoff. The explicit choice is
-  part of the plan record (§8.4). [Typed implementations](typed_implementations.md) describes the forms and checks.
+  part of the plan record (§4). [Typed implementations](typed_implementations.md) describes the forms and checks.
 - Given the same inputs in the same form, an implementation MUST return, for every array element it writes, the
   reference's element type (dense or sparse, its format) and dtype, and values within a tolerance the step documents
   per field (for PCA: each component equal up to sign, within a stated rtol and atol). A step with several

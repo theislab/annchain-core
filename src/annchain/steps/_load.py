@@ -54,8 +54,8 @@ def load_anndata(source: PathReference, *, fields: Sequence[Any], stores: Sequen
 
     Describe fields by address, or use a mapping with `field` and `form` to require a specific representation.
     The returned AnnData retains both axis indices. Optional `stores` are overlays on the base. The `backed`
-    implementation leaves `layers` fields (X included) on disk, as Zarr arrays or sparse datasets; it reads other
-    fields into memory.
+    implementation leaves `layers` fields (X included) on disk, as Zarr arrays or sparse datasets; other fields are
+    read into memory unless they name a form.
     """
     return _load(source, fields, stores, CPU_ARRAYS)
 

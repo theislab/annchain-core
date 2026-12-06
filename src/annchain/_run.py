@@ -229,6 +229,6 @@ def run_step(
     step = PlanStep(fn, inputs={name: name for name in sources}, impl=impl)
     step.params.update(params)
     plan = Plan(sources, [step], {name: outputs[name] for name in names if name in decl.new or decl.writes[name]})
-    decls, objs, _ = plan._checked(bound=[decl])
-    record = decl.to_json() | {"read": plan._read_records(), "implementation": decl.implementation.name}
+    decls, objs = plan._checked(bound=[decl])
+    record = decl.to_json() | {"implementation": decl.implementation.name}
     plan._execute(decls, objs, record, project_tables=True)

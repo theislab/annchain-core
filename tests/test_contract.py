@@ -1,8 +1,6 @@
 """The step contract and the write path, as docs/spec.md states them: what a step is given, what it may do with it,
 and that a target path holds either nothing or a complete store."""
 
-import shutil
-
 import anndata as ad
 import dask.array as da
 import numpy as np
@@ -14,7 +12,6 @@ import zarr
 import annchain._plan as plan_module
 from annchain import Plan, PlanError, PlanStep, X, anndata, dataframe, register_implementation, run_step, step
 from annchain._io import write_dataframe
-from annchain._plan import _fingerprint
 from annchain.types import CPU_ARRAYS, DASK_FORMS
 
 given: dict = {}
@@ -187,15 +184,6 @@ def test_a_failed_write_leaves_no_targets(base, tmp_path, monkeypatch):
     assert not (tmp_path / "n.zarr").exists() and not (tmp_path / "m.zarr").exists()
 
 
-def test_resume_notices_a_dataframe_with_other_rows(tmp_path):
-    df = tmp_path / "table.zarr"
-    write_dataframe(df, pd.DataFrame({"v": [1.0, 2.0]}, index=["a", "b"]))
-    before = _fingerprint(str(df))
-    shutil.rmtree(df)
-    write_dataframe(df, pd.DataFrame({"v": [1.0, 2.0]}, index=["a", "c"]))
-    assert _fingerprint(str(df)) != before
-
-
 @step(
     "lazy_new",
     inputs={"adata": anndata(reads=[["layers", None]])},
@@ -241,25 +229,3 @@ def test_outputs_and_failures_of_a_single_step(adata, base, tmp_path):
     with pytest.raises(ValueError):
         run_step("store_then_bad_frame", {"adata": base}, outputs, {"out": ["obs", "o"]})
     assert not any(p.exists() for p in outputs.values())  # the store written first was removed
-
-
-def test_a_dataframe_with_a_numeric_index_has_a_fingerprint(tmp_path):
-    write_dataframe(tmp_path / "t.zarr", pd.DataFrame({"v": [1.0, 2.0]}))
-    assert _fingerprint(str(tmp_path / "t.zarr"))["index"]
-
-
-def test_a_single_step_records_what_it_read_so_a_rebuilt_input_reruns_later_plans(make, tmp_path):
-    make().write_zarr(a := tmp_path / "a.zarr")
-    other = make()
-    other.obs_names = [f"x{i}" for i in range(other.n_obs)]  # other cells
-    other.write_zarr(b := tmp_path / "b.zarr")
-    sel = tmp_path / "sel.zarr"
-    names = np.array(["m0", "m1"])  # numpy parameters are recorded as lists
-    run_step("select", {"adata": a}, {"selected": sel}, {"axis": "var", "names": names})
-    later = Plan({"s": str(sel)}, [PlanStep("add_normalized", inputs={"adata": "s"}, use=X, out=["layers", "n"])])
-    later = Plan(later.inputs, later.steps, {"s": str(tmp_path / "out.zarr")})
-    later.run()
-    shutil.rmtree(sel)
-    run_step("select", {"adata": b}, {"selected": sel}, {"axis": "var", "names": names})  # rebuilt from other cells
-    with pytest.raises(PlanError, match="changed since"):
-        later.run()
