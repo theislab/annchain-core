@@ -11,7 +11,7 @@ from annchain import (
     register_type,
     step,
 )
-from annchain.fields import ALL_FIELDS, Collection, Field, within
+from annchain.fields import ALL_FIELDS, Collection, Field, under
 
 
 class Bag(dict):
@@ -30,7 +30,7 @@ class BagFieldAccess:
     def select(self, value, fields):
         out = Bag()
         for k, x in value.items():
-            if any(within(k, f) for f in fields):
+            if under(k, fields):
                 x = x.view()
                 x.flags.writeable = False
                 out[k] = x
@@ -70,7 +70,7 @@ def load(source: PathReference, *, fields: list[Field] = [ALL_FIELDS]):  # noqa:
 @implementation(load, name="json", accepts={}, produces={})
 def _load(source, *, fields):
     d = {tuple(k.split("/")): np.asarray(v) for p in source.paths for k, v in json.loads(p.read_text()).items()}
-    return Bag({k: v for k, v in d.items() if any(within(k, f) for f in fields)})
+    return Bag({k: v for k, v in d.items() if under(k, fields)})
 
 
 @step("tests:save", reads={"bag": ["fields"]})

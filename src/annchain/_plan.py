@@ -22,7 +22,7 @@ import yaml
 
 from annchain._run import call
 from annchain._step import Declaration, Step, _path, _plain, declare, get_step, same_as
-from annchain.fields import ALL_FIELDS, Field, show, within
+from annchain.fields import ALL_FIELDS, Field, show, under, within
 from annchain.types import PathReference, Target, Type, forms_of, type_of
 
 Known = dict[Field, tuple[str, ...]]
@@ -284,7 +284,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
         elif stored is not None:
             if missing := [show(f) for f in fields if not _has(stored, f)]:
                 errors.append(f"output {o!r}: {missing} are not stored")
-            have = {h: forms for h, forms in stored.items() if any(within(h, f) for f in fields)}
+            have = {h: forms for h, forms in stored.items() if under(h, fields)}
         else:
             have = {f: _forms(f, produced) for f in fields}
         objs[s.outputs.get(o, o)] = _Obj(t, have)
@@ -309,7 +309,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
 
 def _expand(reads: tuple[Field, ...], obj: _Obj) -> list[Field]:
     """The fields of ``obj`` that ``reads`` take."""
-    return [h for h in obj.fields if any(within(h, r) for r in reads)]
+    return [h for h in obj.fields if under(h, reads)]
 
 
 def _stored(decl: Declaration, inputs: list[_Obj], pending: Mapping[Path, Known]) -> Known | None:

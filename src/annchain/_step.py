@@ -37,7 +37,7 @@ from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
-from annchain.fields import ALL_FIELDS, Field, FieldAccess, show, within
+from annchain.fields import ALL_FIELDS, Field, FieldAccess, show, under
 from annchain.types import FORMS, Target, Type, type_of
 
 STEPS: dict[str, Step] = {}
@@ -391,7 +391,7 @@ def declare(
                 else:
                     keys = [ALL_FIELDS if sel == ALL_FIELDS else fs.parse(sel)]  # type: ignore[union-attr]
                 for k in keys:
-                    if k != ALL_FIELDS and allowed is not None and not any(within(k, a) for a in allowed):
+                    if k != ALL_FIELDS and allowed is not None and not under(k, allowed):
                         raise ValueError(f"{label}: {direction} {port!r}.{show(k)} is outside the step contract")
                     if bound.setdefault(k, ids) != ids:
                         raise ValueError(f"{label}: conflicting forms for {port!r}.{show(k)}")

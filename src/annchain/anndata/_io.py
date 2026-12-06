@@ -21,7 +21,7 @@ from anndata.experimental import read_elem_lazy
 
 from annchain import PathReference, Target, implementation, step
 from annchain.anndata._fields import RAW_ERROR, READ_FORMS, put
-from annchain.fields import ALL_FIELDS, Field, show, within
+from annchain.fields import ALL_FIELDS, Field, outside, show, under, within
 
 ATTR = "annchain"
 """Attrs key of a written store: ``{base}``, the hash of the obs and var names it was written for."""
@@ -97,11 +97,11 @@ class _Stores:
     def selected(self, fields: tuple[Field, ...]) -> dict[Field, tuple[Path, str | None]]:
         if ALL_FIELDS in fields and self.has_raw:
             raise ValueError(RAW_ERROR)
-        return {f: w for f, w in self.where.items() if any(within(f, s) for s in fields)}
+        return {f: w for f, w in self.where.items() if under(f, fields)}
 
 
 def _mode(f: Field, lazy: tuple[Field, ...], backed: tuple[Field, ...]) -> str | None:
-    return "lazy" if any(within(f, m) for m in lazy) else "backed" if any(within(f, m) for m in backed) else None
+    return "lazy" if under(f, lazy) else "backed" if under(f, backed) else None
 
 
 def _forms(source: PathReference, *, fields, lazy, backed) -> dict[Field, tuple[str, ...]]:
@@ -119,8 +119,8 @@ def _forms(source: PathReference, *, fields, lazy, backed) -> dict[Field, tuple[
 
 def _check_load(p) -> None:
     for name in ("lazy", "backed"):
-        if outside := [show(f) for f in p[name] if not any(within(f, s) for s in p["fields"])]:
-            raise ValueError(f"{name} names {outside}, which are not among the fields loaded")
+        if extra := [show(f) for f in outside(p[name], p["fields"])]:
+            raise ValueError(f"{name} names {extra}, which are not among the fields loaded")
     if both := [show(f) for f in p["lazy"] if any(within(f, b) or within(b, f) for b in p["backed"])]:
         raise ValueError(f"{both} are both lazy and backed")
     for name in ("lazy", "backed"):

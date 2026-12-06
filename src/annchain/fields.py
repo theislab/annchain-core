@@ -22,6 +22,11 @@ def within(f: Field, prefix: Field) -> bool:
     return len(f) >= len(prefix) and all(p is EVERY_MEMBER or p == k for p, k in zip(prefix, f, strict=False))
 
 
+def under(f: Field, prefixes: Iterable[Field]) -> bool:
+    """Whether ``f`` is one of ``prefixes`` or under one."""
+    return any(within(f, p) for p in prefixes)
+
+
 def missing(wanted: Iterable[Field], have: Iterable[Field]) -> list[Field]:
     """The fields of ``wanted`` with none of ``have`` under them."""
     have = list(have)
@@ -31,7 +36,7 @@ def missing(wanted: Iterable[Field], have: Iterable[Field]) -> list[Field]:
 def outside(have: Iterable[Field], declared: Iterable[Field]) -> list[Field]:
     """The fields of ``have`` under none of ``declared``."""
     declared = list(declared)
-    return [h for h in have if not any(within(h, d) for d in declared)]
+    return [h for h in have if not under(h, declared)]
 
 
 def show(f: Field) -> str:

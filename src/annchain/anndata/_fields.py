@@ -16,7 +16,7 @@ import pandas as pd
 from fast_array_utils import types as fau
 
 from annchain import register_form, register_type
-from annchain.fields import ALL_FIELDS, Collection, Field, show, within
+from annchain.fields import ALL_FIELDS, Collection, Field, show, under
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
 RAW_ERROR = "Whole-object reads do not support AnnData.raw. Explicitly remove .raw from a copy to continue."
@@ -100,15 +100,12 @@ class AnnDataFieldAccess:
         if ALL_FIELDS in fields and adata.raw is not None:
             raise ValueError(RAW_ERROR)
 
-        def keep(f: Field) -> bool:
-            return any(within(f, s) for s in fields)
-
         def frame(df: str) -> pd.DataFrame:  # columns at once: one by one fragments a wide frame
-            return getattr(adata, df)[[c for c in getattr(adata, df).columns if keep((df, c))]].copy()
+            return getattr(adata, df)[[c for c in getattr(adata, df).columns if under((df, c), fields)]].copy()
 
         out = ad.AnnData(obs=frame("obs"), var=frame("var"))
         for f, value in self.fields(adata).items():
-            if f[0] not in ("obs", "var") and keep(f):
+            if f[0] not in ("obs", "var") and under(f, fields):
                 put(out, f, _read_only(value))
         return out
 
