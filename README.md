@@ -17,9 +17,9 @@ Chained steps on AnnData that declare the fields they read and write, and write 
 
 ```bash
 annchain chain --input hid=data/hid.zarr --write hid=prep.zarr \
-  then add_split_labels adata=hid group_by='[drug]' out='[obs, split]' \
-  then add_mask adata=hid use='[obs, split]' values='[train]' out='[obs, is_fit]' \
-  then add_pca adata=hid use='[layers, null]' mask_obs='[obs, is_fit]' out='[obsm, pca]'
+  then annchain:add_split_labels adata=hid group_by='[drug]' out='[obs, split]' \
+  then annchain:add_mask adata=hid use='[obs, split]' values='[train]' out='[obs, is_fit]' \
+  then scanpy:add_pca adata=hid use='[layers, null]' mask_obs='[obs, is_fit]' out='[obsm, pca]'
 ```
 
 See the [quickstart][] and the [design][].
@@ -33,6 +33,8 @@ in particular, the [API documentation][].
 
 <!-- TODO  - replace dev version with PyPI version once released -->
 Add `git+https://github.com/theislab/annchain.git` to your dependencies.
+The scanpy-like steps (`scanpy:add_pca` and others) are the `annchain-scanpy` plugin:
+`annchain-scanpy @ git+https://github.com/theislab/annchain.git#subdirectory=plugins/annchain-scanpy`.
 
 For more details, see the [installation][] section in the docs.
 

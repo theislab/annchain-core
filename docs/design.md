@@ -176,7 +176,7 @@ per object. It does not execute, schedule, or choose steps or their order.
 **Three ways to write a chain, all producing the same plan**:
 
 - `chain.yml`;
-- inline: `annchain chain --input hid=data/hid.zarr then add_split_labels adata=hid ... then add_pca ...`
+- inline: `annchain chain --input hid=data/hid.zarr then annchain:add_split_labels adata=hid ... then scanpy:add_pca ...`
   (separator undecided, §10);
 - Python: `annchain.Plan(inputs={...}, steps=[annchain.PlanStep("scanpy:add_pca", inputs={"adata": "hid"}, ...)], write={...})`.
 
