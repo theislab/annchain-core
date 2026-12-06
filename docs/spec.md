@@ -143,7 +143,7 @@ otherwise has no effect (§5.2). 5 cannot be checked.
   | ---------------------------------- | ------------------------------------------------------------ | ---------------------------- |
   | two plans                          | as files: the earlier plan’s targets, read by the later plan | the chain, by its plans      |
   | two steps of one plan              | in memory: the plan’s objects, given to each step as in §5.2 | the engine                   |
-  | the engine and a step              | in memory, or lazy if the step accepts it (§6.3)             | the declaration and the plan |
+  | the engine and a step              | in memory, or in a form the implementation accepts (§6.3)    | the declaration and the plan |
   | a single-step run (`annchain run`) | files in, files out                                          | the workflow calling it      |
 
 - A plan MUST write no store but its targets (under their temporary names, §4), and those only after its last step
@@ -210,8 +210,8 @@ When a plan’s last step has succeeded, the engine MUST write each target (§8.
 
 Elements are written as those anndata functions write them, with their defaults; the engine itself MUST NOT convert
 them. AnnData resolves field writers when it writes the target. An unsupported field fails the write and triggers
-rollback (§8.3). The engine rejects unsupported items inside sequences in `uns`, where AnnData’s array conversion
-can otherwise silently change the value. `write_zarr` turns string `obs` and `var` columns with repeated values into categoricals, and does so in the
+rollback (§8.5). The engine rejects Zarr groups inside lists or tuples in `uns`, where AnnData can convert them
+to their member names. `write_zarr` turns string `obs` and `var` columns with repeated values into categoricals, and does so in the
 object it writes: a new object or an in-memory input written whole changes in memory too; an output store’s scratch
 AnnData does not touch the plan’s objects.
 
@@ -239,6 +239,8 @@ The engine converts between forms; a step converts within one. Precisely:
   declarations, store metadata and the obs and var names of the inputs (for the base hash); no element is read.
 - The planner MUST refuse a plan in which a step reads a field neither its input nor an earlier step provides, writes
   a field that exists, binds one object to two of its inputs, or gives a new output a name in use.
+- The planner MUST reject a load no reader-compatible form satisfies, an incompatible declared handoff, and a typed
+  write target without a registered writer.
 - The planner SHOULD report every problem at once; it MAY stop at the first problem within one step's parameters.
 
 ### 8.2 Names
@@ -291,7 +293,7 @@ The engine converts between forms; a step converts within one. Precisely:
 - The planner MUST reject a missing required choice or an unknown implementation, check compatible
   forms where they are known from declarations, and decide loading (§6.2) using the selected
   implementation. The engine MUST validate the observed forms at handoff. The explicit choice is
-  part of the plan record (§8.4).
+  part of the plan record (§8.4). [Typed implementations](typed_implementations.md) describes the forms and checks.
 - Given the same inputs in the same form, an implementation MUST return, for every array element it writes, the
   reference's element type (dense or sparse, its format) and dtype, and values within a tolerance the step documents
   per field (for PCA: each component equal up to sign, within a stated rtol and atol). A step with several
@@ -327,4 +329,4 @@ Each could reasonably go the other way.
 - The implementation is chosen per step in the plan, not by what is installed (§9.1), so a chain gives the same result
   on every machine.
 - A step can return a declared Dask field. AnnData computes the graph as it writes the target (§6.5), after all steps
-  succeed.
+  succeed. Keep the inputs readable and unchanged until the target is written.

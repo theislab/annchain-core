@@ -89,6 +89,27 @@ steps:
   - {step: read_runs, inputs: {root: root}}
 ```
 
+### Opener options
+
+Register one opener per type. Declare any per-input options as keyword
+arguments and pass them with `kwargs` on the typed source.
+
+```yaml
+inputs:
+  runs:
+    type: myproject:sorted-runs-v1
+    path: runs.txt
+    kwargs:
+      delimiter: "\t"
+```
+
+This calls the registered opener as `open_runs(Path("runs.txt"), delimiter="\t")`.
+The same mapping works in `run_step()` and in
+`annchain run STEP --input runs '{"type":"myproject:sorted-runs-v1","path":"runs.txt","kwargs":{"delimiter":"\t"}}'`.
+If `kwargs` is omitted, the opener receives only the path. Chain references use
+the opener’s defaults. Opener options are part of the source declaration and
+may be recorded in output metadata.
+
 ### Writing typed artifacts
 
 Register `writer(value, path)` alongside the predicate and, for reading the
@@ -118,9 +139,8 @@ computes when it writes the target. The planner checks that a whole typed
 artifact has a registered writer. AnnData checks field values during the
 staged write, and a failure rolls back the plan’s targets.
 
-AnnData can silently coerce unsupported items in a list or tuple in `uns`.
-The engine checks those items using AnnData’s private writer lookup, isolated
-in `annchain._compat`. The check is internal.
+AnnData can coerce a Zarr group inside a list or tuple in `uns` into its
+member names. The engine rejects this specific case.
 
 Lazy graphs may borrow read-only data. Keep their sources readable and unchanged
 through their last consumer. A caller that keeps a lazy value returned by

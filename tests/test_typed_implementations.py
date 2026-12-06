@@ -21,7 +21,7 @@ from annchain import (
     run_step,
     step,
 )
-from annchain.types import CSR_DATASET, DASK_CSR, NUMPY, SCIPY_CSR
+from annchain.types import CSR_DATASET, DASK_CSR, NUMPY, SCIPY_CSR, TYPES, _Type
 
 SCALED = ("layers", "scaled")
 
@@ -247,6 +247,24 @@ def test_unsupported_field_fails_in_anndata_and_rolls_back(base, tmp_path):
     with pytest.raises(IORegistryError, match="No method registered for writing.*Group"):
         plan.run()
     assert list(tmp_path.iterdir()) == [base]
+
+
+def test_zarr_opener_options_select_a_read_only_subgroup(tmp_path):
+    path = tmp_path / "runs.zarr"
+    group = zarr.open_group(path, mode="w").create_group("runs")
+    group.create_group("run0")
+    group.create_group("run1")
+
+    plan = Plan(
+        {"root": {"type": "annchain:zarr-group", "path": path, "kwargs": {"path": "runs"}}},
+        [{"step": read_runs, "inputs": {"root": "root"}}],
+    )
+    assert plan.run()["runs"] == ("run0", "run1")
+
+
+def test_anndata_field_checks_ignore_unrelated_registered_matchers(base, monkeypatch):
+    monkeypatch.setitem(TYPES, "tests:strings", _Type(lambda value: value.startswith("x"), None, None))
+    Plan({"cells": base}, [bind(scale, impl="reference")]).run()
 
 
 def test_typed_source_checks_its_opener_result(tmp_path):

@@ -30,6 +30,7 @@ from annchain._io import View
 from annchain._plan import Chain, Plan, PlanError, PlanStep, Target, _is_ref, _targets
 from annchain._run import run_step
 from annchain._step import declare, get_step, installed, spec_of
+from annchain.types import is_typed_source
 
 
 def _pairs(items: list[str], what: str) -> dict:
@@ -86,7 +87,7 @@ def main(argv: list[str] | None = None) -> None:
         action="append",
         default=[],
         metavar="NAME PATH",
-        help="NAME BASE [STORE ...] for AnnData; NAME [TYPE] PATH for a typed artifact",
+        help="NAME BASE [STORE ...] for AnnData; NAME [TYPE] PATH or NAME '{type, path, kwargs}' for a typed artifact",
     )
     p.add_argument("-o", "--output", action="append", default=[], metavar="NAME=PATH")
     sets(p)
@@ -110,7 +111,7 @@ def main(argv: list[str] | None = None) -> None:
         if a.command == "run":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
             kinds = spec_of(get_step(a.step)).inputs
-            store_inputs: dict[str, list[str | Path] | str | dict[str, str | Path]] = {}
+            store_inputs: dict[str, list[str | Path] | str | dict] = {}
             for name, *paths in a.input:
                 if name not in kinds or not paths:
                     parser.error(f"give a declared input name and path for {name!r}")
@@ -119,6 +120,11 @@ def main(argv: list[str] | None = None) -> None:
                     store_inputs[name] = paths
                 elif kind == "typed" and len(paths) == 2:
                     store_inputs[name] = {"type": paths[0], "path": paths[1]}
+                elif kind == "typed" and len(paths) == 1 and paths[0].lstrip().startswith("{"):
+                    source = yaml.safe_load(paths[0])
+                    if not is_typed_source(source):
+                        parser.error(f"input {name!r} needs a typed source with type, path and optional kwargs")
+                    store_inputs[name] = dict(source)
                 elif len(paths) == 1:
                     store_inputs[name] = paths[0]
                 else:
@@ -152,8 +158,11 @@ def main(argv: list[str] | None = None) -> None:
                 if unknown := sorted(set(inputs) - set(target.inputs)):
                     raise SystemExit(f"plan {name!r} has no inputs {unknown}; they are {list(target.inputs)}")
                 for key, src in inputs.items():  # a reference stays one, found where the engine staged it
-                    if _is_ref(target.inputs[key]):
+                    old_source = target.inputs[key]
+                    if _is_ref(old_source):
                         chain.staged[(name, key)] = src
+                    elif is_typed_source(old_source) and isinstance(src, str):
+                        target.inputs[key] = {**old_source, "path": src}
                     else:
                         target.inputs[key] = src
                 for obj, spec in write.items():  # a plain path takes the place of the object's one target

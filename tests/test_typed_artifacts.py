@@ -90,6 +90,51 @@ def test_standalone_cli_artifact_round_trip(tmp_path):
     assert ad.read_zarr(output).uns["count"] == 2
 
 
+def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
+    calls = []
+
+    def open_runs(path, *, delimiter):
+        calls.append((path, delimiter))
+        return Runs(tuple(path.read_text().split(delimiter)))
+
+    kind = register_type("artifact-tests:delimited", lambda value: isinstance(value, Runs), opener=open_runs)
+
+    @step(
+        "read_delimited_artifact", inputs={"runs": port(kind)}, outputs={"summary": anndata(fields=[["uns", "count"]])}
+    )
+    def read_delimited(runs):
+        assert runs.labels == ("first", "second")
+        return ad.AnnData(uns={"count": len(runs.labels)})
+
+    source = tmp_path / "runs.txt"
+    source.write_text("first;second")
+    inputs = {"runs": {"type": kind, "path": str(source), "kwargs": {"delimiter": ";"}}}
+    steps = [{"step": "read_delimited_artifact", "inputs": {"runs": "runs"}}]
+    target = tmp_path / "plan.zarr"
+    plan_file = tmp_path / "plan.yml"
+    plan = Plan(inputs, steps, {"summary": target})
+    plan.to_yaml(plan_file)
+    assert Plan.load(plan_file).inputs == inputs
+    Plan.load(plan_file).check()
+    assert calls == []
+    Plan.load(plan_file).run()
+
+    standalone = tmp_path / "standalone.zarr"
+    run_step(read_delimited, inputs, {"summary": standalone}, {})
+    cli = tmp_path / "cli.zarr"
+    main(["run", "read_delimited_artifact", "--input", "runs", json.dumps(inputs["runs"]), "-o", f"summary={cli}"])
+    for output in (target, standalone, cli):
+        assert ad.read_zarr(output).uns["count"] == 2
+
+    override = tmp_path / "override.zarr"
+    main(["chain", "-f", str(plan_file), "--input", f"runs={source}", "--write", f"summary={override}"])
+    assert ad.read_zarr(override).uns["count"] == 2
+    assert calls == [(source, ";")] * 4
+
+    with pytest.raises(PlanError, match="typed input kwargs must be a mapping with string keys"):
+        Plan({"runs": inputs["runs"] | {"kwargs": [";"]}}, steps).check()
+
+
 def test_staged_artifact_path_keeps_the_producer_type(tmp_path):
     source = tmp_path / "staged.json"
     source.write_text(json.dumps(["first", "second"]))

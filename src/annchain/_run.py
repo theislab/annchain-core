@@ -214,7 +214,7 @@ def apply(fn, objects: Mapping[str, Any], params: Mapping[str, Any]):
 
 def run_step(
     fn,
-    inputs: Mapping[str, View | str | Path | list[str | Path] | Mapping[str, str | Path]],
+    inputs: Mapping[str, View | str | Path | list[str | Path] | Mapping[str, Any]],
     outputs: Mapping[str, str | Path],
     params: Mapping[str, Any],
     *,
@@ -223,7 +223,7 @@ def run_step(
     """Run a one-step plan with a fresh target for each declared output.
 
     AnnData inputs can be views, paths, or lists of base and overlay paths.
-    Typed inputs may name their source as ``{type, path}``. A bare path uses
+    Typed inputs may name their source as ``{type, path, kwargs}`` with optional opener kwargs. A bare path uses
     the selected implementation's sole accepted type.
     """
     from annchain._plan import Plan, PlanStep
