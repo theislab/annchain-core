@@ -118,9 +118,9 @@ computes when it writes the target. The planner checks that a whole typed
 artifact has a registered writer. AnnData checks field values during the
 staged write, and a failure rolls back the plan’s targets.
 
-AnnData can silently coerce unsupported items in a list or tuple in `uns`.
-The engine checks those items using AnnData’s private writer lookup, isolated
-in `annchain._compat`. The check is internal.
+AnnData writes a list in `uns` as one array, so it can silently convert an
+item it could not write on its own, such as a Zarr group. Implementations do
+not write such items (spec §5.3, rule 4); the engine does not look for them.
 
 Lazy graphs may borrow read-only data. Keep their sources readable and unchanged
 through their last consumer. A caller that keeps a lazy value returned by
@@ -139,7 +139,7 @@ pass a durable reference.
 An async iterator also works. The plan connects the steps, and the final
 consumer pulls items through them as it iterates. Providers manage resource
 cleanup for async generators as well: closing the last output
-(`contextlib.aclosing`, or the end of `asyncio.run`) closes every step's
+(`contextlib.aclosing`, or the end of `asyncio.run`) closes every step’s
 generator.
 
 Resume compares the recorded plan and input information. The user must invalidate

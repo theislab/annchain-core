@@ -211,17 +211,17 @@ def test_loads_backed_csr_for_field_reads_and_rejects_impossible_h5ad(base, adat
 
 
 @pytest.mark.parametrize("standalone", [False, True])
-def test_nested_group_is_rejected_before_publication(base, tmp_path, standalone):
+def test_a_nested_value_anndata_cannot_write_leaves_nothing_written(base, tmp_path, standalone):
     @step(
-        "typed_nested_group",
+        "typed_nested_unwritable",
         inputs={"adata": anndata()},
         outputs={"adata": anndata(writes=[["uns", "nested"]])},
     )
     def produce(adata):
-        adata.uns["nested"] = {"groups": [zarr.open_group(base, mode="r")]}
+        adata.uns["nested"] = {"blocks": da.ones(2), "labels": {"a", "b"}}  # anndata has no writer for a set
 
     target = tmp_path / "nested.zarr"
-    with pytest.raises(TypeError, match="nested.*contains a Group in a sequence"):
+    with pytest.raises(IORegistryError, match="writing <class 'set'>"):
         if standalone:
             run_step(produce, {"adata": base}, {"adata": target}, {})
         else:

@@ -22,7 +22,6 @@ import pandas as pd
 import zarr
 from anndata.experimental import read_elem_lazy
 
-from annchain._compat import check_sequence_items
 from annchain._fields import RAW_ERROR, Field, X, afield, put, show
 from annchain.types import (
     CSC_DATASET,
@@ -251,11 +250,6 @@ def reading():
         yield
 
 
-def _check_uns_sequences(path: str | Path, uns: Mapping[str, Any]) -> None:
-    for name, value in uns.items():
-        check_sequence_items(value, f"write: {str(path)!r} uns[{name!r}]")
-
-
 def write_store(
     path: str | Path,
     obs_names: pd.Index,
@@ -273,7 +267,6 @@ def write_store(
     o = ad.AnnData(obs=pd.DataFrame(index=obs_names), var=pd.DataFrame(index=var_names))
     for f, value in fields.items():
         put(o, f, value)
-    _check_uns_sequences(path, o.uns)
     with _atomic(path) as tmp, _write_settings():
         o.write_zarr(tmp)
         zarr.open_group(tmp, mode="r+").attrs[ATTR] = {"fields": [list(f) for f in fields], "base": base, "step": step}
@@ -288,7 +281,6 @@ def write_dataframe(path: str | Path, df: pd.DataFrame, *, step: dict | None = N
 
 def write_base(path: str | Path, adata: ad.AnnData, *, step: dict | None = None) -> None:
     """A new AnnData written whole, as a new base; ``step`` records what wrote it."""
-    _check_uns_sequences(path, adata.uns)
     with _atomic(path) as tmp, _write_settings():
         adata.write_zarr(tmp)
         zarr.open_group(tmp, mode="r+").attrs[ATTR] = {"step": step}

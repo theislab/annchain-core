@@ -210,8 +210,8 @@ When a plan’s last step has succeeded, the engine MUST write each target (§8.
 
 Elements are written as those anndata functions write them, with their defaults; the engine itself MUST NOT convert
 them. AnnData resolves field writers when it writes the target. An unsupported field fails the write and triggers
-rollback (§8.3). The engine rejects unsupported items inside sequences in `uns`, where AnnData’s array conversion
-can otherwise silently change the value. `write_zarr` turns string `obs` and `var` columns with repeated values into categoricals, and does so in the
+rollback (§8.5). AnnData writes a list as one array and may convert an item it could not write on its own (a Zarr
+group becomes its keys); an implementation does not write such an item (§5.3, rule 4). `write_zarr` turns string `obs` and `var` columns with repeated values into categoricals, and does so in the
 object it writes: a new object or an in-memory input written whole changes in memory too; an output store’s scratch
 AnnData does not touch the plan’s objects.
 
