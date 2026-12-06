@@ -96,8 +96,8 @@ def matches(value: Any, forms: tuple[str, ...]) -> bool:
 
 
 def forms_of(value: Any) -> tuple[str, ...]:
-    """Every registered form ``value`` matches."""
-    return tuple(name for name, m in FORMS.items() if m(value))
+    """Every registered form ``value`` matches; with none, its type's name, which no step accepts (IDs have a ``:``)."""
+    return tuple(name for name, m in FORMS.items() if m(value)) or (type(value).__name__,)
 
 
 @dataclass(frozen=True)

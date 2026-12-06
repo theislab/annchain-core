@@ -4,6 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 import toy
 from toy import Bag
@@ -19,7 +20,7 @@ from annchain import (
     step,
 )
 from annchain._cli import main
-from annchain.fields import Field, same_fields_as
+from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
 def load_step(source="raw", **params):
@@ -81,7 +82,7 @@ def test_the_load_hook_gives_forms_checked_against_readers(stored):
     def wants_csr(bag: Bag): ...
 
     implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
-    with pytest.raises(PlanError, match=r"'bag'\[a\] is \('annchain:numpy',\), expected \('annchain:scipy-csr',\)"):
+    with pytest.raises(PlanError, match=r"'bag'\[a\] is annchain:numpy, expected \('annchain:scipy-csr',\)"):
         Plan({"raw": InputPaths(stored)}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]).check()
 
 
@@ -353,3 +354,22 @@ def test_a_directory_made_meanwhile_is_not_replaced(tmp_path, monkeypatch):
     with pytest.raises(FileExistsError):
         Plan({}, [{"step": write_dir, "target": str(b := tmp_path / "b"), "squat": str(b)}]).run()
     assert list(b.iterdir()) == []
+
+
+@step("tests:load_unseen", outputs={"bag": (Bag, [ALL_FIELDS])})
+def load_unseen(source: InputPaths):
+    """A bag from a JSON file; its fields are known only once it is read."""
+
+
+@implementation(load_unseen, name="json", accepts={}, produces={})
+def _load_unseen(source):
+    return Bag({tuple(k.split("/")): np.asarray(v) for k, v in json.loads(source.path.read_text()).items()})
+
+
+def test_what_the_planner_cannot_see_is_checked_when_the_step_runs(stored):
+    plan = Plan(
+        {"raw": InputPaths(stored)}, [{"step": load_unseen, "inputs": {"source": "raw"}}, double_step(["zz"], ["b"])]
+    )
+    plan.check()
+    with pytest.raises(ValueError, match=r"reads \['\[zz\]'\] of 'bag'"):
+        plan.run()

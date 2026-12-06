@@ -172,7 +172,7 @@ def test_what_a_step_does_to_its_input_is_checked(bag, body, message):
 
 
 def test_an_input_of_the_wrong_form_is_refused_before_the_step_runs():
-    with pytest.raises(PlanError, match=r"'bag'\[a\] is \('annchain:scipy-csr',\), expected \('annchain:numpy',\)"):
+    with pytest.raises(PlanError, match=r"'bag'\[a\] is annchain:scipy-csr, expected \('annchain:numpy',\)"):
         double(Bag({("a",): sp.csr_matrix(np.ones((2, 2)))}), src=["a"], out=["b"])
 
 
@@ -184,7 +184,7 @@ def test_new_outputs_are_checked(bag):
     def _(bag):
         return {"out": Bag({("k",): np.ones(1)}), "copy": Bag(bag), "n": 3}
 
-    with pytest.raises(TypeError, match=r"out\[k\] is ndarray, expected \('annchain:dask-numpy',\)"):
+    with pytest.raises(TypeError, match=r"out\[k\] is annchain:numpy, expected \('annchain:dask-numpy',\)"):
         make(bag)
 
     @step("tests:make_wrong", outputs={"out": (Bag, [["k"]])})
