@@ -303,3 +303,18 @@ def _shout(word):
 
 def test_a_string_called_in_python_is_a_value_not_a_path():
     assert shout("world") == "WORLD"
+
+
+@step("tests:take_whole", outputs={"n": int})
+def take_whole(thing: object):
+    """1, for any value."""
+
+
+@implementation(take_whole, name="py", accepts={"thing": "annchain:numpy"}, produces={})
+def _take_whole(thing):
+    return 1
+
+
+def test_a_fielded_value_taken_whole_is_checked_whole(bag):
+    with pytest.raises(PlanError, match=r"'b' is Bag, expected \('annchain:numpy',\)"):
+        Plan({"b": bag}, [{"step": take_whole, "inputs": {"thing": "b"}}]).check()

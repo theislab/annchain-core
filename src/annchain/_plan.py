@@ -23,7 +23,7 @@ import yaml
 from annchain._fieldpaths import missing, show, under, within
 from annchain._run import call
 from annchain._step import BoundStep, Step, _path, _plain, bind, get_step
-from annchain._types import InputPaths, OutputPath, RegisteredType, forms_of, type_of
+from annchain._types import InputPaths, OutputPath, RegisteredType, forms_of, matches, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 Known = dict[Field, tuple[str, ...]]
@@ -267,6 +267,10 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
             if clash := [show(w) for w in ws if any(within(h, w) or (h and within(w, h)) for h in obj.fields)]:
                 errors.append(f"would overwrite {clash} of {name!r}")
         for sel, accepted in decl.accepts.get(inp, {}).items():
+            if want.handler is None and obj.type.handler is not None:  # a fielded value taken whole
+                if obj.value is not None and not matches(obj.value, accepted):
+                    errors.append(f"input {inp!r}: {name!r} is {type(obj.value).__name__}, expected {accepted}")
+                continue
             for f in _expand(decl.reads[inp], obj):
                 forms = obj.fields[f]
                 if within(f, sel) and forms and not set(forms) & set(accepted):
