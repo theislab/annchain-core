@@ -33,17 +33,17 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
         value, t = values[n], type_of(annotation)
         if not t.holds(value):
             raise TypeError(f"{decl.label}: input {n!r} takes {t.name}, got {type(value).__name__}")
-        if t.fields is None:
+        if t.access is None:
             problems += _form_problems(n, {ALL_FIELDS: value}, decl.accepts.get(n, {}))
             given[n] = value
             continue
-        have = t.fields.fields(value)
+        have = t.access.fields(value)
         if unread := [show(f) for f in missing(decl.reads[n], have) if f != ALL_FIELDS]:
             raise KeyError(f"{decl.label}: input {n!r} lacks {unread}")
         if clash := [show(w) for w in decl.writes.get(n, ()) if any(within(h, w) or within(w, h) for h in have)]:
             raise ValueError(f"{decl.label} would overwrite {clash} of input {n!r}")
-        given[n] = t.fields.select(value, decl.reads[n])
-        before[n] = t.fields.fields(given[n])
+        given[n] = t.access.select(value, decl.reads[n])
+        before[n] = t.access.fields(given[n])
         problems += _form_problems(n, before[n], decl.accepts.get(n, {}))
     if problems:
         raise TypeError(f"{decl.label}: {'; '.join(problems)}")
@@ -52,7 +52,7 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
 
     added: dict[str, dict[Field, Any]] = {}
     for n, old in before.items():
-        now = type_of(s.inputs[n]).fields.fields(given[n])  # type: ignore[union-attr]
+        now = type_of(s.inputs[n]).access.fields(given[n])  # type: ignore[union-attr]
         writes = decl.writes.get(n, ())
         if removed := sorted(map(show, old.keys() - now.keys())):
             raise ValueError(f"{decl.label} removed {removed} of {n!r}, which it read; a step only adds fields")
@@ -75,12 +75,12 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
         value, t = new[o], type_of(cls)
         if not t.holds(value):
             raise TypeError(f"{decl.label}: output {o!r} is declared {t.name}, got {type(value).__name__}")
-        if t.fields is None:
+        if t.access is None:
             problems += _form_problems(o, {ALL_FIELDS: value}, decl.produces.get(o, {}))
             continue
-        have = t.fields.fields(value)
+        have = t.access.fields(value)
         if isinstance(fields, same_as):
-            want = type_of(s.inputs[fields.name]).fields.fields(values[fields.name]).keys()  # type: ignore[union-attr]
+            want = type_of(s.inputs[fields.name]).access.fields(values[fields.name]).keys()  # type: ignore[union-attr]
             undeclared, lacking = have.keys() - want, want - have.keys()
         elif ALL_FIELDS in fields:
             undeclared, lacking = set(), set()
@@ -96,5 +96,5 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
         raise TypeError(f"{decl.label}: {'; '.join(problems)}")
     for n, fields in added.items():
         for f, element in fields.items():
-            type_of(s.inputs[n]).fields.put(values[n], f, element)  # type: ignore[union-attr]
+            type_of(s.inputs[n]).access.put(values[n], f, element)  # type: ignore[union-attr]
     return new

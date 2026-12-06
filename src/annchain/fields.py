@@ -58,7 +58,7 @@ class FieldAccess(Protocol):
 class Collection:
     """The fields of a list or dict of one fielded type, registered explicitly.
 
-    ``register_type(list[ad.AnnData], name="anndata:list", fields=Collection(list, ad.AnnData))``. A field is the
+    ``register_type(list[ad.AnnData], name="anndata:list", access=Collection(list, ad.AnnData))``. A field is the
     member (position or key) then the member's field. A field declared on the collection, such as ``[obsm, pca]``, is
     that field of every member: ``(EVERY_MEMBER, "obsm", "pca")``.
     """
@@ -67,10 +67,10 @@ class Collection:
         self.container, self.member = container, member
 
     @property
-    def _fields(self) -> FieldAccess:
-        if (fs := type_of(self.member).fields) is None:
+    def _access(self) -> FieldAccess:
+        if (access := type_of(self.member).access) is None:
             raise TypeError(f"{self.member.__qualname__} has no registered fields")
-        return fs
+        return access
 
     def _items(self, value: Any) -> Iterable[tuple[Any, Any]]:
         return value.items() if isinstance(value, dict) else enumerate(value)
@@ -81,11 +81,11 @@ class Collection:
 
     def parse(self, f: Any) -> Field:
         """The field of every member."""
-        return (EVERY_MEMBER, *self._fields.parse(f))
+        return (EVERY_MEMBER, *self._access.parse(f))
 
     def fields(self, value: Any) -> dict[Field, Any]:
         """Each member's fields, under its position or key."""
-        return {(m, *f): el for m, v in self._items(value) for f, el in self._fields.fields(v).items()}
+        return {(m, *f): el for m, v in self._items(value) for f, el in self._access.fields(v).items()}
 
     def select(self, value: Any, fields: Iterable[Field]) -> Any:
         """Each member with its fields among ``fields``; a missing field names the member."""
@@ -93,12 +93,12 @@ class Collection:
         out = {}
         for m, v in self._items(value):
             mine = [f[1:] for f in fields if len(f) == 0 or f[0] is EVERY_MEMBER or f[0] == m]
-            have = self._fields.fields(v)
+            have = self._access.fields(v)
             if lacking := [show(f) for f in missing(mine, have) if f]:
                 raise KeyError(f"[{m}] has no {lacking}")
-            out[m] = self._fields.select(v, mine)
+            out[m] = self._access.select(v, mine)
         return out if isinstance(value, dict) else [out[i] for i in range(len(value))]
 
     def put(self, value: Any, field: Field, element: Any) -> None:
         """Add ``element`` to the member ``field`` starts with."""
-        self._fields.put(value[field[0]], field[1:], element)
+        self._access.put(value[field[0]], field[1:], element)

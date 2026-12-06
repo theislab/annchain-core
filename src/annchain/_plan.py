@@ -95,7 +95,7 @@ class _Obj:
 
 
 def _in_memory(t: Type, value: Any) -> _Obj:
-    fields = t.fields.fields(value) if t.fields is not None else {ALL_FIELDS: value}
+    fields = t.access.fields(value) if t.access is not None else {ALL_FIELDS: value}
     return _Obj(t, {f: forms_of(el) for f, el in fields.items()}, value=value)
 
 
@@ -246,14 +246,14 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
             errors.append(f"input {inp!r}: no object {name!r} (have {sorted(objs)})")
             continue
         obj, want = objs[name], type_of(annotation)
-        if obj.value is not None and obj.type.fields is None and want.holds(obj.value):  # a list as list[Bag]
+        if obj.value is not None and obj.type.access is None and want.holds(obj.value):  # a list as list[Bag]
             obj = objs[name] = _in_memory(want, obj.value)
         if not (want.holds(obj.value) if obj.value is not None else _may_be(obj.type.cls, annotation)):
             hint = "; read it with a load step" if obj.ref is not None else ""
             errors.append(f"input {inp!r}: {name!r} is of type {obj.type.name}; the step takes {want.name}{hint}")
             continue
         bound[inp] = obj
-        if want.fields is not None:
+        if want.access is not None:
             if missing := [show(f) for f in decl.reads[inp] if not _has(obj.fields, f)]:
                 errors.append(f"reads {missing} of {name!r}, which no input or earlier step provides")
             ws = decl.writes.get(inp, ())
@@ -273,7 +273,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
             errors.append(str(e))
     for o, (cls, fields) in decl.new.items():
         t, produced = type_of(cls), decl.produces.get(o, {})
-        if t.fields is None:
+        if t.access is None:
             have = {ALL_FIELDS: _forms(ALL_FIELDS, produced)}
         elif isinstance(fields, same_as):
             have = (
@@ -300,7 +300,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
         fields = {
             f: ()
             for i, obj in bound.items()
-            if type_of(st.inputs[i]).fields is not None
+            if type_of(st.inputs[i]).access is not None
             for f in _expand(decl.reads[i], obj)
         }
         written[path] = fields or {ALL_FIELDS: ()}

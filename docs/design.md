@@ -18,7 +18,7 @@ plugin). Out of scope, as the project’s own commands reading annchain outputs:
 
 ## 2. Types, fields and forms
 
-- **A type is a Python class.** `register_type(ad.AnnData, name="anndata:anndata", fields=AnnDataFieldAccess())` names one
+- **A type is a Python class.** `register_type(ad.AnnData, name="anndata:anndata", access=AnnDataFieldAccess())` names one
   and gives the `FieldAccess` that makes it a type of fields. Any other class is **opaque**: checked with `isinstance` and
   passed whole. Plugins register types through the `annchain.types` entry points.
 - **`FieldAccess` is the only type protocol, and has no I/O**: `parse` (a field from the type's notation), `fields` (every
@@ -32,7 +32,7 @@ plugin). Out of scope, as the project’s own commands reading annchain outputs:
   `anndata:csr-dataset`. Implementations declare the forms they accept and produce per field; the planner checks every
   handoff and the engine checks the values.
 - **Collections are registered explicitly**: `register_type(dict[str, ad.AnnData], name="anndata:dict",
-  fields=Collection(dict, ad.AnnData))`. A field of a collection is the member then the member's field; a field
+  access=Collection(dict, ad.AnnData))`. A field of a collection is the member then the member's field; a field
   declared on the collection (`[obsm, pca]`) is that field of every member, and a missing one names the member. A step
   on one AnnData does not take a collection: running a step per member is a scatter, the workflow's job. Unregistered
   generics are opaque.

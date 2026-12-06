@@ -40,9 +40,9 @@ class BagFieldAccess:
         value[field] = element
 
 
-register_type(Bag, name="tests:bag", fields=BagFieldAccess())
-register_type(list[Bag], name="tests:bags", fields=Collection(list, Bag))
-register_type(dict[str, Bag], name="tests:bag-dict", fields=Collection(dict, Bag))
+register_type(Bag, name="tests:bag", access=BagFieldAccess())
+register_type(list[Bag], name="tests:bags", access=Collection(list, Bag))
+register_type(dict[str, Bag], name="tests:bag-dict", access=Collection(dict, Bag))
 
 
 @step("tests:double", reads={"bag": ["src"]}, writes={"bag": ["out"]})

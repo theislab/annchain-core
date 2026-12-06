@@ -106,7 +106,7 @@ class Step:
             out[n] = self._hints[n]
         for what, given in (("reads", self.reads), ("writes", self.writes)):
             for n in given:
-                if type_of(out[n]).fields is None:
+                if type_of(out[n]).access is None:
                     raise TypeError(
                         f"step {self.name!r}: {what} names {n!r}, but {type_of(out[n]).name} has no registered "
                         "fields; is the package that registers it installed?"
@@ -114,9 +114,9 @@ class Step:
         for o, (cls, e) in self.outputs.items():
             if isinstance(e, same_as):
                 continue
-            if type_of(cls).fields is not None and e is None:
+            if type_of(cls).access is not None and e is None:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}; give (class, fields)")
-            if type_of(cls).fields is None and e is not None:
+            if type_of(cls).access is None and e is not None:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}, which has no fields")
         return out
 
@@ -317,10 +317,10 @@ def declare(
     label = f"{s.name}/{chosen.name}"
 
     entries: list[tuple[Any, FieldAccess | None]] = [
-        (e, type_of(s.inputs[n]).fields) for n, e in (*s.reads.items(), *s.writes.items())
+        (e, type_of(s.inputs[n]).access) for n, e in (*s.reads.items(), *s.writes.items())
     ]
     entries += [
-        (e, type_of(cls).fields) for cls, e in s.outputs.values() if e is not None and not isinstance(e, same_as)
+        (e, type_of(cls).access) for cls, e in s.outputs.values() if e is not None and not isinstance(e, same_as)
     ]
     entries = [([e] if e == ALL_FIELDS or isinstance(e, str) or callable(e) else e, fs) for e, fs in entries]
     parsers = {e: fs for es, fs in entries for e in es if isinstance(e, str) and fs is not None}
@@ -354,14 +354,14 @@ def declare(
 
     types: dict[str, Type] = {n: type_of(a) for n, a in s.inputs.items()}
     reads = {
-        n: resolve(s.reads.get(n, ALL_FIELDS), t.fields) if t.fields is not None else (ALL_FIELDS,)
+        n: resolve(s.reads.get(n, ALL_FIELDS), t.access) if t.access is not None else (ALL_FIELDS,)
         for n, t in types.items()
     }
-    writes = {n: resolve(e, types[n].fields) for n, e in s.writes.items()}
+    writes = {n: resolve(e, types[n].access) for n, e in s.writes.items()}
     new = {
         o: (s.inputs[e.name], e)
         if isinstance(e, same_as)
-        else (cls, e if e is None else resolve(e, type_of(cls).fields))
+        else (cls, e if e is None else resolve(e, type_of(cls).access))
         for o, (cls, e) in s.outputs.items()
     }
 
@@ -397,12 +397,12 @@ def declare(
                         raise ValueError(f"{label}: conflicting forms for {port!r}.{show(k)}")
         return out
 
-    accepts = bind(chosen.accepts, {n: (t.fields, reads[n]) for n, t in types.items()}, "accepts")
+    accepts = bind(chosen.accepts, {n: (t.access, reads[n]) for n, t in types.items()}, "accepts")
     outs: dict[str, tuple[FieldAccess | None, tuple[Field, ...] | None]] = {
-        n: (types[n].fields, w) for n, w in writes.items()
+        n: (types[n].access, w) for n, w in writes.items()
     }
     outs |= {
-        o: (type_of(c).fields, None if e is None or isinstance(e, same_as) or ALL_FIELDS in e else e)
+        o: (type_of(c).access, None if e is None or isinstance(e, same_as) or ALL_FIELDS in e else e)
         for o, (c, e) in new.items()
     }
     produces = bind(chosen.produces, outs, "produces")
