@@ -331,7 +331,10 @@ def bind(
         if e is not None and not isinstance(e, same_fields_as)
     ]
     entries = [([e] if e == ALL_FIELDS or isinstance(e, str) or callable(e) else e, fs) for e, fs in entries]
-    parsers = {e: fs for es, fs in entries for e in es if isinstance(e, str) and fs is not None}
+    parsers: dict[str, FieldHandler] = {}
+    for e, fs in ((e, fs) for es, fs in entries for e in es if isinstance(e, str) and fs is not None):
+        if parsers.setdefault(e, fs) is not fs:
+            raise TypeError(f"{s.name}: {e} names fields of two types; give each its own parameter")
     by_param: dict[str, list[Field]] = {}
     for k, fs in parsers.items():
         if k not in params:

@@ -96,3 +96,18 @@ def test_a_collection_step_is_written_and_shown_as_given():
     assert again.reads == bind(copy_each, step.params).reads == {"bags": ((EVERY_MEMBER, "a"),)}
     assert again.to_json()["writes"] == {"bags": [["*", "b"]]}
     assert bind(total_each, {}).to_json()["reads"] == {"bags": [["*", "a"]]}
+
+
+@step("tests:spread", reads={"bag": ["src"], "bags": ["src"]})
+def spread(bag: Bag, bags: list[Bag], *, src):
+    """``src`` of one bag and of a list of them: one parameter naming fields of two types."""
+
+
+@implementation(spread, name="numpy", accepts={}, produces={})
+def _spread(bag, bags, *, src):
+    pass
+
+
+def test_a_parameter_names_fields_of_one_type():
+    with pytest.raises(TypeError, match="src names fields of two types"):
+        bind(spread, {"src": ["a"]})
