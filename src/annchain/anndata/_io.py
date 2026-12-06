@@ -32,13 +32,6 @@ MODES = (None, "lazy", "backed")
 
 
 @contextmanager
-def zarrs() -> Iterator[None]:
-    """Zarrs' codec pipeline, for the reads and writes inside the block (lazy and backed arrays read later use zarr's)."""
-    with zarr.config.set({"codec_pipeline.path": "zarrs.ZarrsCodecPipeline"}):
-        yield
-
-
-@contextmanager
 def _open(path: Path) -> Iterator[Any]:
     """The root group of a store: zarr, or an h5py file for ``.h5ad``."""
     if path.suffix not in H5:
@@ -61,8 +54,7 @@ def _elements(g: Any) -> dict[Field, Any]:
 
 def _names(g: Any, df: str) -> pd.Index:
     key = str(g[df].attrs["_index"])
-    with zarrs():
-        names = pd.Index(ad.io.read_elem(g[df][key])).astype(str)  # type: ignore[arg-type]  # an index array
+    names = pd.Index(ad.io.read_elem(g[df][key])).astype(str)  # type: ignore[arg-type]  # an index array
     names.name = None if key == "_index" else key  # as anndata's reader names it
     return names
 
@@ -161,19 +153,18 @@ def _load(source, *, fields, lazy, backed):
     by_path: dict[Path, list[Field]] = {}
     for f, (path, _) in stores.selected(fields).items():
         by_path.setdefault(path, []).append(f)
-    with zarrs():
-        for path, fs in by_path.items():
-            with _open(path) as g:
-                for f in fs:
-                    elem = g["X"] if f == ("layers", None) else g[f[0]][f[1]]
-                    mode = _mode(f, lazy, backed)
-                    if mode == "lazy":
-                        value = read_elem_lazy(elem)
-                    elif mode == "backed":
-                        value = elem if isinstance(elem, zarr.Array) else ad.io.sparse_dataset(elem)
-                    else:
-                        value = ad.io.read_elem(elem)
-                    put(adata, f, value)
+    for path, fs in by_path.items():
+        with _open(path) as g:
+            for f in fs:
+                elem = g["X"] if f == ("layers", None) else g[f[0]][f[1]]
+                mode = _mode(f, lazy, backed)
+                if mode == "lazy":
+                    value = read_elem_lazy(elem)
+                elif mode == "backed":
+                    value = elem if isinstance(elem, zarr.Array) else ad.io.sparse_dataset(elem)
+                else:
+                    value = ad.io.read_elem(elem)
+                put(adata, f, value)
     return adata
 
 
@@ -184,6 +175,6 @@ def write(adata: ad.AnnData, *, target: Target, fields: list[Field] = [ALL_FIELD
 
 @implementation(write, name="anndata", accepts={}, produces={})
 def _write(adata, *, target, fields):
-    with zarrs(), ad.settings.override(auto_shard_zarr_v3=True):
+    with ad.settings.override(auto_shard_zarr_v3=True):
         adata.write_zarr(target.path)
     zarr.open_group(target.path, mode="r+").attrs[ATTR] = {"base": base_hash(adata.obs_names, adata.var_names)}

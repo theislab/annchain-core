@@ -55,9 +55,10 @@ pip install git+https://github.com/theislab/annchain.git
 
 ## Zarr writes
 
-Annchain installs zarrs and uses its codec pipeline when writing Zarr v3 outputs.
-AnnData chooses chunks and shards automatically for eligible arrays, including sparse matrix components.
-The [zarrs documentation](https://github.com/zarrs/zarrs-python) describes codec fallback behavior.
+`anndata:write` writes Zarr v3, and AnnData chooses chunks and shards for eligible arrays, sparse matrix components
+included. [annchain-extra](https://github.com/theislab/annchain-extra) adds `zarrs` implementations of `anndata:load`
+and `anndata:write`, which read and write with the [zarrs](https://github.com/zarrs/zarrs-python) codec pipeline; a
+plan then names one with `impl:`.
 
 To work on annchain itself, see {doc}`contributing`.
 
