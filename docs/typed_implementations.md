@@ -27,8 +27,8 @@ def filter_counts(block):
 
 @step(
     "add_filtered",
-    inputs={"adata": anndata(reads=[X])},
-    outputs={"adata": anndata(writes=[FILTERED])},
+    inputs={"adata": AnnDataPort(reads=[X])},
+    outputs={"adata": AnnDataPort(writes=[FILTERED])},
     impl="scipy",
 )
 def add_filtered(adata):
@@ -120,8 +120,8 @@ stores use the same underlying reader.
 ## Whole typed values
 
 Register a namespaced type ID and a predicate that recognizes values without
-loading their payload. Declare whole values with `typed(TYPE)`.
-`port()` is an alias for `typed()`. An implementation can narrow a port
+loading their payload. Declare whole values with `TypedPort(TYPE)`.
+`TypedPort()` is an alias for `TypedPort()`. An implementation can narrow a port
 with several forms to the subset it supports.
 
 ```python

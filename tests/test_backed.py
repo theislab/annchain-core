@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from annchain import Plan, PlanStep, View, X, _io, anndata, open_view, register_implementation, run_step, step
+from annchain import AnnDataPort, Plan, PlanStep, View, X, _io, open_view, register_implementation, run_step, step
 from annchain.steps import add_mask, add_pca
 from annchain.types import CPU_ARRAYS, DASK_FORMS
 
@@ -54,8 +54,8 @@ seen: list[str] = []
 
 @step(
     "peek_x",
-    inputs={"adata": anndata(reads=[["layers", None]])},
-    outputs={"adata": anndata(writes=["out"])},
+    inputs={"adata": AnnDataPort(reads=[["layers", None]])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
     impl="test",
 )
 def peek_x(adata, *, out):

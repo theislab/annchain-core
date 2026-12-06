@@ -8,14 +8,14 @@ from anndata._io.specs.registry import IORegistryError
 
 from annchain import (
     ALL,
+    AnnDataPort,
     Chain,
+    DataFramePort,
     Plan,
     PlanError,
+    TypedPort,
     X,
-    anndata,
-    dataframe,
     implementation,
-    port,
     register_implementation,
     register_type,
     run_step,
@@ -28,8 +28,8 @@ SCALED = ("layers", "scaled")
 
 @step(
     "typed_scale",
-    inputs={"adata": anndata(reads=[X])},
-    outputs={"adata": anndata(writes=[SCALED])},
+    inputs={"adata": AnnDataPort(reads=[X])},
+    outputs={"adata": AnnDataPort(writes=[SCALED])},
     impl="scipy",
 )
 def scale(adata):
@@ -60,8 +60,8 @@ implementation(
 
 @step(
     "typed_sum",
-    inputs={"adata": anndata(reads=["use"])},
-    outputs={"adata": anndata(writes=[["obs", "sums"]])},
+    inputs={"adata": AnnDataPort(reads=["use"])},
+    outputs={"adata": AnnDataPort(writes=[["obs", "sums"]])},
     impl="test",
 )
 def sum_rows(adata, *, use=SCALED):
@@ -71,7 +71,7 @@ def sum_rows(adata, *, use=SCALED):
 register_implementation(sum_rows, accepts={"adata": {"use": SCIPY_CSR}})
 
 
-@step("typed_dense_only", inputs={"adata": anndata(reads=[SCALED])}, impl="test")
+@step("typed_dense_only", inputs={"adata": AnnDataPort(reads=[SCALED])}, impl="test")
 def dense_only(adata):
     raise AssertionError("an incompatible consumer must not run")
 
@@ -126,7 +126,9 @@ def test_checks_declared_output_and_persistence(base, tmp_path):
 RUNS = register_type("tests:runs-v1", lambda value: isinstance(value, tuple) and value == ("run0", "run1"))
 
 
-@step("typed_read_runs", inputs={"root": port("annchain:zarr-group")}, outputs={"runs": port(RUNS)}, impl="test")
+@step(
+    "typed_read_runs", inputs={"root": TypedPort("annchain:zarr-group")}, outputs={"runs": TypedPort(RUNS)}, impl="test"
+)
 def read_runs(root):
     assert root.read_only
     return tuple(sorted(root.group_keys()))
@@ -134,7 +136,7 @@ def read_runs(root):
 
 @step(
     "typed_consume_runs",
-    inputs={"runs": port((RUNS, "annchain:zarr-group"))},
+    inputs={"runs": TypedPort((RUNS, "annchain:zarr-group"))},
     impl="runs",
 )
 def consume_runs(runs):
@@ -168,7 +170,7 @@ steps:
 
 
 def test_whole_dataframe_read_is_a_copy():
-    @step("typed_review_frame", inputs={"frame": dataframe(reads=ALL)}, impl="test")
+    @step("typed_review_frame", inputs={"frame": DataFramePort(reads=ALL)}, impl="test")
     def inspect_frame(frame):
         frame.iloc[0, 0] = 4
 
@@ -188,7 +190,7 @@ def test_whole_dataframe_read_is_a_copy():
     ],
 )
 def test_invalid_form_declarations_fail_at_binding(forms, message, adata):
-    @step("typed_bad_forms", inputs={"adata": anndata(reads=["use"])}, impl="test")
+    @step("typed_bad_forms", inputs={"adata": AnnDataPort(reads=["use"])}, impl="test")
     def consume(adata, *, use=X):
         raise AssertionError("an invalid implementation must not run")
 
@@ -198,7 +200,7 @@ def test_invalid_form_declarations_fail_at_binding(forms, message, adata):
 
 
 def test_optional_field_form_is_omitted_when_parameter_is_none(adata):
-    @step("typed_optional_form", inputs={"adata": anndata(reads=["use"])}, impl="test")
+    @step("typed_optional_form", inputs={"adata": AnnDataPort(reads=["use"])}, impl="test")
     def consume(adata, *, use=None):
         assert adata.X is None
 
@@ -209,7 +211,7 @@ def test_optional_field_form_is_omitted_when_parameter_is_none(adata):
 def test_loads_backed_csr_for_field_reads_and_rejects_impossible_h5ad(base, adata, tmp_path):
     import anndata as ad
 
-    @step("typed_dataset", inputs={"adata": anndata(reads=[X])}, impl="test")
+    @step("typed_dataset", inputs={"adata": AnnDataPort(reads=[X])}, impl="test")
     def consume(adata):
         assert isinstance(adata.X, ad.abc.CSRDataset)
 
@@ -234,17 +236,17 @@ def test_backed_reader_shares_one_explicitly_materialized_field(base, monkeypatc
 
     monkeypatch.setattr(dataset_type, "to_memory", to_memory)
 
-    @step("mixed_backing", inputs={"adata": anndata(reads=[X])}, impl="test")
+    @step("mixed_backing", inputs={"adata": AnnDataPort(reads=[X])}, impl="test")
     def backed(adata):
         assert isinstance(adata.X, ad.abc.CSRDataset)
         assert not conversions
 
-    @step("mixed_unconstrained", inputs={"adata": anndata(reads=[X])}, impl="test")
+    @step("mixed_unconstrained", inputs={"adata": AnnDataPort(reads=[X])}, impl="test")
     def unconstrained(adata):
         assert isinstance(adata.X, ad.abc.CSRDataset)
         assert not conversions
 
-    @step("mixed_csr", inputs={"adata": anndata(reads=["use"])}, impl="test")
+    @step("mixed_csr", inputs={"adata": AnnDataPort(reads=["use"])}, impl="test")
     def in_memory(adata, *, use=X):
         value = adata.X if use == X else adata.layers[use[1]]
         assert accepts(value, (SCIPY_CSR,))
@@ -274,14 +276,14 @@ def test_backed_reader_shares_one_explicitly_materialized_field(base, monkeypatc
 def test_chain_checks_existing_field_before_writing_an_overlay(base, tmp_path):
     @step(
         "typed_unmodified_overlay",
-        inputs={"adata": anndata()},
-        outputs={"adata": anndata(writes=[["uns", "tag"]])},
+        inputs={"adata": AnnDataPort()},
+        outputs={"adata": AnnDataPort(writes=[["uns", "tag"]])},
         impl="test",
     )
     def tag(adata):
         adata.uns["tag"] = 1
 
-    @step("typed_unmodified_dense", inputs={"adata": anndata(reads=[X])}, impl="test")
+    @step("typed_unmodified_dense", inputs={"adata": AnnDataPort(reads=[X])}, impl="test")
     def requires_dense(adata):
         raise AssertionError("an incompatible step must not run")
 
@@ -302,8 +304,8 @@ def test_chain_checks_existing_field_before_writing_an_overlay(base, tmp_path):
 def test_a_nested_value_anndata_cannot_write_leaves_nothing_written(base, tmp_path, standalone):
     @step(
         "typed_nested_unwritable",
-        inputs={"adata": anndata()},
-        outputs={"adata": anndata(writes=[["uns", "nested"]])},
+        inputs={"adata": AnnDataPort()},
+        outputs={"adata": AnnDataPort(writes=[["uns", "nested"]])},
         impl="test",
     )
     def produce(adata):
@@ -323,8 +325,8 @@ def test_unsupported_field_fails_in_anndata_and_rolls_back(base, tmp_path):
 
     @step(
         "typed_unwritable_field",
-        inputs={"adata": anndata()},
-        outputs={"adata": anndata(writes=[count, group])},
+        inputs={"adata": AnnDataPort()},
+        outputs={"adata": AnnDataPort(writes=[count, group])},
         impl="test",
     )
     def produce(adata):
@@ -375,7 +377,7 @@ def test_anndata_field_checks_ignore_unrelated_registered_matchers(base, monkeyp
 def test_typed_source_checks_its_opener_result(tmp_path):
     wrong = register_type("tests:wrong-opener", lambda value: isinstance(value, tuple), opener=lambda path: np.zeros(1))
 
-    @step("typed_wrong_opener", inputs={"value": port((wrong, NUMPY))}, impl="test")
+    @step("typed_wrong_opener", inputs={"value": TypedPort((wrong, NUMPY))}, impl="test")
     def consume(value):
         raise AssertionError("an invalid source must not reach a step")
 

@@ -4,13 +4,13 @@ import asyncio
 import itertools
 from collections.abc import AsyncIterator
 
-from annchain import Plan, register_type, step, typed
+from annchain import Plan, TypedPort, register_type, step
 
 EVENTS = register_type("stream-tests:events-v1", lambda value: isinstance(value, AsyncIterator))
 log: list[tuple[str, float]] = []
 
 
-@step("stream_sensor", inputs={}, outputs={"readings": typed(EVENTS)}, impl="test")
+@step("stream_sensor", inputs={}, outputs={"readings": TypedPort(EVENTS)}, impl="test")
 def sensor(*, period=0.0):
     async def readings():
         for i in itertools.count():  # never ends
@@ -21,7 +21,9 @@ def sensor(*, period=0.0):
     return readings()
 
 
-@step("stream_calibrate", inputs={"readings": typed(EVENTS)}, outputs={"calibrated": typed(EVENTS)}, impl="test")
+@step(
+    "stream_calibrate", inputs={"readings": TypedPort(EVENTS)}, outputs={"calibrated": TypedPort(EVENTS)}, impl="test"
+)
 def calibrate(readings, *, offset=0.5):
     async def calibrated():
         async for r in readings:
@@ -32,7 +34,7 @@ def calibrate(readings, *, offset=0.5):
     return calibrated()
 
 
-@step("stream_alert", inputs={"calibrated": typed(EVENTS)}, outputs={"alerts": typed(EVENTS)}, impl="test")
+@step("stream_alert", inputs={"calibrated": TypedPort(EVENTS)}, outputs={"alerts": TypedPort(EVENTS)}, impl="test")
 def alert(calibrated, *, above=3):
     async def alerts():
         async for v in calibrated:

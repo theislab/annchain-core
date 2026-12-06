@@ -11,7 +11,7 @@ import scipy.sparse as sp
 from fast_array_utils import types as fau
 
 from annchain._fields import Field, get, mask, put
-from annchain._step import anndata, register_implementation, step
+from annchain._step import AnnDataPort, register_implementation, step
 from annchain.types import CPU_ARRAYS, CSC_DATASET, CSR_DATASET, DASK_FORMS
 
 # ponytail: dense, in memory; stream a covariance (as cf-train's pca.py) for data that does not fit
@@ -31,8 +31,8 @@ def _rows(adata, mask_obs: Field | None) -> np.ndarray:
 
 @step(
     "add_pca",
-    inputs={"adata": anndata(reads=["use", "mask_var", "mask_obs"])},
-    outputs={"adata": anndata(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
+    inputs={"adata": AnnDataPort(reads=["use", "mask_var", "mask_obs"])},
+    outputs={"adata": AnnDataPort(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
     impl="scanpy",
 )
 def add_pca(
@@ -95,8 +95,8 @@ register_implementation(add_pca, accepts={"adata": {"use": (*CPU_ARRAYS, *DASK_F
 
 @step(
     "add_zscore",
-    inputs={"adata": anndata(reads=["use", "mask_obs"])},
-    outputs={"adata": anndata(writes=["out", ["uns", "{out[1]}"]])},
+    inputs={"adata": AnnDataPort(reads=["use", "mask_obs"])},
+    outputs={"adata": AnnDataPort(writes=["out", ["uns", "{out[1]}"]])},
     impl="sklearn",
 )
 def add_zscore(adata, *, use: Field, out: Field, mask_obs: Field | None = None) -> None:
@@ -118,8 +118,8 @@ register_implementation(add_zscore, accepts={"adata": {"use": CPU_ARRAYS}})
 
 @step(
     "add_whitening",
-    inputs={"adata": anndata(reads=["use", "mask_obs"])},
-    outputs={"adata": anndata(writes=["out", ["uns", "{out[1]}"]])},
+    inputs={"adata": AnnDataPort(reads=["use", "mask_obs"])},
+    outputs={"adata": AnnDataPort(writes=["out", ["uns", "{out[1]}"]])},
     impl="numpy",
 )
 def add_whitening(

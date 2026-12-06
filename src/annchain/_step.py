@@ -4,13 +4,13 @@
 
     @step(
         "add_pca",
-        inputs={"adata": anndata(reads=["use", "mask_var", "mask_obs"])},
-        outputs={"adata": anndata(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
+        inputs={"adata": AnnDataPort(reads=["use", "mask_var", "mask_obs"])},
+        outputs={"adata": AnnDataPort(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
     )
     def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
 
-An output named like an input adds fields to it; any other name is a new object (``anndata(fields=...)`` or
-``dataframe(columns=...)``). An entry of ``reads`` / ``writes`` / ``fields`` / ``columns`` is a parameter name (its value
+An output named like an input adds fields to it; any other name is a new object (``AnnDataPort(fields=...)`` or
+``DataFramePort(columns=...)``). An entry of ``reads`` / ``writes`` / ``fields`` / ``columns`` is a parameter name (its value
 is a field, ``None`` for none), a template list formatted with the parameters (``["varm", "{out[1]}"]``), a callable
 taking the parameters and returning fields, or ``ALL`` (every field of the input) / :class:`same_as` (a new object
 with the fields of an input).
@@ -44,7 +44,7 @@ class same_as:
 
 
 @dataclass(frozen=True)
-class anndata:
+class AnnDataPort:
     """An AnnData input or output. The surrounding mapping determines its role."""
 
     reads: Any = ()
@@ -54,7 +54,7 @@ class anndata:
 
 
 @dataclass(frozen=True)
-class dataframe:
+class DataFramePort:
     """A DataFrame input (``reads`` columns) or new output (``columns``)."""
 
     reads: Any = ()
@@ -63,7 +63,7 @@ class dataframe:
 
 
 @dataclass(frozen=True)
-class typed:
+class TypedPort:
     """An input or output passed whole: a value of one of the registered forms ``type``, such as a Zarr group."""
 
     type: str | tuple[str, ...]
@@ -73,10 +73,6 @@ class typed:
     @property
     def types(self):
         return (self.type,) if isinstance(self.type, str) else self.type
-
-
-port = typed
-"""Alias of :class:`typed`."""
 
 
 @dataclass(frozen=True)
@@ -116,8 +112,8 @@ def register_implementation(step, *, accepts=None, produces=None):
 class Spec:
     name: str
     fn: Callable
-    inputs: dict[str, anndata | dataframe | typed]
-    outputs: dict[str, anndata | dataframe | typed]
+    inputs: dict[str, AnnDataPort | DataFramePort | TypedPort]
+    outputs: dict[str, AnnDataPort | DataFramePort | TypedPort]
     check: Callable[[dict[str, Any]], None] | None = None
     main: Implementation = field(default=None)  # type: ignore[assignment]  # set by @step: the decorated function
     alternatives: dict[str, Implementation] = field(default_factory=dict)
@@ -173,7 +169,7 @@ class Declaration:
                 raise ValueError(f"{label}: unknown {direction} ports {sorted(map(repr, extra))}")
             resolved: dict[str, dict[Field | None, tuple[str, ...]]] = {}
             for port_name, contract in ports.items():
-                if isinstance(contract, typed):
+                if isinstance(contract, TypedPort):
                     forms = _type_ids(requested.get(port_name, contract.types), f"{label}: {direction} {port_name}")
                     if not set(forms) <= set(_type_ids(contract.types, f"{label}: port {port_name}")):
                         raise ValueError(f"{label}: port {port_name!r} must use a subset of {contract.types}")
@@ -182,9 +178,9 @@ class Declaration:
                 if port_name not in requested:
                     continue
                 field_forms = requested[port_name]
-                if isinstance(contract, anndata) and callable(field_forms):
+                if isinstance(contract, AnnDataPort) and callable(field_forms):
                     field_forms = field_forms(self.params)
-                if not isinstance(contract, anndata) or not isinstance(field_forms, Mapping):
+                if not isinstance(contract, AnnDataPort) or not isinstance(field_forms, Mapping):
                     raise TypeError(f"{label}: {direction} {port_name!r} must map AnnData fields to forms")
                 fields = (
                     self.reads[port_name]
@@ -284,9 +280,9 @@ def step(
         outputs_ = dict(outputs or {})
         for out, decl in outputs_.items():
             if out in inputs and (decl.kind != inputs[out].kind or decl.kind != "anndata" or not decl.writes):
-                raise TypeError(f"step {name!r}: output {out!r} is an input, so it is anndata(writes=...)")
+                raise TypeError(f"step {name!r}: output {out!r} is an input, so it is AnnDataPort(writes=...)")
             if out not in inputs and decl.kind == "anndata" and (decl.writes or not decl.fields):
-                raise TypeError(f"step {name!r}: new output {out!r} is anndata(fields=...)")
+                raise TypeError(f"step {name!r}: new output {out!r} is AnnDataPort(fields=...)")
         if name in STEPS:
             old = spec_of(STEPS[name]).fn
             if (old.__module__, old.__qualname__) != (fn.__module__, fn.__qualname__):  # a rerun notebook cell is fine
@@ -400,7 +396,7 @@ def declare(fn: str | Callable, params: Mapping[str, Any]) -> Declaration:
         n: (
             d.kind,
             d.types
-            if isinstance(d, typed)
+            if isinstance(d, TypedPort)
             else resolve(getattr(d, "fields" if d.kind == "anndata" else "columns"), conv[d.kind]),
         )
         for n, d in spec.outputs.items()

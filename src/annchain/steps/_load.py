@@ -6,7 +6,7 @@ from typing import Any
 
 from annchain._fields import Field, afield, show
 from annchain._io import View
-from annchain._step import anndata, implementation, register_implementation, step, typed
+from annchain._step import AnnDataPort, TypedPort, implementation, register_implementation, step
 from annchain.types import BACKED_ARRAYS, CPU_ARRAYS, PATH_REFERENCE, PathReference
 
 
@@ -46,8 +46,8 @@ def _load(source: PathReference, fields: Sequence, stores: Sequence[str | Path],
 
 @step(
     "load_anndata",
-    inputs={"source": typed(PATH_REFERENCE)},
-    outputs={"adata": anndata(fields=[lambda params: _selected(params["fields"])])},
+    inputs={"source": TypedPort(PATH_REFERENCE)},
+    outputs={"adata": AnnDataPort(fields=[lambda params: _selected(params["fields"])])},
     impl="memory",
 )
 def load_anndata(source: PathReference, *, fields: Sequence[Any], stores: Sequence[str | Path] = ()):

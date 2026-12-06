@@ -10,17 +10,16 @@ from annchain._plan import Chain, Plan, PlanError, PlanStep, Target
 from annchain._run import run_step
 from annchain._step import (
     ALL,
+    AnnDataPort,
+    DataFramePort,
     Declaration,
-    anndata,
-    dataframe,
+    TypedPort,
     declare,
     get_step,
     implementation,
-    port,
     register_implementation,
     same_as,
     step,
-    typed,
 )
 from annchain.types import register_type
 
@@ -34,18 +33,17 @@ __all__ = [
     "Target",
     "View",
     "X",
-    "anndata",
-    "dataframe",
+    "AnnDataPort",
+    "DataFramePort",
     "declare",
     "get_step",
     "implementation",
     "open_view",
-    "port",
     "register_implementation",
     "register_type",
     "run_step",
     "same_as",
     "step",
     "steps",
-    "typed",
+    "TypedPort",
 ]

@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from annchain._fields import Field, get, put
-from annchain._step import anndata, step
+from annchain._step import AnnDataPort, step
 
 LABELS = ["train", "val", "test", "all", "none"]
 
@@ -34,8 +34,8 @@ def _check_split(p) -> None:
 
 @step(
     "add_split_labels",
-    inputs={"adata": anndata(reads=[lambda p: [["obs", c] for c in (*p["group_by"], *(p["shared"] or {}))]])},
-    outputs={"adata": anndata(writes=["out"])},
+    inputs={"adata": AnnDataPort(reads=[lambda p: [["obs", c] for c in (*p["group_by"], *(p["shared"] or {}))]])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
     check=_check_split,
     impl="numpy",
 )
@@ -80,8 +80,8 @@ def _check_mask(p) -> None:
 
 @step(
     "add_mask",
-    inputs={"adata": anndata(reads=["use"])},
-    outputs={"adata": anndata(writes=["out"])},
+    inputs={"adata": AnnDataPort(reads=["use"])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
     check=_check_mask,
     impl="numpy",
 )

@@ -10,7 +10,7 @@ import scipy.sparse as sp
 import zarr
 
 import annchain._plan as plan_module
-from annchain import Plan, PlanError, PlanStep, X, anndata, dataframe, register_implementation, run_step, step
+from annchain import AnnDataPort, DataFramePort, Plan, PlanError, PlanStep, X, register_implementation, run_step, step
 from annchain._io import write_dataframe
 from annchain.types import CPU_ARRAYS, DASK_FORMS
 
@@ -19,8 +19,8 @@ given: dict = {}
 
 @step(
     "keep_what_it_gets",
-    inputs={"adata": anndata(reads=[["layers", None], ["uns", "lst"], ["obsm", "df"]])},
-    outputs={"adata": anndata(writes=["out"])},
+    inputs={"adata": AnnDataPort(reads=[["layers", None], ["uns", "lst"], ["obsm", "df"]])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
     impl="test",
 )
 def keep_what_it_gets(adata, *, out):
@@ -43,8 +43,8 @@ def test_a_step_gets_arrays_shared_read_only_and_everything_else_as_a_copy(adata
 
 @step(
     "replace_x",
-    inputs={"adata": anndata(reads=[["layers", None]])},
-    outputs={"adata": anndata(writes=["out"])},
+    inputs={"adata": AnnDataPort(reads=[["layers", None]])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
     impl="test",
 )
 def replace_x(adata, *, out):
@@ -54,8 +54,8 @@ def replace_x(adata, *, out):
 
 @step(
     "touch_other",
-    inputs={"a": anndata(reads=[]), "b": anndata(reads=[])},
-    outputs={"a": anndata(writes=["out"])},
+    inputs={"a": AnnDataPort(reads=[]), "b": AnnDataPort(reads=[])},
+    outputs={"a": AnnDataPort(writes=["out"])},
     impl="test",
 )
 def touch_other(a, b, *, out):
@@ -65,8 +65,8 @@ def touch_other(a, b, *, out):
 
 @step(
     "two_frames",
-    inputs={"adata": anndata(reads=[])},
-    outputs={"d": dataframe(columns=[["v"]]), "e": dataframe(columns=[["v"]])},
+    inputs={"adata": AnnDataPort(reads=[])},
+    outputs={"d": DataFramePort(columns=[["v"]]), "e": DataFramePort(columns=[["v"]])},
     impl="test",
 )
 def two_frames(adata):
@@ -76,8 +76,8 @@ def two_frames(adata):
 
 @step(
     "lazy_out",
-    inputs={"adata": anndata(reads=[["layers", None]])},
-    outputs={"adata": anndata(writes=["out"])},
+    inputs={"adata": AnnDataPort(reads=[["layers", None]])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
     impl="test",
 )
 def lazy_out(adata, *, out):
@@ -100,8 +100,8 @@ def test_the_engine_refuses_what_breaks_the_contract(adata, base, tmp_path):
 
 @step(
     "needs_memory",
-    inputs={"adata": anndata(reads=[["layers", None]])},
-    outputs={"adata": anndata(writes=["out"])},
+    inputs={"adata": AnnDataPort(reads=[["layers", None]])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
     impl="test",
 )
 def needs_memory(adata, *, out):
@@ -145,7 +145,7 @@ def test_standalone_takes_stores_not_objects(tmp_path):
 
 
 def test_standalone_rejects_duplicate_targets_before_calling_the_step(tmp_path):
-    output = anndata(fields=[["uns", "v"]])
+    output = AnnDataPort(fields=[["uns", "v"]])
 
     @step("standalone_duplicate_targets", inputs={}, outputs={"left": output, "right": output}, impl="test")
     def produce():
@@ -172,7 +172,7 @@ def test_standalone_binds_once_and_preserves_dataframe_projection(tmp_path, monk
 
     @step(
         "standalone_dataframe_projection",
-        inputs={"frame": dataframe(reads=[["needed"]])},
+        inputs={"frame": DataFramePort(reads=[["needed"]])},
         check=checked.append,
         impl="test",
     )
@@ -208,8 +208,8 @@ def test_a_failed_write_leaves_no_targets(base, tmp_path, monkeypatch):
 
 @step(
     "lazy_new",
-    inputs={"adata": anndata(reads=[["layers", None]])},
-    outputs={"made": anndata(fields=[["layers", None]])},
+    inputs={"adata": AnnDataPort(reads=[["layers", None]])},
+    outputs={"made": AnnDataPort(fields=[["layers", None]])},
     impl="test",
 )
 def lazy_new(adata):
@@ -221,8 +221,8 @@ register_implementation(lazy_new, accepts={"adata": {("layers", None): CPU_ARRAY
 
 @step(
     "drop_read",
-    inputs={"adata": anndata(reads=[["obs", "drug"]])},
-    outputs={"adata": anndata(writes=["out"])},
+    inputs={"adata": AnnDataPort(reads=[["obs", "drug"]])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
     impl="test",
 )
 def drop_read(adata, *, out):
@@ -230,7 +230,9 @@ def drop_read(adata, *, out):
     adata.obs[out[1]] = 1
 
 
-@step("stray_return", inputs={"adata": anndata(reads=[])}, outputs={"adata": anndata(writes=["out"])}, impl="test")
+@step(
+    "stray_return", inputs={"adata": AnnDataPort(reads=[])}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test"
+)
 def stray_return(adata, *, out):
     adata.obs[out[1]] = 1
     return adata
@@ -238,8 +240,8 @@ def stray_return(adata, *, out):
 
 @step(
     "store_then_bad_frame",
-    inputs={"adata": anndata(reads=[])},
-    outputs={"adata": anndata(writes=["out"]), "table": dataframe(columns=[["v"]])},
+    inputs={"adata": AnnDataPort(reads=[])},
+    outputs={"adata": AnnDataPort(writes=["out"]), "table": DataFramePort(columns=[["v"]])},
     impl="test",
 )
 def store_then_bad_frame(adata, *, out):

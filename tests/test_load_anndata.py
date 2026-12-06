@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import zarr
 
-from annchain import Plan, PlanError, X, anndata, register_implementation, step
+from annchain import AnnDataPort, Plan, PlanError, X, register_implementation, step
 from annchain.steps import load_anndata
 from annchain.types import CSR_DATASET, NUMPY, PATH_REFERENCE, SCIPY_CSR, ZARR_ARRAY, PathReference
 
@@ -23,7 +23,7 @@ def test_explicit_eager_loader_matches_python_and_implicit_source(base, tmp_path
     fields = [{"field": X, "form": SCIPY_CSR}, drug]
     shape = ad.read_zarr(base).shape
 
-    @step("inspect_loaded_counts", inputs={"adata": anndata(reads=[X, drug])}, impl="test")
+    @step("inspect_loaded_counts", inputs={"adata": AnnDataPort(reads=[X, drug])}, impl="test")
     def inspect_counts(adata):
         assert adata.shape == shape
         assert list(adata.obs) == ["drug"]
@@ -50,7 +50,7 @@ def test_explicit_backed_loader_declares_the_selected_form(adata, tmp_path, spar
     adata.write_zarr(path)
     fields = [{"field": X, "form": form}]
 
-    @step("inspect_backed_loader", inputs={"adata": anndata(reads=[X])}, impl="test")
+    @step("inspect_backed_loader", inputs={"adata": AnnDataPort(reads=[X])}, impl="test")
     def inspect(adata):
         assert isinstance(adata.X, ad.abc.CSRDataset if sparse else zarr.Array)
 
@@ -60,7 +60,7 @@ def test_explicit_backed_loader_declares_the_selected_form(adata, tmp_path, spar
 
 
 def test_explicit_loader_rejects_an_incompatible_handoff_and_source(base):
-    @step("explicit_load_dense_only", inputs={"adata": anndata(reads=[X])}, impl="test")
+    @step("explicit_load_dense_only", inputs={"adata": AnnDataPort(reads=[X])}, impl="test")
     def dense(adata):
         raise AssertionError("an incompatible reader must not run")
 

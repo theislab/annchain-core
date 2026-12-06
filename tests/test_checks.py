@@ -10,30 +10,44 @@ import pytest
 from anndata.acc import A
 
 import annchain._step
-from annchain import Plan, PlanError, PlanStep, View, X, anndata, dataframe, run_step, step
+from annchain import AnnDataPort, DataFramePort, Plan, PlanError, PlanStep, View, X, run_step, step
 from annchain._cli import main
 from annchain.steps import add_mask, add_split_labels, add_whitening, add_zscore
 from annchain.steps._labels import assign
 
 
-@step("zero_x", inputs={"adata": anndata(reads=["use"])}, outputs={"adata": anndata(writes=["out"])}, impl="test")
+@step(
+    "zero_x", inputs={"adata": AnnDataPort(reads=["use"])}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test"
+)
 def zero_x(adata, *, use, out):
     adata.X.data[:] = 0  # changes what it reads, in place
     adata.obs[out[1]] = 1
 
 
-@step("rename_obs", inputs={"adata": anndata(reads=[])}, outputs={"adata": anndata(writes=["out"])}, impl="test")
+@step(
+    "rename_obs", inputs={"adata": AnnDataPort(reads=[])}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test"
+)
 def rename_obs(adata, *, out):
     adata.obs_names = [f"x{i}" for i in range(adata.n_obs)]
     adata.obs[out[1]] = 1
 
 
-@step("wrong_kind", inputs={"adata": anndata(reads=[])}, outputs={"table": dataframe(columns=[["n"]])}, impl="test")
+@step(
+    "wrong_kind",
+    inputs={"adata": AnnDataPort(reads=[])},
+    outputs={"table": DataFramePort(columns=[["n"]])},
+    impl="test",
+)
 def wrong_kind(adata):
     return ad.AnnData(obs=pd.DataFrame({"n": [1]}, index=["r"]))
 
 
-@step("wrong_columns", inputs={"adata": anndata(reads=[])}, outputs={"table": dataframe(columns=[["n"]])}, impl="test")
+@step(
+    "wrong_columns",
+    inputs={"adata": AnnDataPort(reads=[])},
+    outputs={"table": DataFramePort(columns=[["n"]])},
+    impl="test",
+)
 def wrong_columns(adata):
     return pd.DataFrame({"m": [1]})
 
@@ -103,22 +117,25 @@ def test_steps_register_once_and_a_rerun_cell_replaces_itself():
     def f(adata, *, out): ...
 
     f.__module__, f.__qualname__ = "nb", "f"
-    step("nb_step", inputs={"adata": anndata()}, outputs={"adata": anndata(writes=["out"])}, impl="test")(f)
-    step("nb_step", inputs={"adata": anndata()}, outputs={"adata": anndata(writes=["out"])}, impl="test")(
+    step("nb_step", inputs={"adata": AnnDataPort()}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test")(f)
+    step("nb_step", inputs={"adata": AnnDataPort()}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test")(
         f
     )  # the cell again
 
     def g(adata, *, out): ...
 
     with pytest.raises(ValueError, match="already registered by nb.f"):
-        step("nb_step", inputs={"adata": anndata()}, outputs={"adata": anndata(writes=["out"])}, impl="test")(g)
+        step("nb_step", inputs={"adata": AnnDataPort()}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test")(g)
 
 
 def test_installed_steps_include_entry_points(monkeypatch, capsys):
     def load():
-        step("from_a_package", inputs={"adata": anndata()}, outputs={"adata": anndata(writes=["out"])}, impl="test")(
-            lambda adata, *, out: None
-        )
+        step(
+            "from_a_package",
+            inputs={"adata": AnnDataPort()},
+            outputs={"adata": AnnDataPort(writes=["out"])},
+            impl="test",
+        )(lambda adata, *, out: None)
 
     ep = EntryPoint("from_a_package", "x:y", "annchain.steps")
     monkeypatch.setattr(EntryPoint, "load", lambda self: load())
@@ -162,7 +179,9 @@ def test_chains_with_session_steps_or_in_memory_inputs_do_not_export(adata, base
         adata.obs[out[1]] = 1
 
     f.__module__ = "__main__"
-    s = step("session_step", inputs={"adata": anndata()}, outputs={"adata": anndata(writes=["out"])}, impl="test")(f)
+    s = step(
+        "session_step", inputs={"adata": AnnDataPort()}, outputs={"adata": AnnDataPort(writes=["out"])}, impl="test"
+    )(f)
     with pytest.raises(ValueError, match="defined in __main__"):
         Plan({"hid": str(base)}, [PlanStep(s, inputs={"adata": "hid"}, out=["obs", "x"])]).to_yaml(tmp_path / "c.yml")
     with pytest.raises(ValueError, match="in-memory AnnData"):

@@ -6,7 +6,7 @@ import pytest
 import zarr
 from anndata.acc import A
 
-from annchain import Plan, PlanError, PlanStep, View, X, anndata, dataframe, open_view, step
+from annchain import AnnDataPort, DataFramePort, Plan, PlanError, PlanStep, View, X, open_view, step
 from annchain._cli import main
 from annchain._io import write_dataframe
 
@@ -100,8 +100,8 @@ def test_chain_yaml_round_trip_and_relative_paths(base, tmp_path):
 
 @step(
     "count_by",
-    inputs={"adata": anndata(reads=[lambda p: [["obs", p["by"]]]])},
-    outputs={"counts": dataframe(columns=[lambda p: [[p["by"]], ["n"]]])},
+    inputs={"adata": AnnDataPort(reads=[lambda p: [["obs", p["by"]]]])},
+    outputs={"counts": DataFramePort(columns=[lambda p: [[p["by"]], ["n"]]])},
     impl="test",
 )
 def count_by(adata, *, by: str) -> pd.DataFrame:
@@ -109,7 +109,12 @@ def count_by(adata, *, by: str) -> pd.DataFrame:
     return pd.DataFrame({by: vc.index.to_numpy(), "n": vc.to_numpy()}, index=vc.index.astype(str))
 
 
-@step("total", inputs={"table": dataframe(reads=[["n"]])}, outputs={"total": dataframe(columns=[["n"]])}, impl="test")
+@step(
+    "total",
+    inputs={"table": DataFramePort(reads=[["n"]])},
+    outputs={"total": DataFramePort(columns=[["n"]])},
+    impl="test",
+)
 def total(table) -> pd.DataFrame:
     return pd.DataFrame({"n": [int(table["n"].sum())]}, index=["all"])
 
@@ -266,7 +271,10 @@ def test_a_dataframe_step_gets_only_its_columns_and_can_be_called_directly(adata
     assert set(counts.columns) == {"drug", "n"} and counts["n"].sum() == adata.n_obs
     seen = []
     step(
-        "peek_table", inputs={"table": dataframe(reads=[["n"]])}, outputs={"t": dataframe(columns=[["n"]])}, impl="test"
+        "peek_table",
+        inputs={"table": DataFramePort(reads=[["n"]])},
+        outputs={"t": DataFramePort(columns=[["n"]])},
+        impl="test",
     )(lambda table: seen.append(list(table.columns)) or table)
     from annchain import get_step
 
@@ -369,8 +377,8 @@ def test_step_rejects_wrong_mask_axis(adata):
 def test_two_outputs_cannot_share_a_name(adata):
     @step(
         "test_two_tables",
-        inputs={"a": anndata(reads=[])},
-        outputs={"first": dataframe(columns=[]), "second": dataframe(columns=[])},
+        inputs={"a": AnnDataPort(reads=[])},
+        outputs={"first": DataFramePort(columns=[]), "second": DataFramePort(columns=[])},
         impl="test",
     )
     def two_tables(a):
@@ -417,10 +425,10 @@ def test_same_as_uses_fields_before_the_step_writes(adata):
 
     @step(
         "snapshot_before_write",
-        inputs={"adata": anndata(reads=ALL)},
+        inputs={"adata": AnnDataPort(reads=ALL)},
         outputs={
-            "adata": anndata(writes=[["obs", "new"]]),
-            "snapshot": anndata(fields=same_as("adata")),
+            "adata": AnnDataPort(writes=[["obs", "new"]]),
+            "snapshot": AnnDataPort(fields=same_as("adata")),
         },
         impl="test",
     )
@@ -429,7 +437,7 @@ def test_same_as_uses_fields_before_the_step_writes(adata):
         adata.obs["new"] = 1
         return before
 
-    @step("read_snapshot_new", inputs={"adata": anndata(reads=[["obs", "new"]])}, impl="test")
+    @step("read_snapshot_new", inputs={"adata": AnnDataPort(reads=[["obs", "new"]])}, impl="test")
     def read_new(adata):
         assert "new" in adata.obs
 

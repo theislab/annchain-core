@@ -9,7 +9,7 @@ from fast_array_utils import types as fau
 
 from annchain._fields import Field, get, put
 from annchain._fields import mask as as_mask
-from annchain._step import ALL, anndata, register_implementation, same_as, step
+from annchain._step import ALL, AnnDataPort, register_implementation, same_as, step
 from annchain.types import BACKED_ARRAYS, CPU_ARRAYS, DASK_FORMS
 
 
@@ -24,8 +24,8 @@ def _check_select(p) -> None:
 
 @step(
     "select",
-    inputs={"adata": anndata(reads=[ALL, "mask"])},
-    outputs={"selected": anndata(fields=same_as("adata"))},
+    inputs={"adata": AnnDataPort(reads=[ALL, "mask"])},
+    outputs={"selected": AnnDataPort(fields=same_as("adata"))},
     check=_check_select,
     impl="anndata",
 )
@@ -84,8 +84,8 @@ def _sort_fields(params):
 
 @step(
     "sort",
-    inputs={"adata": anndata(reads=[ALL, _sort_fields])},
-    outputs={"sorted": anndata(fields=same_as("adata"))},
+    inputs={"adata": AnnDataPort(reads=[ALL, _sort_fields])},
+    outputs={"sorted": AnnDataPort(fields=same_as("adata"))},
     impl="anndata",
 )
 def sort(adata, *, by: str | Sequence[str], axis: str = "obs"):
@@ -97,8 +97,8 @@ def sort(adata, *, by: str | Sequence[str], axis: str = "obs"):
 
 @step(
     "materialize",
-    inputs={"adata": anndata(reads=ALL)},
-    outputs={"materialized": anndata(fields=same_as("adata"))},
+    inputs={"adata": AnnDataPort(reads=ALL)},
+    outputs={"materialized": AnnDataPort(fields=same_as("adata"))},
     impl="anndata",
 )
 def materialize(adata):
@@ -118,8 +118,8 @@ def _check_materialized(p) -> None:
 
 @step(
     "add_materialized",
-    inputs={"adata": anndata(reads=["use"])},
-    outputs={"adata": anndata(writes=["out"])},
+    inputs={"adata": AnnDataPort(reads=["use"])},
+    outputs={"adata": AnnDataPort(writes=["out"])},
     check=_check_materialized,
     impl="anndata",
 )

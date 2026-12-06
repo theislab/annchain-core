@@ -47,8 +47,8 @@ Two kinds of objects flow through a chain. There is no plugin mechanism for kind
 ```python
 @step(
     "add_pca",
-    inputs={"adata": anndata(reads=["use", "mask_var", "mask_obs"])},
-    outputs={"adata": anndata(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
+    inputs={"adata": AnnDataPort(reads=["use", "mask_var", "mask_obs"])},
+    outputs={"adata": AnnDataPort(writes=["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]])},
     impl="scanpy",
 )
 def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
@@ -57,7 +57,7 @@ def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
 - **Inputs are always named**; there is no single-input shorthand. The function's parameters before `*` are exactly the
   input names.
 - **Outputs**: an output named like an input adds fields to that input (one output store per written input). Any other
-  name is a new object: `anndata(fields=[...])` for a new base, `dataframe(columns=[...])` for a table.
+  name is a new object: `AnnDataPort(fields=[...])` for a new base, `DataFramePort(columns=[...])` for a table.
 - **An entry in `reads` / `writes` / `fields` / `columns`** is one of:
   - a parameter name, whose value is a field (`None` means none);
   - a template list whose strings are formatted with the parameters: `["varm", "{out[1]}"]`;

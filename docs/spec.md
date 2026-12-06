@@ -19,7 +19,7 @@ Appendix A lists where the current implementation does not conform; Appendix B l
 
 - **Object**: a value known in a plan by a name.
 - **Kind**: how the engine addresses an object. `anndata` and `dataframe` objects are addressed by field; a `typed`
-  object (a step declares it with `typed()`) only as a whole. There are no others.
+  object (a step declares it with `TypedPort()`) only as a whole. There are no others.
 - **Field**: an address in an object. For AnnData, a list `[slot, key]`: `slot` one of `obs`, `var`, `obsm`, `varm`,
   `obsp`, `varp`, `layers`, `uns`; `key` a non-empty string, or `null` with `layers` only, meaning X. This is
   `anndata.acc`'s notation, extended with `uns`. For a DataFrame, a column: `["delta"]`.

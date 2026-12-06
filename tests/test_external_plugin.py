@@ -17,11 +17,11 @@ def test_cli_handoff_to_legacy_entry_point(adata, tmp_path):
     )
     (plugin / "typed_provider.py").write_text("""\
 import dask.array as da
-from annchain import X, anndata, implementation, step
+from annchain import X, AnnDataPort, implementation, step
 from annchain.types import DASK_CSR
 
-@step("external_total", inputs={"adata": anndata(reads=[X])},
-      outputs={"adata": anndata(writes=[["uns", "total"]])}, impl="test")
+@step("external_total", inputs={"adata": AnnDataPort(reads=[X])},
+      outputs={"adata": AnnDataPort(writes=[["uns", "total"]])}, impl="test")
 def total(adata):
     raise AssertionError("the plan selects the streaming implementation")
 
@@ -31,10 +31,10 @@ def stream(adata):
     adata.uns["total"] = float(adata.X.compute().sum())
 """)
     (plugin / "legacy_provider.py").write_text("""\
-from annchain import anndata, step
+from annchain import AnnDataPort, step
 
-@step("external_mean", inputs={"adata": anndata(reads=[["uns", "total"]])},
-      outputs={"adata": anndata(writes=[["uns", "mean"]])}, impl="test")
+@step("external_mean", inputs={"adata": AnnDataPort(reads=[["uns", "total"]])},
+      outputs={"adata": AnnDataPort(writes=[["uns", "mean"]])}, impl="test")
 def mean(adata):
     adata.uns["mean"] = adata.uns["total"] / (adata.n_obs * adata.n_vars)
 """)

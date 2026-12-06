@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning][].
 
 ### Added
 
-- Steps that declare the fields they read and write (`@annchain.step`), the AnnData and DataFrame kinds, output stores
+- Steps that declare the fields they read and write (`@annchain.step` with the ports `AnnDataPort`, `DataFramePort` and `TypedPort`), the AnnData and DataFrame kinds, output stores
   and views, the planner and in-memory plans (`annchain.Plan`), the `annchain` command, and the built-in steps
   `add_split_labels`, `add_mask`, `add_normalized`, `add_pca`, `add_zscore`, `add_whitening`, `select`, `sort`,
   `materialize`
@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning][].
   (`register_implementation`, `@implementation`) declare the forms they accept and produce per field (`annchain.types`:
   in-memory, Dask and backed forms); a plan picks one with `impl:` and otherwise runs the step's own, and the planner checks each handoff and picks one load per stored field. A field a reader declares no form
   for reaches it as it is. Reads use zarrs' codec pipeline.
-- Typed objects (`typed`, formerly `port`) passed whole between steps, with forms registered by `register_type`, which
+- Typed objects (`TypedPort`) passed whole between steps, with forms registered by `register_type`, which
   may also register an opener (path to value, with per-source `kwargs`) and a writer (value to path)
 - `load_anndata` reads selected fields of an AnnData path into memory, or leaves layers on disk with `impl: backed`;
   `add_materialized` adds an in-memory copy of a lazy or backed field for the readers that need one
