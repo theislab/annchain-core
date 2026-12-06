@@ -20,6 +20,7 @@ from annchain._step import (
     register_implementation,
     same_as,
     step,
+    typed,
 )
 from annchain.types import register_type
 
@@ -46,4 +47,5 @@ __all__ = [
     "same_as",
     "step",
     "steps",
+    "typed",
 ]

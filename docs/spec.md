@@ -19,7 +19,7 @@ Appendix A lists where the current implementation does not conform; Appendix B l
 
 - **Object**: a value known in a plan by a name.
 - **Kind**: how the engine addresses an object. `anndata` and `dataframe` objects are addressed by field; a `typed`
-  object (a step declares it with `port`) only as a whole. There are no others.
+  object (a step declares it with `typed()`) only as a whole. There are no others.
 - **Field**: an address in an object. For AnnData, a list `[slot, key]`: `slot` one of `obs`, `var`, `obsm`, `varm`,
   `obsp`, `varp`, `layers`, `uns`; `key` a non-empty string, or `null` with `layers` only, meaning X. This is
   `anndata.acc`'s notation, extended with `uns`. For a DataFrame, a column: `["delta"]`.
@@ -121,7 +121,7 @@ An implementation:
 2. MUST NOT change an input's obs or var names, or replace or remove an element it was given;
 3. MUST NOT change an element it was given in place, including structural changes to a sparse matrix (an assignment
    at a structural zero, sorting its indices); one that needs another layout copies first;
-4. MUST give written elements in memory (no dask arrays, no handles to disk);
+4. MUST give written elements in a form its implementation declares for them, or in memory where it declares none;
 5. MUST NOT read anything but its inputs and parameters (no paths, no environment), and MUST NOT keep references to
    them after returning. A written element or new output MAY share memory with what the step was given (an AnnData
    view of an input, an input array as a new layer): it is read-only, and anndata copies it where a later change
@@ -209,7 +209,9 @@ When a plan’s last step has succeeded, the engine MUST write each target (§8.
   named targets, output stores, as for an input on disk.
 
 Elements are written as those anndata functions write them, with their defaults; the engine itself MUST NOT convert
-them. `write_zarr` turns string `obs` and `var` columns with repeated values into categoricals, and does so in the
+them. AnnData resolves field writers when it writes the target. An unsupported field fails the write and triggers
+rollback (§8.3). The engine rejects unsupported items inside sequences in `uns`, where AnnData’s array conversion
+can otherwise silently change the value. `write_zarr` turns string `obs` and `var` columns with repeated values into categoricals, and does so in the
 object it writes: a new object or an in-memory input written whole changes in memory too; an output store’s scratch
 AnnData does not touch the plan’s objects.
 
@@ -324,5 +326,5 @@ Each could reasonably go the other way.
   than converting between lazy and backed forms.
 - The implementation is chosen per step in the plan, not by what is installed (§9.1), so a chain gives the same result
   on every machine.
-- Written elements are in memory (§5.3), so a step cannot write as it goes; a step whose output does not fit in
-  memory needs the engine to hand it a lazy output, which this version does not have.
+- A step can return a declared Dask field. AnnData computes the graph as it writes the target (§6.5), after all steps
+  succeed.

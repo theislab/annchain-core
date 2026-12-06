@@ -22,9 +22,9 @@ import pandas as pd
 import zarr
 from anndata.experimental import read_elem_lazy
 
-from annchain._fields import RAW_ERROR, Field, X, afield, fields_of, get, put, show
+from annchain._compat import check_sequence_items
+from annchain._fields import RAW_ERROR, Field, X, afield, put, show
 from annchain.types import (
-    CPU_FOR_DASK,
     CSC_DATASET,
     CSR_DATASET,
     DASK_CSC,
@@ -33,12 +33,12 @@ from annchain.types import (
     NUMPY,
     SCIPY_CSC,
     SCIPY_CSR,
-    WRITERS,
     ZARR_ARRAY,
     ZARR_GROUP,
     accepts,
-    is_lazy,
+    field_satisfies,
     is_typed_source,
+    writer_of,
 )
 
 
@@ -56,7 +56,6 @@ _ARRAY_FORMS = {
     "csr_matrix": (SCIPY_CSR, DASK_CSR, CSR_DATASET),
     "csc_matrix": (SCIPY_CSC, DASK_CSC, CSC_DATASET),
 }
-_FIELD_WRITE_FORBIDDEN = {item for _, lazy, backed in _ARRAY_FORMS.values() for item in (lazy, backed)} | {ZARR_GROUP}
 _STORED_ARRAY_FORMS = {item for forms in _ARRAY_FORMS.values() for item in forms} | {ZARR_GROUP}
 
 
@@ -177,9 +176,7 @@ class View:
                             options.append((True, backed))
                     for mode, form in options:
                         if all(
-                            form in forms
-                            or (mode == "dask" and form is not None and CPU_FOR_DASK.get(form) in forms)
-                            or (not mode and bool(set(forms) - _STORED_ARRAY_FORMS))
+                            field_satisfies(form, forms) or (not mode and bool(set(forms) - _STORED_ARRAY_FORMS))
                             for _, forms in readers
                         ):
                             modes[f] = mode
@@ -254,22 +251,9 @@ def reading():
         yield
 
 
-def check_field_write(where: str, f: Field, *, forms: tuple[str, ...] = (), value: Any = None) -> None:
-    """Apply the same field persistence policy to declarations and actual values."""
-    if forbidden := _FIELD_WRITE_FORBIDDEN.intersection(forms):
-        raise TypeError(
-            f"{where} {show(f)} may produce a lazy or on-disk value ({', '.join(sorted(forbidden))}); "
-            "write the result of an explicit materialization step"
-        )
-    pending = [value]
-    seen: set[int] = set()
-    while pending:
-        item = pending.pop()
-        if is_lazy(item) or isinstance(item, zarr.Group):
-            raise TypeError(f"{where} {show(f)} contains a lazy or on-disk value; materialize lazy output explicitly")
-        if isinstance(item, Mapping | list | tuple) and id(item) not in seen:
-            seen.add(id(item))
-            pending.extend(item.values() if isinstance(item, Mapping) else item)
+def _check_uns_sequences(path: str | Path, uns: Mapping[str, Any]) -> None:
+    for name, value in uns.items():
+        check_sequence_items(value, f"write: {str(path)!r} uns[{name!r}]")
 
 
 def write_store(
@@ -288,8 +272,8 @@ def write_store(
     """
     o = ad.AnnData(obs=pd.DataFrame(index=obs_names), var=pd.DataFrame(index=var_names))
     for f, value in fields.items():
-        check_field_write(f"write: {str(path)!r}", f, value=value)
         put(o, f, value)
+    _check_uns_sequences(path, o.uns)
     with _atomic(path) as tmp, _write_settings():
         o.write_zarr(tmp)
         zarr.open_group(tmp, mode="r+").attrs[ATTR] = {"fields": [list(f) for f in fields], "base": base, "step": step}
@@ -304,8 +288,7 @@ def write_dataframe(path: str | Path, df: pd.DataFrame, *, step: dict | None = N
 
 def write_base(path: str | Path, adata: ad.AnnData, *, step: dict | None = None) -> None:
     """A new AnnData written whole, as a new base; ``step`` records what wrote it."""
-    for f in fields_of(adata):
-        check_field_write(f"write: {str(path)!r}", f, value=get(adata, f))
+    _check_uns_sequences(path, adata.uns)
     with _atomic(path) as tmp, _write_settings():
         adata.write_zarr(tmp)
         zarr.open_group(tmp, mode="r+").attrs[ATTR] = {"step": step}
@@ -316,7 +299,7 @@ def write_artifact(path: str | Path, value: Any, type_id: str) -> None:
     if not accepts(value, (type_id,)):
         raise TypeError(f"write: {str(path)!r} expected {type_id!r}, got {type(value).__name__}")
     with _atomic(path) as tmp:
-        WRITERS[type_id](value, tmp)
+        writer_of(type_id, f"write: {str(path)!r}")(value, tmp)
         if tmp.is_symlink() or not (tmp.is_file() or tmp.is_dir()):
             raise ValueError(f"write: writer for {type_id!r} did not create an artifact at {path}")
 
@@ -363,8 +346,14 @@ def dataframe_columns(path: str | Path) -> set[Field]:
     return {(c,) for c in order}
 
 
+def taken(path: str | Path) -> bool:
+    """Whether an output path is occupied, including a dangling symlink."""
+    path = Path(path)
+    return path.exists() or path.is_symlink()
+
+
 def _new(path) -> Path:
-    if Path(path).exists() or Path(path).is_symlink():
+    if taken(path):
         raise FileExistsError(f"{path} exists")
     return Path(path)
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 import scipy.sparse as sp
+from fast_array_utils import types as fau
 
 from annchain._fields import Field, get, mask, put
 from annchain._step import anndata, register_implementation, step
@@ -58,7 +59,7 @@ def add_pca(
     cols = np.ones(x.shape[1], bool) if mask_var is None else mask(adata, mask_var)
     x = x[:, cols]
     if hasattr(x, "map_blocks"):  # lazy: scanpy's dask PCA takes dense or CSR blocks of whole rows
-        if isinstance(x._meta, sp.csc_matrix | sp.csc_array):  # blocks of columns, each spanning every row: load once
+        if isinstance(x._meta, fau.csc_matrix | fau.csc_array):  # blocks of columns, each spanning every row: load once
             x = sp.csr_matrix(x.compute())
         else:  # blocks of whole rows, of dask's array.chunk-size each, whatever the stored chunks
             x = x.rechunk({0: "auto", 1: -1})

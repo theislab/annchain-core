@@ -376,3 +376,11 @@ def test_one_plan_alone_reports_every_reference_that_has_not_run(base, tmp_path)
     with pytest.raises(PlanError) as e:
         chain.check(only="z")
     assert "input 'a'" in str(e.value) and "input 'b'" in str(e.value)
+
+
+def test_a_dangling_link_is_an_existing_target(base, tmp_path):
+    target = tmp_path / "out.zarr"
+    target.symlink_to(tmp_path / "nowhere")
+    step = PlanStep("add_normalized", inputs={"adata": "cells"}, use=X, out=["layers", "lognorm"])
+    with pytest.raises(PlanError, match="exists"):
+        Plan({"cells": base}, [step], write={"cells": str(target)}).check()

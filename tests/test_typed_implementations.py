@@ -1,8 +1,10 @@
+import anndata as ad
 import dask.array as da
 import numpy as np
 import pandas as pd
 import pytest
 import zarr
+from anndata._io.specs.registry import IORegistryError
 
 from annchain import (
     ALL,
@@ -97,16 +99,16 @@ def test_checks_declared_output_and_persistence(base, tmp_path):
         Plan({"cells": base}, [bind(scale, impl="stream"), bind(dense_only)]).check()
     with pytest.raises(PlanError, match="compatible with later readers"):
         Chain({"main": Plan({"cells": base}, [bind(scale, impl="stream"), bind(dense_only)])}).check()
-    target = tmp_path / "out.zarr"
-    for impl in ("stream", "either"):
-        for output in (target, {"path": target, "fields": [SCALED]}):
-            with pytest.raises(PlanError, match=rf"out.zarr.*scaled.*typed_scale/{impl}.*explicit materialization"):
-                Plan({"cells": base}, [bind(scale, impl=impl)], write={"cells": output}).check()
-    with pytest.raises(PlanError, match="explicit materialization"):
-        run_step(scale, {"adata": base}, {"adata": target}, {}, impl="stream")
-    assert not target.exists()
-    Plan({"cells": base}, [bind(scale, impl="reference")], write={"cells": target}).run()
-    assert target.exists()
+    expected = ad.read_zarr(base).X.toarray() * 2
+    for impl in ("reference", "stream", "either"):
+        for named in (False, True):
+            target = tmp_path / f"{impl}-{named}.zarr"
+            output = {"path": target, "fields": [SCALED]} if named else target
+            Plan({"cells": base}, [bind(scale, impl=impl)], write={"cells": output}).run()
+            np.testing.assert_array_equal(ad.read_zarr(target).layers["scaled"].toarray(), expected)
+    target = tmp_path / "standalone.zarr"
+    run_step(scale, {"adata": base}, {"adata": target}, {}, impl="stream")
+    np.testing.assert_array_equal(ad.read_zarr(target).layers["scaled"].toarray(), expected)
 
 
 RUNS = register_type("tests:runs-v1", lambda value: isinstance(value, tuple) and value == ("run0", "run1"))
@@ -209,22 +211,42 @@ def test_loads_backed_csr_for_field_reads_and_rejects_impossible_h5ad(base, adat
 
 
 @pytest.mark.parametrize("standalone", [False, True])
-def test_nested_lazy_output_is_rejected_before_publication(base, tmp_path, standalone):
+def test_nested_group_is_rejected_before_publication(base, tmp_path, standalone):
     @step(
-        "typed_nested_lazy",
+        "typed_nested_group",
         inputs={"adata": anndata()},
         outputs={"adata": anndata(writes=[["uns", "nested"]])},
     )
     def produce(adata):
-        adata.uns["nested"] = {"blocks": [da.ones(2)]}
+        adata.uns["nested"] = {"groups": [zarr.open_group(base, mode="r")]}
 
     target = tmp_path / "nested.zarr"
-    with pytest.raises(TypeError, match="nested.*contains a lazy"):
+    with pytest.raises(TypeError, match="nested.*contains a Group in a sequence"):
         if standalone:
             run_step(produce, {"adata": base}, {"adata": target}, {})
         else:
             Plan({"cells": base}, [bind(produce)], write={"cells": target}).run()
     assert not target.exists()
+
+
+def test_unsupported_field_fails_in_anndata_and_rolls_back(base, tmp_path):
+    count, group = ("uns", "count"), ("uns", "group")
+
+    @step("typed_unwritable_field", inputs={"adata": anndata()}, outputs={"adata": anndata(writes=[count, group])})
+    def produce(adata):
+        adata.uns["count"] = 1
+        adata.uns["group"] = zarr.open_group(base, mode="r")
+
+    good, bad = tmp_path / "good.zarr", tmp_path / "bad.zarr"
+    plan = Plan(
+        {"cells": base},
+        [bind(produce)],
+        write={"cells": [{"path": good, "fields": [count]}, {"path": bad, "fields": [group]}]},
+    )
+    plan.check()
+    with pytest.raises(IORegistryError, match="No method registered for writing.*Group"):
+        plan.run()
+    assert list(tmp_path.iterdir()) == [base]
 
 
 def test_typed_source_checks_its_opener_result(tmp_path):
