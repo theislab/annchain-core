@@ -34,6 +34,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from pathlib import Path
+from types import NoneType, UnionType
 from typing import Any
 
 from annchain._fieldpaths import show, under
@@ -116,12 +117,20 @@ class Step:
     @functools.cached_property
     def targets(self) -> tuple[str, ...]:
         """Parameters annotated :class:`~annchain.OutputPath`: paths the step writes."""
-        return tuple(p.name for p in self._params if self._hints.get(p.name) is OutputPath)
+        return tuple(p.name for p in self._params if self._annotation(p.name) is OutputPath)
 
     @functools.cached_property
     def lists(self) -> tuple[str, ...]:
         """Parameters annotated ``list[...]`` or ``tuple[...]``: several fields."""
-        return tuple(p.name for p in self._params if typing.get_origin(self._hints.get(p.name)) in (list, tuple))
+        return tuple(p.name for p in self._params if typing.get_origin(self._annotation(p.name)) in (list, tuple))
+
+    def _annotation(self, name: str) -> Any:
+        """A parameter's annotation, ``X | None`` as ``X``."""
+        a = self._hints.get(name)
+        if typing.get_origin(a) in (typing.Union, UnionType) and NoneType in (args := typing.get_args(a)):
+            rest = [x for x in args if x is not NoneType]
+            return rest[0] if len(rest) == 1 else a
+        return a
 
     @functools.cached_property
     def _params(self) -> list[inspect.Parameter]:
@@ -326,7 +335,7 @@ def bind(
         if k not in params:
             raise TypeError(f"{s.name} declares {k!r}, which is not one of its parameters")
         v = params[k]
-        if k in s.lists and not isinstance(v, list | tuple):
+        if k in s.lists and v is not None and not isinstance(v, list | tuple):
             raise TypeError(f"{s.name}: {k} is a list of fields, got {v!r}")
         by_param[k] = [] if v is None else [fs.parse(f) for f in v] if k in s.lists else [fs.parse(v)]
         params[k] = None if v is None else tuple(by_param[k]) if k in s.lists else by_param[k][0]

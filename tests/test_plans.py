@@ -18,7 +18,7 @@ from annchain import (
     step,
 )
 from annchain._cli import main
-from annchain.fields import same_fields_as
+from annchain.fields import Field, same_fields_as
 
 
 def load_step(source="raw", **params):
@@ -274,3 +274,18 @@ def test_a_path_reference_made_by_hand_takes_strings(stored):
 def test_a_target_may_be_given_as_a_target(bag, tmp_path):
     toy.save(bag, target=OutputPath(tmp_path / "o.json"), fields=[["a"]])
     assert read(tmp_path / "o.json") == {"a": [0.0, 1.0, 2.0]}
+
+
+def test_an_optional_output_path_is_staged_and_published(bag, tmp_path):
+    @step("tests:maybe_save", reads={"bag": ["fields"]})
+    def maybe_save(bag: Bag, *, fields: list[Field] | None = None, report: OutputPath | None = None): ...
+
+    @implementation(maybe_save, name="json", accepts={}, produces={})
+    def _(bag, *, fields, report):
+        if report is not None:
+            assert report.path != tmp_path / "r.json"  # the staged path, not the final one
+            report.path.write_text(json.dumps(sorted("/".join(k) for k in bag)))
+
+    maybe_save(bag, fields=[["a"]], report=tmp_path / "r.json")
+    assert read(tmp_path / "r.json") == ["a"]
+    maybe_save(bag)  # neither given: reads the whole bag, writes nothing
