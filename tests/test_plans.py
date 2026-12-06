@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 import toy
@@ -273,6 +274,7 @@ def test_a_path_reference_made_by_hand_takes_strings(stored):
 
 def test_a_target_may_be_given_as_a_target(bag, tmp_path):
     toy.save(bag, target=OutputPath(tmp_path / "o.json"), fields=[["a"]])
+    assert OutputPath("o.json").path == Path("o.json")
     assert read(tmp_path / "o.json") == {"a": [0.0, 1.0, 2.0]}
 
 
