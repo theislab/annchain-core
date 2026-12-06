@@ -161,8 +161,8 @@ def test_a_prefix_reads_every_field_under_it(bag):
         (lambda bag: bag.__setitem__(("out",), [1]), r"bag\[out\] is list, expected \('annchain:numpy',\)"),
     ],
 )
-def test_what_a_step_does_to_its_input_is_checked(bag, body, message):
-    @step("tests:misbehave", reads={"bag": [["a"]]}, writes={"bag": [["out"]]})
+def test_what_a_step_does_to_its_input_is_checked(bag, body, message, request):
+    @step(f"tests:{request.node.name}", reads={"bag": [["a"]]}, writes={"bag": [["out"]]})
     def misbehave(bag: Bag): ...
 
     implementation(misbehave, name="x", accepts={}, produces={"bag": "annchain:numpy"})(body)
@@ -273,3 +273,24 @@ def test_declaring_a_step_again_keeps_its_implementations():
 
     implementation(declare(), name="x", accepts={}, produces={})(lambda bag: None)
     assert list(declare().implementations) == ["x"]
+
+
+def test_a_second_function_of_the_same_name_does_not_replace_the_first():
+    @step("tests:twice")
+    def twice(bag: Bag): ...
+
+    @implementation(twice, name="x", accepts={}, produces={})
+    def _(bag): ...
+
+    with pytest.raises(ValueError, match="implementation 'x' is already registered"):
+
+        @implementation(twice, name="x", accepts={}, produces={})
+        def _(bag): ...
+
+    register_form("tests:twice", lambda value: True)
+    with pytest.raises(ValueError, match="form 'tests:twice' is already registered"):
+        register_form("tests:twice", lambda value: False)
+    with pytest.raises(ValueError, match="step 'tests:twice' is already registered"):
+
+        @step("tests:twice")
+        def twice(bag: Bag): ...

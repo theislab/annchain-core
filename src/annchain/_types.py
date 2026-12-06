@@ -79,14 +79,19 @@ def type_of(annotation: Any) -> RegisteredType:
 FORMS: dict[str, Callable[[Any], bool]] = {}
 
 
-def register_form(name: str, matches: Callable[[Any], bool]) -> str:
+def _origin(fn: Callable) -> tuple:
+    """Where ``fn`` is defined: running that definition again (a notebook cell, a reload) registers it again."""
+    code = getattr(fn, "__code__", None)
+    return fn.__module__, fn.__qualname__, getattr(code, "co_firstlineno", None)
+
+
+def register_form(name: str, predicate: Callable[[Any], bool]) -> str:
     """Register form ``name`` and its predicate, which must not load data."""
     if ":" not in name:
         raise ValueError("use a namespaced form ID, such as 'example:sorted-runs-v1'")
-    old = FORMS.get(name)
-    if old is not None and (old.__module__, old.__qualname__) != (matches.__module__, matches.__qualname__):
-        raise ValueError(f"form {name!r} is already registered by {old.__module__}")
-    FORMS[name] = matches
+    if name in FORMS and _origin(FORMS[name]) != _origin(predicate):
+        raise ValueError(f"form {name!r} is already registered by {FORMS[name].__module__}")
+    FORMS[name] = predicate
     return name
 
 

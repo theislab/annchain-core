@@ -37,7 +37,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any
 
-from annchain._types import FORMS, OutputPath, RegisteredType, type_of
+from annchain._types import FORMS, OutputPath, RegisteredType, _origin, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
 from annchain.fields.utils import EVERY_MEMBER, field_is_under_any, format_field
 
@@ -209,7 +209,7 @@ def step(
             raise TypeError(f"step {name!r}: stored= describes the one new output of a step")
         if name in STEPS:
             old = STEPS[name].fn
-            if (old.__module__, old.__qualname__) != (fn.__module__, fn.__qualname__):  # a rerun notebook cell is fine
+            if _origin(old) != _origin(fn):
                 raise ValueError(f"step {name!r} is already registered by {old.__module__}.{old.__qualname__}")
         s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, check, stored)
         if name in STEPS:  # declared again: its implementations, other packages' too, still hold
@@ -240,7 +240,7 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
         if any(p.default is not p.empty for p in _signature(fn).parameters.values()):
             raise TypeError(f"{s.name}: implementation {name!r} repeats defaults; they are the step's")
         old = s.implementations.get(name)
-        if old is not None and (old.fn.__module__, old.fn.__qualname__) != (fn.__module__, fn.__qualname__):
+        if old is not None and _origin(old.fn) != _origin(fn):
             raise ValueError(f"{s.name}: implementation {name!r} is already registered")
         s.implementations[name] = Implementation(name, fn, accepts, produces)
         return fn
