@@ -289,7 +289,7 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - A plan is `inputs` and `steps`. In YAML and on the command line an input is a path, or a list of paths read as
   one `InputPaths`. In Python an input is a value as given: a file MUST be given as `InputPaths(...)`, and a string
   is a string. Relative paths, of inputs and targets, are relative to the plan file (in Python, to
-  the plan's `folder`).
+  the plan's `folder`, by default the working directory when the plan is made).
 - A plan step names its `step`, binds each data input to an object (`inputs`), MAY rename new outputs (`outputs`, by
   default their own names), MAY name its implementation (`impl`), and gives its parameters.
 - A plan written to YAML MUST refuse in-memory inputs and steps defined in `__main__`, since it could not run

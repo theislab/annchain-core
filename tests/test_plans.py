@@ -387,3 +387,12 @@ def test_an_output_path_inside_an_input_or_another_output_is_refused(bag, tmp_pa
         Plan(
             {"bag": bag}, [save_step(tmp_path / "out", [["a"]]), save_step(tmp_path / "out" / "x.json", [["a"]])]
         ).check()
+
+
+def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, monkeypatch):
+    monkeypatch.chdir(stored.parent)
+    plan = Plan({"raw": InputPaths("in.json")}, [load_step(), save_step("o.json", [["a"]])])
+    (other := tmp_path / "other").mkdir()
+    monkeypatch.chdir(other)
+    plan.run()
+    assert read(stored.parent / "o.json") == {"a": [1.0, 2.0, 3.0]}

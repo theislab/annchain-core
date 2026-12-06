@@ -138,11 +138,12 @@ class Plan:
     steps
         :class:`PlanStep` objects, or their dicts as in ``chain.yml``.
     folder
-        What relative paths, of inputs and targets, are relative to.
+        What relative paths, of inputs and targets, are relative to; by default the working directory when the plan
+        is made.
     """
 
     def __init__(self, inputs: Mapping[str, Any], steps, *, folder: str | Path | None = None) -> None:
-        self.folder = folder
+        self.folder = Path.cwd() if folder is None else Path(folder).resolve()
         self.inputs = {
             k: InputPaths(_path(p, folder) for p in v.paths) if isinstance(v, InputPaths) else v
             for k, v in inputs.items()
