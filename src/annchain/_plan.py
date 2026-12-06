@@ -247,7 +247,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
             errors.append(f"input {inp!r}: no object {name!r} (have {sorted(objs)})")
             continue
         obj, want = objs[name], type_of(annotation)
-        if obj.value is not None and obj.type != want and want.holds(obj.value):
+        if obj.value is not None and obj.type.fields is None and want.holds(obj.value):  # a list as list[Bag]
             obj = objs[name] = _in_memory(want, obj.value)
         if not (want.holds(obj.value) if obj.value is not None else _may_be(obj.type.cls, annotation)):
             hint = "; read it with a load step" if obj.ref is not None else ""

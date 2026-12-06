@@ -147,6 +147,14 @@ def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
         c.check()
 
 
+def test_a_step_taking_the_whole_value_keeps_what_earlier_steps_added(bag):
+    @step("tests:whole")
+    def whole(d: dict): ...
+
+    implementation(whole, name="x", accepts=ANY, produces=ANY)(lambda d: None)
+    Plan({"bag": bag}, [double(["a"], ["b"]), {"step": whole, "inputs": {"d": "bag"}}, double(["b"], ["c"])]).check()
+
+
 def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
     @step("tests:either", outputs={"x": Bag | int})
     def either(bag: Bag): ...
