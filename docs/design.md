@@ -25,7 +25,7 @@ plugin). Out of scope, as the project’s own commands reading annchain outputs:
   field of a value and its element), `select` (a new value holding only some fields, arrays shared but read-only),
   `put` (add one). Loading and writing are steps (§3).
 - **A field is a tuple path**: `("obsm", "pca")`, `("layers", None)` for X. A prefix holds every field under it
-  (`("obsm",)`), and `ALL`, the empty path, is the whole value. Each type parses its own notation; AnnData's is
+  (`("obsm",)`), and `ALL_FIELDS`, the empty path, is the whole value. Each type parses its own notation; AnnData's is
   `anndata.acc`'s JSON list, in decorators, `chain.yml`, the command line (`--set out='[obsm, pca]'`) and Nextflow
   params. In Python an `anndata.acc` reference (`A.obsm["pca"]`) is also accepted. Strings like `"obsm.pca"` are
   refused.
@@ -75,13 +75,13 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs): ...
 - **`reads` / `writes`** list per input the fields it reads and adds; **`outputs`** are new objects: a class, `(class,
   fields)`, or `same_as(input)`. An entry is a parameter name (its value a field, `None` for none, or several for a
   parameter annotated `list[Field]`), a template list formatted with the parameters (`["varm", "{out[1]}"]`), a
-  callable taking the parameters and returning fields, or `ALL`.
+  callable taking the parameters and returning fields, or `ALL_FIELDS`.
 - **Parameters**: defaults come from the signature, unknown names are refused, field-valued ones are parsed by the
   input's type before formatting. `check` gets them and raises on a bad combination (a mask of the wrong axis) before
   any data is read.
 - **Implementations** do the work: `@implementation(step, name=..., accepts=..., produces=...)`, the step's parameters
-  without their defaults. `accepts` and `produces` are required, per input and field or for the whole value, `ANY` for
-  anything, or a callable of the parameters. Implementations are named after the library they call (`scanpy`,
+  without their defaults. `accepts` and `produces` are required, per input and field or for the whole value (`{}` for
+  anything), or a callable of the parameters. Implementations are named after the library they call (`scanpy`,
   `sklearn`, `numpy`, `anndata`); names are per step, and another package adds its own under its prefix
   (`rapids:gpu`). A plan names one with `impl:`, unless the step has only one.
 - **The engine** gives each input holding only its declared reads (`select`: shared, not copied, read-only), and

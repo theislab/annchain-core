@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from toy import Bag, double
 
-from annchain import ANY, Plan, PlanError, implementation, step
+from annchain import Plan, PlanError, implementation, step
 from annchain.types import EVERY_MEMBER, NUMPY, within
 
 
@@ -11,7 +11,7 @@ def total_each(bags: list[Bag]):
     """The total of ``a`` into ``total``, for every member."""
 
 
-@implementation(total_each, name="numpy", accepts={"bags": {("a",): NUMPY}}, produces=ANY)
+@implementation(total_each, name="numpy", accepts={"bags": {("a",): NUMPY}}, produces={})
 def _total_each(bags):
     for b in bags:
         b["total",] = np.asarray([b["a",].sum()])
@@ -22,7 +22,7 @@ def stack(bags: dict[str, Bag]):
     """``a`` of every member, stacked in key order."""
 
 
-@implementation(stack, name="numpy", accepts=ANY, produces=ANY)
+@implementation(stack, name="numpy", accepts={}, produces={})
 def _stack(bags):
     assert all(set(b) == {("a",)} for b in bags.values())
     return Bag({("a",): np.concatenate([bags[k]["a",] for k in sorted(bags)])})

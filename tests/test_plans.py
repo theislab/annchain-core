@@ -7,7 +7,7 @@ import pytest
 import toy
 from toy import Bag
 
-from annchain import ANY, Chain, PathReference, Plan, PlanError, PlanStep, Target, implementation, same_as, step
+from annchain import Chain, PathReference, Plan, PlanError, PlanStep, Target, implementation, same_as, step
 from annchain._cli import main
 from annchain.types import SCIPY_CSR
 
@@ -70,7 +70,7 @@ def test_the_load_hook_gives_forms_checked_against_readers(stored):
     @step("tests:wants_csr", reads={"bag": [["a"]]})
     def wants_csr(bag: Bag): ...
 
-    implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces=ANY)(lambda bag: None)
+    implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
     with pytest.raises(PlanError, match=r"'bag'\[a\] is \('annchain:numpy',\), expected \('annchain:scipy-csr',\)"):
         Plan({"raw": stored}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]).check()
 
@@ -79,7 +79,7 @@ def test_a_failing_step_publishes_no_target(stored, tmp_path):
     @step("tests:fail", reads={"bag": [["a"]]})
     def fail(bag: Bag): ...
 
-    @implementation(fail, name="x", accepts=ANY, produces=ANY)
+    @implementation(fail, name="x", accepts={}, produces={})
     def _(bag):
         raise RuntimeError("boom")
 
@@ -95,7 +95,7 @@ def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
     @step("tests:lazy_writer")
     def lazy_writer(bag: Bag, *, target: Target): ...
 
-    implementation(lazy_writer, name="x", accepts=ANY, produces=ANY)(lambda bag, *, target: None)
+    implementation(lazy_writer, name="x", accepts={}, produces={})(lambda bag, *, target: None)
     with pytest.raises(ValueError, match="nothing was written"):
         lazy_writer(bag, target=tmp_path / "x.json")
 
@@ -161,8 +161,8 @@ def test_a_same_as_output_has_the_forms_its_implementation_produces(bag):
     @step("tests:sparse_only", reads={"bag": [["a"]]})
     def sparse_only(bag: Bag): ...
 
-    implementation(copy, name="x", accepts=ANY, produces=ANY)(lambda bag: None)
-    implementation(sparse_only, name="x", accepts={"bag": {("a",): SCIPY_CSR}}, produces=ANY)(lambda bag: None)
+    implementation(copy, name="x", accepts={}, produces={})(lambda bag: None)
+    implementation(sparse_only, name="x", accepts={"bag": {("a",): SCIPY_CSR}}, produces={})(lambda bag: None)
     reader = {"step": sparse_only, "inputs": {"bag": "copy"}}
     Plan({"bag": bag}, [{"step": copy, "inputs": {"bag": "bag"}}, reader]).check()  # a copy may be in any form
     with pytest.raises(PlanError, match="expected"):
@@ -173,7 +173,7 @@ def test_a_step_taking_the_whole_value_keeps_what_earlier_steps_added(bag):
     @step("tests:whole")
     def whole(d: dict): ...
 
-    implementation(whole, name="x", accepts=ANY, produces=ANY)(lambda d: None)
+    implementation(whole, name="x", accepts={}, produces={})(lambda d: None)
     Plan(
         {"bag": bag}, [double_step(["a"], ["b"]), {"step": whole, "inputs": {"d": "bag"}}, double_step(["b"], ["c"])]
     ).check()
@@ -187,8 +187,8 @@ def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
     def takes_int(n: int): ...
 
     seen: list[int] = []
-    implementation(either, name="x", accepts=ANY, produces=ANY)(lambda bag: 3)
-    implementation(takes_int, name="x", accepts=ANY, produces=ANY)(lambda n: seen.append(n))
+    implementation(either, name="x", accepts={}, produces={})(lambda bag: 3)
+    implementation(takes_int, name="x", accepts={}, produces={})(lambda n: seen.append(n))
     Plan({"bag": bag}, [{"step": either, "inputs": {"bag": "bag"}}, {"step": takes_int, "inputs": {"n": "x"}}]).run()
     assert seen == [3]
 

@@ -32,8 +32,7 @@
     Collection
     PathReference
     Target
-    ALL
-    ANY
+    ALL_FIELDS
 ```
 
 ## Plans and chains

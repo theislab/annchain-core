@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from annchain._step import Declaration, same_as
-from annchain.types import ALL, Field, Target, matches, missing, outside, show, type_of, within
+from annchain.types import ALL_FIELDS, Field, Target, matches, missing, outside, show, type_of, within
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -33,11 +33,11 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
         if not t.holds(value):
             raise TypeError(f"{decl.label}: input {n!r} takes {t.name}, got {type(value).__name__}")
         if t.fields is None:
-            problems += _form_problems(n, {ALL: value}, decl.accepts.get(n, {}))
+            problems += _form_problems(n, {ALL_FIELDS: value}, decl.accepts.get(n, {}))
             given[n] = value
             continue
         have = t.fields.fields(value)
-        if unread := [show(f) for f in missing(decl.reads[n], have) if f != ALL]:
+        if unread := [show(f) for f in missing(decl.reads[n], have) if f != ALL_FIELDS]:
             raise KeyError(f"{decl.label}: input {n!r} lacks {unread}")
         if clash := [show(w) for w in decl.writes.get(n, ()) if any(within(h, w) or within(w, h) for h in have)]:
             raise ValueError(f"{decl.label} would overwrite {clash} of input {n!r}")
@@ -75,13 +75,13 @@ def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Tar
         if not t.holds(value):
             raise TypeError(f"{decl.label}: output {o!r} is declared {t.name}, got {type(value).__name__}")
         if t.fields is None:
-            problems += _form_problems(o, {ALL: value}, decl.produces.get(o, {}))
+            problems += _form_problems(o, {ALL_FIELDS: value}, decl.produces.get(o, {}))
             continue
         have = t.fields.fields(value)
         if isinstance(fields, same_as):
             want = type_of(s.inputs[fields.name]).fields.fields(values[fields.name]).keys()  # type: ignore[union-attr]
             undeclared, lacking = have.keys() - want, want - have.keys()
-        elif ALL in fields:
+        elif ALL_FIELDS in fields:
             undeclared, lacking = set(), set()
         else:
             undeclared, lacking = set(outside(have, fields)), set(missing(fields, have))

@@ -22,7 +22,7 @@ import yaml
 
 from annchain._run import call
 from annchain._step import Declaration, Step, _path, _plain, declare, get_step, same_as
-from annchain.types import ALL, ANY, Field, PathReference, Target, Type, forms_of, show, type_of, within
+from annchain.types import ALL_FIELDS, Field, PathReference, Target, Type, forms_of, show, type_of, within
 
 Known = dict[Field, tuple[str, ...]]
 """What the planner knows of an object: its fields and their possible forms (``()``: unknown)."""
@@ -94,18 +94,18 @@ class _Obj:
 
 
 def _in_memory(t: Type, value: Any) -> _Obj:
-    fields = t.fields.fields(value) if t.fields is not None else {ALL: value}
+    fields = t.fields.fields(value) if t.fields is not None else {ALL_FIELDS: value}
     return _Obj(t, {f: forms_of(el) for f, el in fields.items()}, value=value)
 
 
 def _has(fields: Known, f: Field) -> bool:
-    """Whether ``f`` is among ``fields``, or may be: ``ALL`` among them means the fields are unknown."""
-    return f == ALL or ALL in fields or any(within(h, f) for h in fields)
+    """Whether ``f`` is among ``fields``, or may be: ``ALL_FIELDS`` among them means the fields are unknown."""
+    return f == ALL_FIELDS or ALL_FIELDS in fields or any(within(h, f) for h in fields)
 
 
 def _forms(f: Field, produced: Mapping[Field, tuple[str, ...]]) -> tuple[str, ...]:
     forms = next((ids for sel, ids in sorted(produced.items(), key=lambda kv: -len(kv[0])) if within(f, sel)), ())
-    return () if ANY in forms else forms
+    return forms
 
 
 def _may_be(cls: Any, annotation: Any) -> bool:
@@ -190,7 +190,7 @@ class Plan:
             if isinstance(src, PathReference):
                 if missing := [str(p) for p in src.paths if not p.exists() and p not in pending]:
                     errors.append(f"input {name!r}: {missing} do not exist, and no earlier plan writes them")
-                objs[name] = _Obj(type_of(PathReference), {ALL: ()}, src)
+                objs[name] = _Obj(type_of(PathReference), {ALL_FIELDS: ()}, src)
             else:
                 objs[name] = _in_memory(type_of(type(src)), src)
         written: dict[Path, Known] = {}
@@ -261,7 +261,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
         for sel, accepted in decl.accepts.get(inp, {}).items():
             for f in _expand(decl.reads[inp], obj):
                 forms = obj.fields[f]
-                if within(f, sel) and forms and ANY not in accepted and not set(forms) & set(accepted):
+                if within(f, sel) and forms and not set(forms) & set(accepted):
                     errors.append(f"input {inp!r}: {name!r}{show(f) if f else ''} is {forms}, expected {accepted}")
 
     stored: Known | None = None
@@ -273,9 +273,13 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
     for o, (cls, fields) in decl.new.items():
         t, produced = type_of(cls), decl.produces.get(o, {})
         if t.fields is None:
-            have = {ALL: _forms(ALL, produced)}
+            have = {ALL_FIELDS: _forms(ALL_FIELDS, produced)}
         elif isinstance(fields, same_as):
-            have = {f: _forms(f, produced) for f in bound[fields.name].fields} if fields.name in bound else {ALL: ()}
+            have = (
+                {f: _forms(f, produced) for f in bound[fields.name].fields}
+                if fields.name in bound
+                else {ALL_FIELDS: ()}
+            )
         elif stored is not None:
             if missing := [show(f) for f in fields if not _has(stored, f)]:
                 errors.append(f"output {o!r}: {missing} are not stored")
@@ -298,7 +302,7 @@ def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj], pending, 
             if type_of(st.inputs[i]).fields is not None
             for f in _expand(decl.reads[i], obj)
         }
-        written[path] = fields or {ALL: ()}
+        written[path] = fields or {ALL_FIELDS: ()}
     return errors
 
 

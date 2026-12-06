@@ -74,7 +74,7 @@ add_filtered(lazy, impl="dask")
 
 `accepts` and `produces` map each input (and new output) to forms, per field or for the whole value. A field key is a
 field tuple such as `X`, or the name of a field parameter such as `"use"`. Forms are one ID or a tuple of them
-(`(SCIPY_CSR, DASK_CSR)` accepts either); `ANY` accepts or produces anything. Either may also be a callable that takes
+(`(SCIPY_CSR, DASK_CSR)` accepts either); what is left out takes or makes any form, so `{}` checks nothing. Either may also be a callable that takes
 the parameters and returns the mapping, as `anndata:add_materialized` does to produce the form its `form` parameter
 names.
 
@@ -136,7 +136,7 @@ import json
 
 import zarr
 
-from annchain import ANY, PathReference, Target, implementation, step
+from annchain import PathReference, Target, implementation, step
 from annchain.types import ZARR_ARRAY
 
 
@@ -145,7 +145,7 @@ def open_array(source: PathReference, *, path: str):
     """The array at ``path`` in the zarr store ``source``, read-only."""
 
 
-@implementation(open_array, name="zarr", accepts=ANY, produces={"array": ZARR_ARRAY})
+@implementation(open_array, name="zarr", accepts={}, produces={"array": ZARR_ARRAY})
 def _(source, *, path):
     return zarr.open_array(source.path, mode="r", path=path)
 
@@ -155,7 +155,7 @@ def total(array: zarr.Array):
     """The sum of ``array``."""
 
 
-@implementation(total, name="zarr", accepts={"array": ZARR_ARRAY}, produces=ANY)
+@implementation(total, name="zarr", accepts={"array": ZARR_ARRAY}, produces={})
 def _(array):
     return float(array[...].sum())
 
@@ -165,7 +165,7 @@ def save_total(total: float, *, target: Target):
     """``total`` as a JSON file."""
 
 
-@implementation(save_total, name="json", accepts=ANY, produces=ANY)
+@implementation(save_total, name="json", accepts={}, produces={})
 def _(total, *, target):
     target.path.write_text(json.dumps(total))
 ```

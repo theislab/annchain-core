@@ -21,7 +21,7 @@ input the fields it reads and adds; ``outputs`` are new objects: a class, ``(cla
 input. A field list holds parameter names (the value is a field, ``None`` for none, or for a parameter annotated
 ``list[Field]`` several), literal
 fields formatted with the parameters (``["varm", "{out[1]}"]``), callables taking the parameters and returning fields,
-or ``ALL``.
+or ``ALL_FIELDS``.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
-from annchain.types import ALL, ANY, FORMS, Field, Fields, Target, Type, show, type_of, within
+from annchain.types import ALL_FIELDS, FORMS, Field, Fields, Target, Type, show, type_of, within
 
 STEPS: dict[str, Step] = {}
 
@@ -219,8 +219,8 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
 
     It takes the step's parameters, without their defaults. ``accepts`` and ``produces`` map inputs (and new outputs)
     to forms, per field (``{"adata": {"use": SCIPY_CSR}}``, a key being a field or a field parameter) or for the whole
-    value (``{"runs": RUNS}``), or to a callable taking the parameters and returning either; ``ANY`` takes or makes any
-    form.
+    value (``{"runs": RUNS}``), or to a callable taking the parameters and returning either. An input, output or field
+    left out takes or makes any form: ``accepts={}`` checks nothing.
     """
     s = get_step(step)
 
@@ -293,7 +293,7 @@ def _form_ids(ids: Any, where: str) -> tuple[str, ...]:
     ids = (ids,) if isinstance(ids, str) else ids
     if not isinstance(ids, tuple | list) or not ids or any(not isinstance(i, str) for i in ids):
         raise TypeError(f"{where} must be one or more form IDs")
-    if unknown := set(ids) - FORMS.keys() - {ANY}:
+    if unknown := set(ids) - FORMS.keys():
         raise ValueError(f"{where}: unknown form IDs {sorted(unknown)}")
     return tuple(ids)
 
@@ -321,7 +321,7 @@ def declare(
     entries += [
         (e, type_of(cls).fields) for cls, e in s.outputs.values() if e is not None and not isinstance(e, same_as)
     ]
-    entries = [([e] if e == ALL or isinstance(e, str) or callable(e) else e, fs) for e, fs in entries]
+    entries = [([e] if e == ALL_FIELDS or isinstance(e, str) or callable(e) else e, fs) for e, fs in entries]
     parsers = {e: fs for es, fs in entries for e in es if isinstance(e, str) and fs is not None}
     by_param: dict[str, list[Field]] = {}
     for k, fs in parsers.items():
@@ -340,9 +340,9 @@ def declare(
 
     def resolve(entries: Any, fs: Any) -> tuple[Field, ...]:
         out: list[Field] = []
-        for e in [entries] if entries == ALL or isinstance(entries, str) or callable(entries) else entries:
-            if e == ALL:
-                out.append(ALL)
+        for e in [entries] if entries == ALL_FIELDS or isinstance(entries, str) or callable(entries) else entries:
+            if e == ALL_FIELDS:
+                out.append(ALL_FIELDS)
             elif isinstance(e, str):
                 out += by_param[e]
             elif callable(e):
@@ -352,7 +352,10 @@ def declare(
         return tuple(dict.fromkeys(out))
 
     types: dict[str, Type] = {n: type_of(a) for n, a in s.inputs.items()}
-    reads = {n: resolve(s.reads.get(n, ALL), t.fields) if t.fields is not None else (ALL,) for n, t in types.items()}
+    reads = {
+        n: resolve(s.reads.get(n, ALL_FIELDS), t.fields) if t.fields is not None else (ALL_FIELDS,)
+        for n, t in types.items()
+    }
     writes = {n: resolve(e, types[n].fields) for n, e in s.writes.items()}
     new = {
         o: (s.inputs[e.name], e)
@@ -364,10 +367,8 @@ def declare(
     def bind(spec: Any, ports: Mapping[str, tuple[Fields | None, tuple[Field, ...] | None]], direction: str):
         if callable(spec):
             spec = spec(params)
-        if spec == ANY:
-            return {}
         if not isinstance(spec, Mapping):
-            raise TypeError(f"{label}: {direction} is ANY or maps inputs to forms")
+            raise TypeError(f"{label}: {direction} maps inputs to forms")
         if extra := set(spec) - set(ports):
             raise ValueError(f"{label}: unknown {direction} ports {sorted(extra)}")
         out: dict[str, dict[Field, tuple[str, ...]]] = {}
@@ -376,10 +377,8 @@ def declare(
             bound = out[port] = {}
             if callable(forms):
                 forms = forms(params)
-            if forms == ANY:
-                continue
             if not isinstance(forms, Mapping):
-                forms = {ALL: forms}
+                forms = {ALL_FIELDS: forms}
             elif fs is None:
                 raise TypeError(f"{label}: {direction} {port!r} has no fields; give its forms directly")
             for sel, ids in forms.items():
@@ -389,9 +388,9 @@ def declare(
                         raise ValueError(f"{label}: unknown {direction} field parameter {sel!r} on {port!r}")
                     keys = by_param[sel]
                 else:
-                    keys = [ALL if sel == ALL else fs.parse(sel)]  # type: ignore[union-attr]
+                    keys = [ALL_FIELDS if sel == ALL_FIELDS else fs.parse(sel)]  # type: ignore[union-attr]
                 for k in keys:
-                    if k != ALL and allowed is not None and not any(within(k, a) for a in allowed):
+                    if k != ALL_FIELDS and allowed is not None and not any(within(k, a) for a in allowed):
                         raise ValueError(f"{label}: {direction} {port!r}.{show(k)} is outside the step contract")
                     if bound.setdefault(k, ids) != ids:
                         raise ValueError(f"{label}: conflicting forms for {port!r}.{show(k)}")
@@ -402,7 +401,7 @@ def declare(
         n: (types[n].fields, w) for n, w in writes.items()
     }
     outs |= {
-        o: (type_of(c).fields, None if e is None or isinstance(e, same_as) or ALL in e else e)
+        o: (type_of(c).fields, None if e is None or isinstance(e, same_as) or ALL_FIELDS in e else e)
         for o, (c, e) in new.items()
     }
     produces = bind(chosen.produces, outs, "produces")

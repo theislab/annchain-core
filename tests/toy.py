@@ -4,7 +4,7 @@ import json
 
 import numpy as np
 
-from annchain import ALL, ANY, Collection, PathReference, Target, implementation, register_type, step
+from annchain import ALL_FIELDS, Collection, PathReference, Target, implementation, register_type, step
 from annchain.types import NUMPY, Field, within
 
 
@@ -55,21 +55,21 @@ def _stored(source, *, fields):
 
 
 @step("tests:load", outputs={"bag": (Bag, ["fields"])}, stored=_stored)
-def load(source: PathReference, *, fields: list[Field] = [ALL]):  # noqa: B006
+def load(source: PathReference, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """A bag from JSON files, ``fields`` of them."""
 
 
-@implementation(load, name="json", accepts=ANY, produces=ANY)
+@implementation(load, name="json", accepts={}, produces={})
 def _load(source, *, fields):
     d = {tuple(k.split("/")): np.asarray(v) for p in source.paths for k, v in json.loads(p.read_text()).items()}
     return Bag({k: v for k, v in d.items() if any(within(k, f) for f in fields)})
 
 
 @step("tests:save", reads={"bag": ["fields"]})
-def save(bag: Bag, *, target: Target, fields: list[Field] = [ALL]):  # noqa: B006
+def save(bag: Bag, *, target: Target, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of ``bag`` as a JSON file."""
 
 
-@implementation(save, name="json", accepts=ANY, produces=ANY)
+@implementation(save, name="json", accepts={}, produces={})
 def _save(bag, *, target, fields):
     target.path.write_text(json.dumps({"/".join(k): v.tolist() for k, v in bag.items()}))

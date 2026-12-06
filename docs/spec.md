@@ -63,7 +63,7 @@ package’s.
 
 ### 3.2 Fields
 
-- A field is a tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field. `ALL`, the
+- A field is a tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field. `ALL_FIELDS`, the
   empty tuple, is the whole value.
 - **Collections** are registered explicitly:
   `register_type(list[ad.AnnData], name="anndata:list", fields=Collection(list, ad.AnnData))`, and the same for a
@@ -130,7 +130,7 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   `list[...]` or `tuple[...]` holds several fields.
 - `reads` and `writes` give, per fielded input, the fields it reads and adds. An entry is a parameter name (its value
   is a field, `None` for none, or for a list parameter several), a template list formatted with the parameters
-  (`["varm", "{out[1]}"]`), a callable taking the parameters and returning fields, or `ALL`. Naming an opaque input
+  (`["varm", "{out[1]}"]`), a callable taking the parameters and returning fields, or `ALL_FIELDS`. Naming an opaque input
   in `reads` or `writes` MUST be refused.
 - `outputs` are **new outputs**, by name: an opaque class; `(class, fields)` for a fielded class, its fields given as
   in `reads`; or `same_as(input)`, a new object with exactly the fields of that input. A new output MUST NOT be named
@@ -147,11 +147,12 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 
 - `@implementation(step, name=..., accepts=..., produces=...)` registers an implementation. Its parameters MUST be
   the step's, without defaults.
-- `accepts` and `produces` are both required. Each is `ANY`, or maps inputs (for `produces`, inputs written to and
+- `accepts` and `produces` are both required. Each maps inputs (for `produces`, inputs written to and
   new outputs) to forms: per field (`{"adata": {"use": SCIPY_CSR}}`, the key a field or a field parameter's name), or
   for the whole value (`{"runs": RUNS}`), as one form ID or a tuple of them. Either the whole mapping or one input's
   entry MAY be a callable taking the parameters and returning it. A field outside the step's reads or writes, an
   unknown form ID, or two forms for one field MUST be refused when the step is bound.
+- An input, output or field left out of `accepts` or `produces` takes or makes any form; `accepts={}` checks nothing.
 - The implementation that runs is the one the plan names (`impl:`). Only a step with a single implementation MAY be
   used without `impl`.
 
@@ -236,7 +237,7 @@ and the step’s parameters, and returns the fields of that output and their for
 - The planner knows the forms of an in-memory input's elements (by their predicates), of a load's fields (§6.2) and of
   fields a step declares it produces. It MUST refuse a field whose known forms share none with a later reader's
   accepted forms.
-- Forms the planner cannot know (a field produced under `ANY`, fields of an earlier plan's targets) are checked when
+- Forms the planner cannot know (a field whose forms an implementation leaves out, fields of an earlier plan's targets) are checked when
   the reading step runs (§5.4).
 - A field with no declared accepted forms is passed in the form it has, a dask array or a backed handle included.
 - An implementation that declares several forms for a field MUST handle each, and give the same result for each,

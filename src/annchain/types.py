@@ -3,7 +3,7 @@
 A *type* is a Python class. :func:`register_type` names one and, for a type made of fields, gives the :class:`Fields`
 that lists, selects and adds them. Any other class is *opaque*: a step gets the value whole.
 
-A *field* is a tuple path, such as ``("obsm", "pca")``. A prefix holds every field under it; ``ALL``, the empty path,
+A *field* is a tuple path, such as ``("obsm", "pca")``. A prefix holds every field under it; ``ALL_FIELDS``, the empty path,
 is the whole value.
 
 A *form* is a namespaced ID with a predicate, such as ``annchain:scipy-csr``: what an implementation accepts and
@@ -23,10 +23,8 @@ import numpy as np
 from fast_array_utils import types as fau
 
 Field = tuple
-ALL: Field = ()
-"""The empty path: the whole value. ``reads={"adata": [ALL]}`` reads all of it."""
-ANY = "*"
-"""``accepts=ANY`` / ``produces=ANY``: an implementation that takes or makes any form."""
+ALL_FIELDS: Field = ()
+"""The empty path: the whole value. ``reads={"adata": [ALL_FIELDS]}`` reads all of it."""
 EVERY_MEMBER = object()  # private to Collection: matches any member key in within()
 
 
@@ -182,7 +180,7 @@ def register_form(name: str, matches: Callable[[Any], bool]) -> str:
 
 def matches(value: Any, forms: tuple[str, ...]) -> bool:
     """Whether ``value`` has one of ``forms``."""
-    return ANY in forms or any(FORMS[f](value) for f in forms)
+    return any(FORMS[f](value) for f in forms)
 
 
 def forms_of(value: Any) -> tuple[str, ...]:
