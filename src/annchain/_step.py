@@ -37,7 +37,8 @@ from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
-from annchain.types import ALL_FIELDS, FORMS, Field, Fields, Target, Type, show, type_of, within
+from annchain.fields import ALL_FIELDS, Field, FieldAccess, show, within
+from annchain.types import FORMS, Target, Type, type_of
 
 STEPS: dict[str, Step] = {}
 
@@ -315,7 +316,7 @@ def declare(
     chosen = s.implementation(impl)
     label = f"{s.name}/{chosen.name}"
 
-    entries: list[tuple[Any, Fields | None]] = [
+    entries: list[tuple[Any, FieldAccess | None]] = [
         (e, type_of(s.inputs[n]).fields) for n, e in (*s.reads.items(), *s.writes.items())
     ]
     entries += [
@@ -364,7 +365,7 @@ def declare(
         for o, (cls, e) in s.outputs.items()
     }
 
-    def bind(spec: Any, ports: Mapping[str, tuple[Fields | None, tuple[Field, ...] | None]], direction: str):
+    def bind(spec: Any, ports: Mapping[str, tuple[FieldAccess | None, tuple[Field, ...] | None]], direction: str):
         if callable(spec):
             spec = spec(params)
         if not isinstance(spec, Mapping):
@@ -397,7 +398,7 @@ def declare(
         return out
 
     accepts = bind(chosen.accepts, {n: (t.fields, reads[n]) for n, t in types.items()}, "accepts")
-    outs: dict[str, tuple[Fields | None, tuple[Field, ...] | None]] = {
+    outs: dict[str, tuple[FieldAccess | None, tuple[Field, ...] | None]] = {
         n: (types[n].fields, w) for n, w in writes.items()
     }
     outs |= {

@@ -5,22 +5,20 @@ import json
 import numpy as np
 
 from annchain import (
-    ALL_FIELDS,
-    Collection,
     PathReference,
     Target,
     implementation,
     register_type,
     step,
 )
-from annchain.types import Field, within
+from annchain.fields import ALL_FIELDS, Collection, Field, within
 
 
 class Bag(dict):
     """Fields are the keys, tuples of names; the values arrays."""
 
 
-class BagFields:
+class BagFieldAccess:
     def parse(self, f):
         if not isinstance(f, list | tuple) or not all(isinstance(k, str) for k in f):
             raise ValueError(f"a bag field is a list of names, got {f!r}")
@@ -42,7 +40,7 @@ class BagFields:
         value[field] = element
 
 
-register_type(Bag, name="tests:bag", fields=BagFields())
+register_type(Bag, name="tests:bag", fields=BagFieldAccess())
 register_type(list[Bag], name="tests:bags", fields=Collection(list, Bag))
 register_type(dict[str, Bag], name="tests:bag-dict", fields=Collection(dict, Bag))
 

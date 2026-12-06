@@ -1,10 +1,8 @@
-"""Types, fields and forms.
+"""Types and forms.
 
-A *type* is a Python class. :func:`register_type` names one and, for a type made of fields, gives the :class:`Fields`
-that lists, selects and adds them. Any other class is *opaque*: a step gets the value whole.
-
-A *field* is a tuple path, such as ``("obsm", "pca")``. A prefix holds every field under it; ``ALL_FIELDS``, the empty path,
-is the whole value.
+A *type* is a Python class. :func:`register_type` names one and, for a type made of fields, gives the
+:class:`~annchain.fields.FieldAccess` that lists, selects and adds them. Any other class is *opaque*: a step gets the
+value whole. Fields are in :mod:`annchain.fields`.
 
 A *form* is a namespaced ID with a predicate, such as ``annchain:scipy-csr``: what an implementation accepts and
 produces for a field, checked on the value without loading it.
@@ -17,53 +15,13 @@ from dataclasses import dataclass
 from importlib.metadata import entry_points
 from pathlib import Path
 from types import UnionType
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from fast_array_utils import types as fau
 
-Field = tuple
-ALL_FIELDS: Field = ()
-"""The empty path: the whole value. ``reads={"adata": [ALL_FIELDS]}`` reads all of it."""
-EVERY_MEMBER = object()  # private to Collection: matches any member key in within()
-
-
-def within(f: Field, prefix: Field) -> bool:
-    """Whether field ``f`` is ``prefix`` or under it; :data:`EVERY_MEMBER` in ``prefix`` matches any member."""
-    return len(f) >= len(prefix) and all(p is EVERY_MEMBER or p == k for p, k in zip(prefix, f, strict=False))
-
-
-def missing(wanted: Iterable[Field], have: Iterable[Field]) -> list[Field]:
-    """The fields of ``wanted`` with none of ``have`` under them."""
-    have = list(have)
-    return [w for w in wanted if not any(within(h, w) for h in have)]
-
-
-def outside(have: Iterable[Field], declared: Iterable[Field]) -> list[Field]:
-    """The fields of ``have`` under none of ``declared``."""
-    declared = list(declared)
-    return [h for h in have if not any(within(h, d) for d in declared)]
-
-
-def show(f: Field) -> str:
-    """``f`` as in messages: ``[obsm, pca]``."""
-    return "[" + ", ".join("null" if k is None else "*" if k is EVERY_MEMBER else str(k) for k in f) + "]"
-
-
-class Fields(Protocol):
-    """What the engine needs of a type made of fields. No I/O: loading and writing are steps."""
-
-    def parse(self, f: Any) -> Field:
-        """A field from the type's notation, such as a JSON list."""
-
-    def fields(self, value: Any) -> dict[Field, Any]:
-        """Every field of ``value`` and its element, without loading data."""
-
-    def select(self, value: Any, fields: Iterable[Field]) -> Any:
-        """A new value holding only ``fields`` (prefixes included), its arrays shared but read-only."""
-
-    def put(self, value: Any, field: Field, element: Any) -> None:
-        """Add ``element`` to ``value`` as ``field``."""
+if TYPE_CHECKING:
+    from annchain.fields import FieldAccess
 
 
 @dataclass(frozen=True)
@@ -72,7 +30,7 @@ class Type:
 
     cls: Any
     name: str
-    fields: Fields | None = None
+    fields: FieldAccess | None = None
 
     def holds(self, value: Any) -> bool:
         """Whether ``value`` is of this type: checked by its fields if they can, else with ``isinstance``."""
@@ -88,7 +46,7 @@ TYPES: dict[type, Type] = {}
 _loaded = False
 
 
-def register_type(cls: Any, *, name: str, fields: Fields | None = None) -> Any:
+def register_type(cls: Any, *, name: str, fields: FieldAccess | None = None) -> Any:
     """Register class ``cls``, or a generic such as ``list[ad.AnnData]``, as type ``name``.
 
     ``fields`` for a type made of fields.
@@ -116,55 +74,6 @@ def type_of(annotation: Any) -> Type:
     if isinstance(annotation, UnionType):
         return Type(annotation, " | ".join(a.__qualname__ for a in annotation.__args__))
     return Type(annotation, getattr(annotation, "__qualname__", repr(annotation)))
-
-
-class Collection:
-    """The fields of a list or dict of one fielded type, registered explicitly.
-
-    ``register_type(list[ad.AnnData], name="anndata:list", fields=Collection(list, ad.AnnData))``. A field is the
-    member (position or key) then the member's field. A field declared on the collection, such as ``[obsm, pca]``, is
-    that field of every member: ``(EVERY_MEMBER, "obsm", "pca")``.
-    """
-
-    def __init__(self, container: type, member: type) -> None:
-        self.container, self.member = container, member
-
-    @property
-    def _fields(self) -> Fields:
-        if (fs := type_of(self.member).fields) is None:
-            raise TypeError(f"{self.member.__qualname__} has no registered fields")
-        return fs
-
-    def _items(self, value: Any) -> Iterable[tuple[Any, Any]]:
-        return value.items() if isinstance(value, dict) else enumerate(value)
-
-    def holds(self, value: Any) -> bool:
-        """A container of members."""
-        return isinstance(value, self.container) and all(isinstance(v, self.member) for _, v in self._items(value))
-
-    def parse(self, f: Any) -> Field:
-        """The field of every member."""
-        return (EVERY_MEMBER, *self._fields.parse(f))
-
-    def fields(self, value: Any) -> dict[Field, Any]:
-        """Each member's fields, under its position or key."""
-        return {(m, *f): el for m, v in self._items(value) for f, el in self._fields.fields(v).items()}
-
-    def select(self, value: Any, fields: Iterable[Field]) -> Any:
-        """Each member with its fields among ``fields``; a missing field names the member."""
-        fields = list(fields)
-        out = {}
-        for m, v in self._items(value):
-            mine = [f[1:] for f in fields if len(f) == 0 or f[0] is EVERY_MEMBER or f[0] == m]
-            have = self._fields.fields(v)
-            if lacking := [show(f) for f in missing(mine, have) if f]:
-                raise KeyError(f"[{m}] has no {lacking}")
-            out[m] = self._fields.select(v, mine)
-        return out if isinstance(value, dict) else [out[i] for i in range(len(value))]
-
-    def put(self, value: Any, field: Field, element: Any) -> None:
-        """Add ``element`` to the member ``field`` starts with."""
-        self._fields.put(value[field[0]], field[1:], element)
 
 
 FORMS: dict[str, Callable[[Any], bool]] = {}

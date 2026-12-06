@@ -6,7 +6,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from annchain._step import Declaration, same_as
-from annchain.types import ALL_FIELDS, Field, Target, matches, missing, outside, show, type_of, within
+from annchain.fields import ALL_FIELDS, Field, missing, outside, show, within
+from annchain.types import Target, matches, type_of
 
 
 def _same(a: Any, b: Any) -> bool:

@@ -58,7 +58,7 @@ Three things describe what a step gets, at two levels:
   (`anndata:anndata`); a class MUST NOT be registered under two names. `cls` may be a generic alias such as
   `list[ad.AnnData]`. A subclass of a registered class is of that type.
 
-- `fields` is an object with the `Fields` protocol, the only one a type implements:
+- `fields` is an object with the `FieldAccess` protocol (from `annchain.fields`), the only one a type implements:
   - `parse(f)`: a field from the type's notation, such as a JSON list; it raises on anything else;
   - `fields(value)`: every field of `value` and its element, without loading data;
   - `select(value, fields)`: a new value holding only `fields` (prefixes included), its arrays shared but read-only;
@@ -76,7 +76,7 @@ Three things describe what a step gets, at two levels:
 ### 3.2 Fields
 
 - A field is a tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field. `ALL_FIELDS`, the
-  empty tuple, is the whole value.
+  empty tuple, is the whole value. `Field`, `ALL_FIELDS`, `FieldAccess` and `Collection` are in `annchain.fields`.
 - **Collections** are registered explicitly:
   `register_type(list[ad.AnnData], name="anndata:list", fields=Collection(list, ad.AnnData))`, and the same for a
   `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member. A step on a
@@ -128,7 +128,7 @@ How AnnData is stored, and what its load and write steps read and write, is the 
 import anndata as ad
 
 from annchain import step
-from annchain.types import Field
+from annchain.fields import Field
 
 
 @step("example:add_pca", reads={"adata": ["use", "mask_obs"]}, writes={"adata": ["out", ["varm", "{out[1]}"]]})

@@ -22,7 +22,8 @@ import yaml
 
 from annchain._run import call
 from annchain._step import Declaration, Step, _path, _plain, declare, get_step, same_as
-from annchain.types import ALL_FIELDS, Field, PathReference, Target, Type, forms_of, show, type_of, within
+from annchain.fields import ALL_FIELDS, Field, show, within
+from annchain.types import PathReference, Target, Type, forms_of, type_of
 
 Known = dict[Field, tuple[str, ...]]
 """What the planner knows of an object: its fields and their possible forms (``()``: unknown)."""

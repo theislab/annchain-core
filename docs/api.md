@@ -28,11 +28,23 @@
 
     register_type
     register_form
-    Fields
-    Collection
     PathReference
     Target
+```
+
+## Fields
+
+```{eval-rst}
+.. module:: annchain.fields
+.. currentmodule:: annchain.fields
+
+.. autosummary::
+    :toctree: generated
+
+    Field
     ALL_FIELDS
+    FieldAccess
+    Collection
 ```
 
 ## Plans and chains
@@ -61,7 +73,7 @@ The `annchain-anndata` package (theislab/annchain-anndata) registers the `anndat
 .. autosummary::
     :toctree: generated
 
-    AnnDataFields
+    AnnDataFieldAccess
     load
     write
     select

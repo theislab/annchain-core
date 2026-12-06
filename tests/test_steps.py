@@ -3,7 +3,8 @@ import pytest
 import scipy.sparse as sp
 from toy import Bag, double
 
-from annchain import ALL_FIELDS, PlanError, declare, implementation, same_as, step
+from annchain import PlanError, declare, implementation, same_as, step
+from annchain.fields import ALL_FIELDS
 
 
 def test_a_direct_call_adds_the_written_field(bag):

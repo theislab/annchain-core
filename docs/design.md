@@ -18,10 +18,10 @@ plugin). Out of scope, as the project’s own commands reading annchain outputs:
 
 ## 2. Types, fields and forms
 
-- **A type is a Python class.** `register_type(ad.AnnData, name="anndata:anndata", fields=AnnDataFields())` names one
-  and gives the `Fields` that make it a type of fields. Any other class is **opaque**: checked with `isinstance` and
+- **A type is a Python class.** `register_type(ad.AnnData, name="anndata:anndata", fields=AnnDataFieldAccess())` names one
+  and gives the `FieldAccess` that makes it a type of fields. Any other class is **opaque**: checked with `isinstance` and
   passed whole. Plugins register types through the `annchain.types` entry points.
-- **`Fields` is the only type protocol, and has no I/O**: `parse` (a field from the type's notation), `fields` (every
+- **`FieldAccess` is the only type protocol, and has no I/O**: `parse` (a field from the type's notation), `fields` (every
   field of a value and its element), `select` (a new value holding only some fields, arrays shared but read-only),
   `put` (add one). Loading and writing are steps (§3).
 - **A field is a tuple path**: `("obsm", "pca")`, `("layers", None)` for X. A prefix holds every field under it
