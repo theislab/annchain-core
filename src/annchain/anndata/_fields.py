@@ -36,10 +36,6 @@ def get(adata: ad.AnnData, f: Field) -> Any:
     return getattr(adata, f[0])[f[1]]  # layers[None] is X
 
 
-def put(adata: ad.AnnData, f: Field, value: Any) -> None:
-    getattr(adata, f[0])[f[1]] = value
-
-
 def one(p: dict[str, Any], *names: str) -> None:
     """Raise unless each parameter of ``names`` that is given is one field, ``[slot, key]``, not a prefix."""
     for n in names:
@@ -107,13 +103,15 @@ class AnnDataFieldHandler:
         out = ad.AnnData(obs=frame("obs"), var=frame("var"))
         for f, value in self.fields(adata).items():
             if f[0] not in ("obs", "var") and under(f, fields):
-                put(out, f, _read_only(value))
+                self.put(out, f, _read_only(value))
         return out
 
     def put(self, adata: ad.AnnData, f: Field, element: Any) -> None:
-        put(adata, f, element)
+        getattr(adata, f[0])[f[1]] = element  # layers[None] is X
 
 
-register_type(ad.AnnData, name="anndata:anndata", handler=AnnDataFieldHandler())
+HANDLER = AnnDataFieldHandler()
+"""The one way to add a field to an AnnData."""
+register_type(ad.AnnData, name="anndata:anndata", handler=HANDLER)
 register_type(list[ad.AnnData], name="anndata:list", handler=CollectionHandler(list, ad.AnnData))
 register_type(dict[str, ad.AnnData], name="anndata:dict", handler=CollectionHandler(dict, ad.AnnData))

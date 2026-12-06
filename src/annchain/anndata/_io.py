@@ -21,7 +21,7 @@ from anndata.experimental import read_elem_lazy
 
 from annchain import PathReference, Target, implementation, step
 from annchain._fieldpaths import outside, show, under, within
-from annchain.anndata._fields import RAW_ERROR, READ_FORMS, put
+from annchain.anndata._fields import HANDLER, RAW_ERROR, READ_FORMS
 from annchain.fields import ALL_FIELDS, Field
 
 ATTR = "annchain"
@@ -164,7 +164,7 @@ def _load(source, *, fields, lazy, backed):
                     value = elem if isinstance(elem, zarr.Array) else ad.io.sparse_dataset(elem)
                 else:
                     value = ad.io.read_elem(elem)
-                put(adata, f, value)
+                HANDLER.put(adata, f, value)
     return adata
 
 
