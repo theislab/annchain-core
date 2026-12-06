@@ -45,7 +45,7 @@ def _check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
 
 
 def call(decl: Declaration, objects: Mapping[str, Any]):
-    """Run a step against its restricted inputs and validate its outputs."""
+    """Run a step, check its outputs, and apply the validated field additions."""
     _check_inputs(decl, objects)
     chosen = decl.implementation
 
@@ -140,7 +140,10 @@ def call(decl: Declaration, objects: Mapping[str, Any]):
                 f"{decl.name}: output {name!r} has {sorted(map(show, have - want))} undeclared, "
                 f"lacks {sorted(map(show, want - have))}"
             )
-    return added, new
+    for name, fields in added.items():
+        for f, value in fields.items():
+            put(objects[name], f, value)
+    return new
 
 
 def apply(fn, objects: Mapping[str, Any], params: Mapping[str, Any]):
@@ -152,10 +155,7 @@ def apply(fn, objects: Mapping[str, Any], params: Mapping[str, Any]):
     decl = declare(fn, params).for_impl("reference")
     if missing := [n for n in decl.spec.inputs if n not in objects]:
         raise TypeError(f"{decl.name} needs the inputs {missing}")
-    added, new = call(decl, objects)
-    for name, fields in added.items():
-        for f, value in fields.items():
-            put(objects[name], f, value)
+    new = call(decl, objects)
     return None if not new else next(iter(new.values())) if len(new) == 1 else new
 
 

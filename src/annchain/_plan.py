@@ -21,7 +21,7 @@ import anndata as ad
 import pandas as pd
 import yaml
 
-from annchain._fields import RAW_ERROR, Field, afield, columns_of, fields_of, get, put, show
+from annchain._fields import RAW_ERROR, Field, afield, columns_of, fields_of, get, show
 from annchain._io import (
     View,
     _fingerprint,
@@ -476,21 +476,11 @@ class Plan:
                 view = bases[name] = info.view
                 want = ALL if info.reads == ALL else sorted(view.fields.intersection(info.reads), key=show)
                 state[name] = view._read(want, modes=info.modes)
-        added: dict[str, set[Field]] = {n: set() for n in state}
-        for s, decl in zip(self.steps, decls, strict=True):
-            new_fields, new = call(
-                decl,
-                {inp: state[name] for inp, name in s.inputs.items()},
-            )
-            for inp, values in new_fields.items():
-                for f, value in values.items():
-                    put(state[s.inputs[inp]], f, value)
-                added[s.inputs[inp]] |= set(values)
-            for out, obj in new.items():
-                name = s.outputs.get(out, out)
-                state[name], added[name] = obj, set()
+        for step, decl in zip(self.steps, decls, strict=True):
+            new = call(decl, {port: state[name] for port, name in step.inputs.items()})
+            state.update({step.outputs.get(port, port): obj for port, obj in new.items()})
         written = []
-        destinations = {name: self._write_targets(name, added[name]) for name in self.write}
+        destinations = {name: self._write_targets(name, objs[name].added) for name in self.write}
 
         try:
             for name, targets in destinations.items():
