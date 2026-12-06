@@ -217,7 +217,8 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
 
     It takes the step's parameters, without their defaults. ``accepts`` and ``produces`` map inputs (and new outputs)
     to forms, per field (``{"adata": {"use": SCIPY_CSR}}``, a key being a field or a field parameter) or for the whole
-    value (``{"runs": RUNS}``); ``ANY`` takes or makes any form.
+    value (``{"runs": RUNS}``), or to a callable taking the parameters and returning either; ``ANY`` takes or makes any
+    form.
     """
     s = get_step(step)
 
@@ -348,6 +349,8 @@ def declare(
     }
 
     def bind(spec: Any, ports: Mapping[str, tuple[Fields | None, tuple[Field, ...] | None]], direction: str):
+        if callable(spec):
+            spec = spec(params)
         if spec == ANY:
             return {}
         if not isinstance(spec, Mapping):
@@ -358,6 +361,8 @@ def declare(
         for port, forms in spec.items():
             fs, allowed = ports[port]
             bound = out[port] = {}
+            if callable(forms):
+                forms = forms(params)
             if forms == ANY:
                 continue
             if not isinstance(forms, Mapping):
