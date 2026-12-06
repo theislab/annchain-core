@@ -120,19 +120,20 @@ class Step:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}, which has no fields")
         return out
 
-    @property
+    @functools.cached_property
     def targets(self) -> tuple[str, ...]:
         """Parameters annotated :class:`~annchain.types.Target`: paths the step writes."""
-        return tuple(k for k in self._params if self._hints.get(k) is Target)
+        return tuple(p.name for p in self._params if self._hints.get(p.name) is Target)
 
-    @property
+    @functools.cached_property
     def lists(self) -> tuple[str, ...]:
         """Parameters annotated ``list[...]`` or ``tuple[...]``: several fields."""
-        return tuple(k for k in self._params if typing.get_origin(self._hints.get(k)) in (list, tuple))
+        return tuple(p.name for p in self._params if typing.get_origin(self._hints.get(p.name)) in (list, tuple))
 
-    @property
-    def _params(self) -> list[str]:
-        return [p.name for p in _signature(self.fn).parameters.values() if p.kind is p.KEYWORD_ONLY]
+    @functools.cached_property
+    def _params(self) -> list[inspect.Parameter]:
+        """The keyword-only parameters."""
+        return [p for p in _signature(self.fn).parameters.values() if p.kind is p.KEYWORD_ONLY]
 
     def __call__(self, *args, impl: str | None = None, **kwargs):
         from annchain._plan import Plan, PlanStep
@@ -307,7 +308,7 @@ def declare(
     Target paths are relative to ``folder``.
     """
     s = get_step(step)
-    sig = [p for p in _signature(s.fn).parameters.values() if p.kind is p.KEYWORD_ONLY]
+    sig = s._params
     if unknown := set(params) - {p.name for p in sig}:
         raise TypeError(f"{s.name} takes no parameter {sorted(unknown)}; it takes {[p.name for p in sig]}")
     if missing := [p.name for p in sig if p.default is p.empty and p.name not in params]:
