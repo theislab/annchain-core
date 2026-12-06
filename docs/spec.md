@@ -122,8 +122,8 @@ An implementation:
 3. MUST NOT change an element it was given in place, including structural changes to a sparse matrix (an assignment
    at a structural zero, sorting its indices); one that needs another layout copies first;
 4. MUST give written elements in a form its implementation declares for them, or in memory where it declares none;
-5. MUST read only its inputs and parameters. The implementation MUST NOT keep references to its inputs after
-   returning. A written element or new output MAY share memory with what the step was given (an AnnData
+5. MUST read only its inputs and parameters (no paths, no environment; `load_anndata`, which reads the path it is
+   given, is the one exception). The implementation MUST NOT keep references to its inputs after returning. A written element or new output MAY share memory with what the step was given (an AnnData
    view of an input, an input array as a new layer): it is read-only, and anndata copies it where a later change
    needs to.
 
@@ -157,7 +157,8 @@ otherwise has no effect (§5.2). 5 cannot be checked.
 For each stored field, the engine MUST choose one load compatible with all declared reader forms. The AnnData adapter
 prefers a Dask load when a reader explicitly accepts it and all other constrained readers can use it, then an
 in-memory load, then a backed load for field reads. A reader that omits an accepted form imposes no load constraint.
-A lazy reader MAY read its source more than once.
+A lazy reader MAY read its source more than once. The engine converts no live value: readers that need one field in
+another form each convert it, or the plan converts it once with a step such as `add_materialized` (§7).
 
 For chain references, preflight MUST use the available metadata of fields that keep an existing source. Fields
 whose encoding depends on execution are checked against the actual store before the consuming plan runs.
@@ -202,8 +203,8 @@ When a plan’s last step has succeeded, the engine MUST write each target (§8.
 
 Elements are written as those anndata functions write them, with their defaults; the engine itself MUST NOT convert
 them. AnnData resolves field writers when it writes the target. An unsupported field fails the write and triggers
-rollback (§8.5). The engine rejects Zarr groups inside lists or tuples in `uns`, where AnnData can convert them
-to their member names. `write_zarr` turns string `obs` and `var` columns with repeated values into categoricals, and does so in the
+rollback (§8.5). AnnData writes a list as one array and may convert an item it could not write on its own (a Zarr
+group becomes its member names); an implementation does not write such an item (§5.3, rule 4). `write_zarr` turns string `obs` and `var` columns with repeated values into categoricals, and does so in the
 object it writes: a new object or an in-memory input written whole changes in memory too; an output store’s scratch
 AnnData does not touch the plan’s objects.
 

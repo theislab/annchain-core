@@ -246,22 +246,6 @@ def reading():
         yield
 
 
-def _check_uns_sequences(path: str | Path, uns: Mapping[str, Any]) -> None:
-    """Reject Zarr groups that AnnData would coerce to member names inside a sequence."""
-    pending = [(name, value, False) for name, value in uns.items()]
-    seen: set[tuple[int, bool]] = set()
-    while pending:
-        name, value, in_sequence = pending.pop()
-        if in_sequence and isinstance(value, zarr.Group):
-            raise TypeError(f"write: {str(path)!r} uns[{name!r}] contains a Group in a sequence")
-        if isinstance(value, Mapping | list | tuple) and (key := (id(value), in_sequence)) not in seen:
-            seen.add(key)
-            if isinstance(value, Mapping):
-                pending.extend((name, item, in_sequence) for item in value.values())
-            else:
-                pending.extend((name, item, True) for item in value)
-
-
 def write_store(
     path: str | Path,
     obs_names: pd.Index,
@@ -279,7 +263,6 @@ def write_store(
     o = ad.AnnData(obs=pd.DataFrame(index=obs_names), var=pd.DataFrame(index=var_names))
     for f, value in fields.items():
         put(o, f, value)
-    _check_uns_sequences(path, o.uns)
     with _atomic(path) as tmp, _write_settings():
         o.write_zarr(tmp)
         zarr.open_group(tmp, mode="r+").attrs[ATTR] = {"fields": [list(f) for f in fields], "base": base, "step": step}
@@ -294,7 +277,6 @@ def write_dataframe(path: str | Path, df: pd.DataFrame, *, step: dict | None = N
 
 def write_base(path: str | Path, adata: ad.AnnData, *, step: dict | None = None) -> None:
     """A new AnnData written whole, as a new base; ``step`` records what wrote it."""
-    _check_uns_sequences(path, adata.uns)
     with _atomic(path) as tmp, _write_settings():
         adata.write_zarr(tmp)
         zarr.open_group(tmp, mode="r+").attrs[ATTR] = {"step": step}

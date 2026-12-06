@@ -292,17 +292,17 @@ def test_chain_checks_existing_field_before_writing_an_overlay(base, tmp_path):
 
 
 @pytest.mark.parametrize("standalone", [False, True])
-def test_nested_group_is_rejected_before_publication(base, tmp_path, standalone):
+def test_a_nested_value_anndata_cannot_write_leaves_nothing_written(base, tmp_path, standalone):
     @step(
-        "typed_nested_group",
+        "typed_nested_unwritable",
         inputs={"adata": anndata()},
         outputs={"adata": anndata(writes=[["uns", "nested"]])},
     )
     def produce(adata):
-        adata.uns["nested"] = {"groups": [zarr.open_group(base, mode="r")]}
+        adata.uns["nested"] = {"blocks": da.ones(2), "labels": {"a", "b"}}  # anndata has no writer for a set
 
     target = tmp_path / "nested.zarr"
-    with pytest.raises(TypeError, match="nested.*contains a Group in a sequence"):
+    with pytest.raises(IORegistryError, match="writing <class 'set'>"):
         if standalone:
             run_step(produce, {"adata": base}, {"adata": target}, {})
         else:
@@ -341,6 +341,17 @@ def test_zarr_opener_options_select_a_read_only_subgroup(tmp_path):
         [{"step": read_runs, "inputs": {"root": "root"}}],
     )
     assert plan.run()["runs"] == ("run0", "run1")
+
+
+def test_zarr_sources_stay_read_only(tmp_path):
+    path = tmp_path / "runs.zarr"
+    zarr.open_group(path, mode="w")
+    plan = Plan(
+        {"root": {"type": "annchain:zarr-group", "path": path, "kwargs": {"mode": "r+"}}},
+        [{"step": read_runs, "inputs": {"root": "root"}}],
+    )
+    with pytest.raises(ValueError, match="read-only"):
+        plan.run()
 
 
 def test_anndata_field_checks_ignore_unrelated_registered_matchers(base, monkeypatch):
