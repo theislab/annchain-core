@@ -35,9 +35,9 @@ annchain check chain.yml
 annchain chain -f chain.yml
 ```
 
-A load reads each field into memory, or `lazy` (dask) or `backed` (left on disk as a zarr array or sparse dataset).
-The planner checks the resulting form against each reader before anything runs, for example
-`lazy: [[layers, null]]` for a PCA that streams X.
+A load step tells the planner, from metadata alone, which fields its output has and in which form, so each reader is
+checked before anything runs. For what `anndata:load` reads and how (`lazy: [[layers, null]]` for a PCA that streams
+X), see the [annchain-anndata README](https://github.com/theislab/annchain-anndata#load-and-write).
 
 Split work into plans linked by paths. A later plan reads what an earlier plan writes, a base and its stores as one
 AnnData; the whole file is checked before any plan runs:

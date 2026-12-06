@@ -47,13 +47,8 @@ plugin). Out of scope, as the project’s own commands reading annchain outputs:
 - Data leaves through a **write step**: a step with a parameter annotated `Target`. The engine refuses a target that
   exists, gives the step a staged path next to it, and publishes every target of the plan together once all its steps
   have run; a failure leaves none.
-- `anndata:load` reads a **base** (zarr or `.h5ad`) and the **stores** written for it as one AnnData: `[base,
-  *stores]`. Each field is read into memory, `lazy` (a dask array) or `backed` (left on disk as a zarr array or sparse
-  dataset), chosen per field; the forms follow from the stored encodings.
-- `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store. Its attrs record the
-  hash of the obs and var names, so it only combines with the base it was written for.
-- Bases and stores are written once and never modified. Steps that reshape (`select`, `sort`, `concat`,
-  `materialize`) make a new AnnData, which a write step writes whole.
+- The AnnData plugin's load and write (a base and its stores, lazy and backed fields): see the
+  [annchain-anndata README](https://github.com/theislab/annchain-anndata#load-and-write).
 
 ## 4. Steps
 
