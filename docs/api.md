@@ -44,7 +44,7 @@
     Field
     ALL_FIELDS
     FieldHandler
-    Collection
+    CollectionHandler
 ```
 
 ## Plans and chains

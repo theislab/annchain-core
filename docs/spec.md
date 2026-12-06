@@ -76,10 +76,11 @@ Three things describe what a step gets, at two levels:
 ### 3.2 Fields
 
 - A field is a tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field. `ALL_FIELDS`, the
-  empty tuple, is the whole value. `Field`, `ALL_FIELDS`, `FieldHandler` and `Collection` are in `annchain.fields`.
+  empty tuple, is the whole value. `Field`, `ALL_FIELDS`, `FieldHandler` and `CollectionHandler` are in
+  `annchain.fields`.
 - **Collections** are registered explicitly:
-  `register_type(list[ad.AnnData], name="anndata:list", handler=Collection(list, ad.AnnData))`, and the same for a
-  `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member. A step on a
+  `register_type(list[ad.AnnData], name="anndata:list", handler=CollectionHandler(list, ad.AnnData))`, and the same
+  for a `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member. A step on a
   collection gets the whole collection; the engine never runs a step once per member, and a step taking the member type refuses a
   collection. An error about a missing field names the member.
 - **AnnData** (`annchain.anndata`): a field is a JSON list `[slot, key]`, `slot` one of `obs`, `var`,

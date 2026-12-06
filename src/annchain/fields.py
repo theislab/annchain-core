@@ -33,12 +33,12 @@ class FieldHandler(Protocol):
         """Add ``element`` to ``value`` as ``field``."""
 
 
-class Collection:
+class CollectionHandler:
     """The fields of a list or dict of one fielded type, registered explicitly.
 
-    ``register_type(list[ad.AnnData], name="anndata:list", handler=Collection(list, ad.AnnData))``. A field is the
-    member (position or key) then the member's field. A field declared on the collection, such as ``[obsm, pca]``, is
-    that field of every member: ``(EVERY_MEMBER, "obsm", "pca")``.
+    ``register_type(list[ad.AnnData], name="anndata:list", handler=CollectionHandler(list, ad.AnnData))``. A field is
+    the member (position or key) then the member's field. A field declared on the collection, such as ``[obsm, pca]``,
+    is that field of every member: ``(EVERY_MEMBER, "obsm", "pca")``.
     """
 
     def __init__(self, container: type, member: type) -> None:

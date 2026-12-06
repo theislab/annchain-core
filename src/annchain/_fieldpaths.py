@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-EVERY_MEMBER = object()  # in a Collection field: any member key
+EVERY_MEMBER = object()  # in a CollectionHandler field: any member key
 
 
 def within(f: tuple, prefix: tuple) -> bool:

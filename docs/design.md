@@ -32,7 +32,7 @@ In scope: data to data, through registered types (AnnData is `annchain.anndata`;
   `anndata:csr-dataset`. Implementations declare the forms they accept and produce per field; the planner checks every
   handoff and the engine checks the values.
 - **Collections are registered explicitly**: `register_type(dict[str, ad.AnnData], name="anndata:dict",
-  handler=Collection(dict, ad.AnnData))`. A field of a collection is the member then the member's field; a field
+  handler=CollectionHandler(dict, ad.AnnData))`. A field of a collection is the member then the member's field; a field
   declared on the collection (`[obsm, pca]`) is that field of every member, and a missing one names the member. A step
   on one AnnData does not take a collection: running a step per member is a scatter, the workflow's job. Unregistered
   generics are opaque.

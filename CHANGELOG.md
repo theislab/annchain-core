@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning][].
 - Types are Python classes registered with `register_type(cls, name=, handler=)` (and the `annchain.types` entry
   points). `annchain.fields.FieldHandler` (`parse`, `fields`, `select`, `put`) is the only type protocol; a step gets
   only the fields it reads, arrays shared read-only. Fields are tuple paths and a prefix holds what is under it. Other
-  classes are opaque, passed whole. Collections of a fielded type are registered explicitly with `Collection`.
+  classes are opaque, passed whole. Collections of a fielded type are registered explicitly with `CollectionHandler`.
 - Load steps read `PathReference` inputs; their `stored=` hook gives their fields and forms at check time. Write steps
   take `Target` parameters: a target is written once, and a plan's targets are published together once every step has
   run.

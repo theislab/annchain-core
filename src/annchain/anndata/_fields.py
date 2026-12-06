@@ -17,7 +17,7 @@ from fast_array_utils import types as fau
 
 from annchain import register_form, register_type
 from annchain._fieldpaths import show, under
-from annchain.fields import ALL_FIELDS, Collection, Field
+from annchain.fields import ALL_FIELDS, CollectionHandler, Field
 
 SLOTS = ("obs", "var", "obsm", "varm", "obsp", "varp", "layers", "uns")
 RAW_ERROR = "Whole-object reads do not support AnnData.raw. Explicitly remove .raw from a copy to continue."
@@ -115,5 +115,5 @@ class AnnDataFieldHandler:
 
 
 register_type(ad.AnnData, name="anndata:anndata", handler=AnnDataFieldHandler())
-register_type(list[ad.AnnData], name="anndata:list", handler=Collection(list, ad.AnnData))
-register_type(dict[str, ad.AnnData], name="anndata:dict", handler=Collection(dict, ad.AnnData))
+register_type(list[ad.AnnData], name="anndata:list", handler=CollectionHandler(list, ad.AnnData))
+register_type(dict[str, ad.AnnData], name="anndata:dict", handler=CollectionHandler(dict, ad.AnnData))
