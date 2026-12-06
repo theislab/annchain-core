@@ -1,8 +1,8 @@
 """Registry of representations exchanged by step implementations."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 import dask.array as da
 import numpy as np
@@ -13,6 +13,11 @@ from anndata.abc import CSCDataset, CSRDataset
 TYPES: dict[str, Callable[[Any], bool]] = {}
 OPENERS: dict[str, Callable[[Path], Any]] = {}
 WRITERS: dict[str, Callable[[Any, Path], None]] = {}
+
+
+def is_typed_source(src: Any) -> TypeGuard[Mapping[str, Any]]:
+    """Whether a source supplies a registered type ID and a path."""
+    return isinstance(src, Mapping) and set(src) == {"type", "path"}
 
 
 def register_type(

@@ -102,7 +102,7 @@ def test_checks_declared_output_and_persistence(base, tmp_path):
         for output in (target, {"path": target, "fields": [SCALED]}):
             with pytest.raises(PlanError, match=rf"out.zarr.*scaled.*typed_scale/{impl}.*explicit materialization"):
                 Plan({"cells": base}, [bind(scale, impl=impl)], write={"cells": output}).check()
-    with pytest.raises(TypeError, match="explicit materialization"):
+    with pytest.raises(PlanError, match="explicit materialization"):
         run_step(scale, {"adata": base}, {"adata": target}, {}, impl="stream")
     assert not target.exists()
     Plan({"cells": base}, [bind(scale, impl="reference")], write={"cells": target}).run()

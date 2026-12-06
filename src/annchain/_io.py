@@ -38,6 +38,7 @@ from annchain.types import (
     ZARR_GROUP,
     accepts,
     is_lazy,
+    is_typed_source,
 )
 
 
@@ -380,7 +381,7 @@ def _recorded(path: str | Path) -> Any:
 
 
 def _paths(src: Any) -> list[str]:
-    if isinstance(src, Mapping) and set(src) == {"type", "path"}:
+    if is_typed_source(src):
         return [str(src["path"])]
     return [str(p) for p in src] if isinstance(src, list) else [str(src)]
 

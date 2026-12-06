@@ -40,7 +40,7 @@ from annchain._io import (
 )
 from annchain._run import call
 from annchain._step import ALL, Declaration, _plain, declare, get_step, same_as, spec_of
-from annchain.types import CPU_FOR_DASK, OPENERS, TYPES, open_typed, writer_type
+from annchain.types import CPU_FOR_DASK, OPENERS, TYPES, is_typed_source, open_typed, writer_type
 
 
 class PlanError(ValueError):
@@ -110,13 +110,9 @@ def _targets(spec: Any) -> list[Target]:
     return out
 
 
-def _is_typed_source(src: Any) -> bool:
-    return isinstance(src, Mapping) and set(src) == {"type", "path"}
-
-
 def _is_ref(src: Any) -> bool:
     """An input that is the object of the same name an earlier plan of the chain writes: ``{plan: prep}``."""
-    return isinstance(src, Mapping) and not _is_typed_source(src)
+    return isinstance(src, Mapping) and not is_typed_source(src)
 
 
 @dataclass
@@ -167,7 +163,7 @@ class Plan:
             return str(p) if folder is None or Path(p).is_absolute() else str(Path(folder) / p)
 
         def src(v):
-            if _is_typed_source(v):
+            if is_typed_source(v):
                 return {**v, "path": rel(v["path"])}
             return dict(v) if _is_ref(v) else [rel(p) for p in v] if isinstance(v, list) else rel(v)
 
@@ -188,7 +184,7 @@ class Plan:
         Paths are absolute, or relative to ``relative_to`` (what :meth:`load` expects of a file in that folder).
         """
         for name, src in self.inputs.items():
-            if not (isinstance(src, str | Path | list) or _is_ref(src) or _is_typed_source(src)):
+            if not (isinstance(src, str | Path | list) or _is_ref(src) or is_typed_source(src)):
                 raise ValueError(f"input {name!r} is an in-memory {type(src).__name__}; write it to a store first")
 
         def where(p) -> str:
@@ -196,7 +192,7 @@ class Plan:
             return str(p) if relative_to is None else os.path.relpath(p, Path(relative_to).resolve())
 
         def place(v):
-            if _is_typed_source(v):
+            if is_typed_source(v):
                 return {**v, "path": where(v["path"])}
             return dict(v) if _is_ref(v) else [where(p) for p in v] if isinstance(v, list) else where(v)
 
@@ -214,7 +210,7 @@ class Plan:
     @staticmethod
     def _meta(src) -> _Obj:
         """What the planner sees of an input."""
-        if _is_typed_source(src):
+        if is_typed_source(src):
             if src["type"] not in OPENERS:
                 raise ValueError(f"type {src['type']!r} has no path opener")
             if not Path(src["path"]).exists():
@@ -272,23 +268,23 @@ class Plan:
         """
         return self._checked()[0]
 
-    def _checked(self) -> tuple[list[Declaration], dict[str, _Obj]]:
-        decls, errors, objs = self._simulate()
+    def _checked(self, *, bound: list[Declaration] | None = None) -> tuple[list[Declaration], dict[str, _Obj], bool]:
+        decls, errors, objs, done = self._simulate(bound=bound)
         if errors:
             raise PlanError("\n".join(errors))
-        return decls, objs
+        return decls, objs, done
 
     def _simulate(
-        self, metas: Mapping[str, _Obj] | None = None
-    ) -> tuple[list[Declaration], list[str], dict[str, _Obj]]:
+        self, metas: Mapping[str, _Obj] | None = None, *, bound: list[Declaration] | None = None
+    ) -> tuple[list[Declaration], list[str], dict[str, _Obj], bool]:
         """Walk the plan on what is known of its inputs.
 
         ``metas`` stand in for looking some up. Returns the resolved steps, every problem, and the objects as the plan
-        leaves them.
+        leaves them, and whether existing targets can be reused.
         """
         errors: list[str] = []
         objs: dict[str, _Obj] = {}
-        if any(_is_typed_source(src) for src in self.inputs.values()):
+        if bound is None and any(is_typed_source(src) for src in self.inputs.values()):
             for step in self.steps:
                 try:
                     get_step(step.step)
@@ -303,13 +299,18 @@ class Plan:
         for i, s in enumerate(self.steps, 1):
             where = f"step {i} ({s.name})"
             try:
-                decl = declare(s.step, s.params).for_impl(s.impl)
+                decl = bound[i - 1] if bound is not None else declare(s.step, s.params).for_impl(s.impl)
             except (KeyError, TypeError, ValueError) as e:
                 errors.append(f"{where}: {e}")
                 continue
             decls.append(decl)
             errors += [f"{where}: {e}" for e in self._check_step(s, decl, objs)]
         errors += self._check_write(objs)
+        done = False
+        try:
+            done = self.done()
+        except PlanError as error:
+            errors.extend(str(error).splitlines())
         if not errors:
             errors.extend(self._check_loads(decls, objs))
             targets = {name: self._write_targets(name, objs[name].added) for name in self.write}
@@ -326,7 +327,7 @@ class Plan:
                     self._compatible_outputs(index, step, decl, objs, targets, readers)
                 except PlanError as error:
                     errors.append(str(error))
-        return decls, errors, objs
+        return decls, errors, objs, done
 
     @staticmethod
     def _check_step(s: PlanStep, decl: Declaration, objs: dict[str, _Obj]) -> list[str]:
@@ -428,10 +429,6 @@ class Plan:
                 errors.append(f"write: {repeated_fields} of {name!r} go to more than one target")
             if not_added := sorted({show(f) for f in listed if f not in obj.added}):
                 errors.append(f"write: {not_added} of {name!r} are not made by this plan")
-        try:
-            self.done()
-        except PlanError as e:
-            errors += str(e).splitlines()
         return errors
 
     def run(self) -> dict[str, Any]:
@@ -442,13 +439,24 @@ class Plan:
         In-memory inputs are written into, as a step called directly writes into its AnnData; pass copies to keep the
         originals.
         """
-        decls, objs = self._checked()
-        if self.done():
+        decls, objs, done = self._checked()
+        if done:
             return {}
+        record = self._provenance()
+        if record is not None and any(
+            decl.spec.alternatives or s.impl for s, decl in zip(self.steps, decls, strict=True)
+        ):
+            record["implementations"] = [decl.implementation.name for decl in decls]
+        return self._execute(decls, objs, record)
+
+    def _execute(
+        self, decls: list[Declaration], objs: dict[str, _Obj], record: dict | None, *, project_tables: bool = False
+    ) -> dict[str, Any]:
+        """Load, execute and publish a checked plan."""
         state: dict[str, Any] = {}
         bases: dict[str, View] = {}
         for name, src in self.inputs.items():
-            if _is_typed_source(src):
+            if is_typed_source(src):
                 state[name] = open_typed(src["type"], src["path"])
                 continue
             if not isinstance(src, str | Path | list):
@@ -456,7 +464,8 @@ class Plan:
                 continue
             info = objs[name]
             if info.view is None:
-                state[name] = read_dataframe(src[0] if isinstance(src, list) else src)
+                columns = sorted(f[0] for f in info.reads) if project_tables and isinstance(info.reads, set) else None
+                state[name] = read_dataframe(src[0] if isinstance(src, list) else src, columns)
             else:
                 view = bases[name] = info.view
                 want = ALL if info.reads == ALL else sorted(view.fields.intersection(info.reads), key=show)
@@ -476,11 +485,7 @@ class Plan:
             for out, obj in new.items():
                 name = s.outputs.get(out, out)
                 state[name], added[name] = obj, set()
-        step, written = self._provenance(), []
-        if step is not None and any(
-            decl.spec.alternatives or s.impl for s, decl in zip(self.steps, decls, strict=True)
-        ):
-            step["implementations"] = [decl.implementation.name for decl in decls]
+        written = []
         destinations = {name: self._write_targets(name, added[name]) for name in self.write}
 
         try:
@@ -492,9 +497,9 @@ class Plan:
                     if artifact_type is not None:
                         write_artifact(target.path, obj, artifact_type)
                     elif isinstance(obj, pd.DataFrame):
-                        write_dataframe(target.path, obj, step=step)
+                        write_dataframe(target.path, obj, step=record)
                     elif target.fields is None:
-                        write_base(target.path, obj, step=step)
+                        write_base(target.path, obj, step=record)
                     else:
                         if base is None:
                             base = bases[name].hash if name in bases else base_hash(obj.obs_names, obj.var_names)
@@ -504,7 +509,7 @@ class Plan:
                             obj.var_names,
                             {f: get(obj, f) for f in target.fields},
                             base=base,
-                            step=step,
+                            step=record,
                         )
                     written.append(target.path)
         except BaseException:  # leave nothing of this run behind
@@ -595,15 +600,16 @@ class Plan:
         for s, decl in zip(self.steps, decls, strict=True):
             for inp, name in s.inputs.items():
                 info = objs[name]
-                if info.view is None:
+                if info.view is None and info.kind != "dataframe":
                     continue
                 reads = decl.reads[inp]
                 if reads == ALL:
                     info.reads = ALL
                 elif isinstance(info.reads, set):
                     info.reads.update(reads)
-                for f, forms in decl._field_forms("accepts", inp):
-                    requirements[name][f].append((f"{decl.name}/{decl.implementation.name}", forms))
+                if info.view is not None:
+                    for f, forms in decl._field_forms("accepts", inp):
+                        requirements[name][f].append((f"{decl.name}/{decl.implementation.name}", forms))
         errors = []
         for name, by_field in requirements.items():
             info = objs[name]
@@ -620,18 +626,22 @@ class Plan:
             plan = self.to_dict()
         except (ValueError, TypeError):  # in-memory inputs, __main__ steps, unwritable parameters: nothing to record
             return None
-        if any(_is_typed_source(v) for v in self.inputs.values()):
+        if any(is_typed_source(v) for v in self.inputs.values()):
             return None  # Typed inputs do not yet define resume fingerprints.
         try:
             for s in self.steps:
                 spec_of(get_step(s.step)).resolve(s.impl)
         except (KeyError, TypeError, ValueError):
             return None  # The plan checker reports invalid implementation declarations.
-        record: dict[str, Any] = {
-            "plan": plan,
-            "read": {k: [_fingerprint(p) for p in _paths(v)] for k, v in self.inputs.items()},
+        return {"plan": plan, "read": self._read_records()}
+
+    def _read_records(self) -> dict[str, list[Any]]:
+        return {
+            name: [{"type": src["type"], "path": str(src["path"])}]
+            if is_typed_source(src)
+            else [_fingerprint(path) for path in _paths(src)]
+            for name, src in self.inputs.items()
         }
-        return record
 
 
 class Chain:
@@ -743,7 +753,7 @@ class Chain:
                     broken.add(name)
             if name in broken:
                 continue
-            decls, problems, objs = self.resolved(name)._simulate(metas)
+            decls, problems, objs, _ = self.resolved(name)._simulate(metas)
             errors += [f"plan {name!r}: {e}" for e in problems]
             for obj in objs:
                 if obj in defined and not _is_ref(plan.inputs.get(obj)):

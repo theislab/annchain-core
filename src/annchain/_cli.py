@@ -110,13 +110,13 @@ def main(argv: list[str] | None = None) -> None:
         if a.command == "run":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
             kinds = spec_of(get_step(a.step)).inputs
-            store_inputs: dict[str, View | str | dict[str, str]] = {}
+            store_inputs: dict[str, list[str | Path] | str | dict[str, str | Path]] = {}
             for name, *paths in a.input:
                 if name not in kinds or not paths:
                     parser.error(f"give a declared input name and path for {name!r}")
                 kind = kinds[name].kind
                 if kind == "anndata":
-                    store_inputs[name] = View(paths[0], paths[1:])
+                    store_inputs[name] = paths
                 elif kind == "typed" and len(paths) == 2:
                     store_inputs[name] = {"type": paths[0], "path": paths[1]}
                 elif len(paths) == 1:

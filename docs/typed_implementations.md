@@ -48,6 +48,8 @@ matrix fields, for example `accepts={"adata": {"use": CPU_ARRAYS + DASK_FORMS}}`
 
 A plan step with alternatives must name an implementation using `impl:`, for
 example `impl: stream` or `impl: reference`. A standalone run uses `--impl`.
+A standalone run checks and executes a one-step plan. It requires fresh paths
+for the step’s outputs.
 A step with only its reference implementation can omit the choice. A direct
 Python call to the decorated function runs the reference. The planner checks
 known handoffs between the selected implementations. When several steps read

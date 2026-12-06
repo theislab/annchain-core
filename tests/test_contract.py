@@ -121,6 +121,42 @@ def test_a_target_path_holds_nothing_or_a_complete_store(base, tmp_path):
     assert zarr.open_group(tmp_path / "sel.zarr").attrs["annchain"]["step"]["step"] == "select"  # what wrote it
 
 
+def test_standalone_rejects_duplicate_targets_before_calling_the_step(tmp_path):
+    output = anndata(fields=[["uns", "v"]])
+
+    @step("standalone_duplicate_targets", inputs={}, outputs={"left": output, "right": output})
+    def produce():
+        raise AssertionError("an invalid target layout must not run the implementation")
+
+    target = tmp_path / "same.zarr"
+    with pytest.raises(PlanError, match="targets more than once"):
+        run_step(produce, {}, {"left": target, "right": target}, {})
+    assert not target.exists()
+
+
+def test_standalone_binds_once_and_preserves_dataframe_projection(tmp_path, monkeypatch):
+    frame = pd.DataFrame({"needed": [1], "unused": [2]})
+    write_dataframe(path := tmp_path / "input.zarr", frame)
+    calls = []
+    original = plan_module.read_dataframe
+
+    def read(path, columns=None):
+        calls.append(columns)
+        return original(path, columns)
+
+    monkeypatch.setattr(plan_module, "read_dataframe", read)
+    checked = []
+
+    @step("standalone_dataframe_projection", inputs={"frame": dataframe(reads=[["needed"]])}, check=checked.append)
+    def consume(frame):
+        assert list(frame.columns) == ["needed"]
+
+    run_step(consume, {"frame": path}, {}, {})
+    assert checked == [{}]
+    assert calls == [["needed"]]
+    assert Plan({"frame": path}, [{"step": consume, "inputs": {"frame": "frame"}}]).run()["frame"].equals(frame)
+
+
 def test_a_failed_write_leaves_no_targets(base, tmp_path, monkeypatch):
     writes = []
     original = plan_module.write_store
