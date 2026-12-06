@@ -13,7 +13,6 @@ def within(f: tuple, prefix: tuple) -> bool:
 
 
 def under(f: tuple, prefixes: Iterable[tuple]) -> bool:
-    """Whether ``f`` is one of ``prefixes`` or under one."""
     return any(within(f, p) for p in prefixes)
 
 
