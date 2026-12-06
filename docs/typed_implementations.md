@@ -1,168 +1,185 @@
 # Typed implementations
 
-A step declares the fields it reads and adds. Its implementations declare the
-forms they accept and produce. The plan’s `write:` selects what to save.
+A step is a contract: the fields it reads and adds. Its code is one or more implementations, each declaring the forms
+it accepts and produces: a SciPy CSR matrix in memory, a dask array of CSR blocks, a sparse dataset left on disk. The
+planner checks these forms against what each load gives before anything runs.
 
 ## One step, two implementations
 
-Both implementations remove counts below 2. The decorated function, named
-`scipy`, filters one SciPy CSR matrix. The Dask implementation uses [`map_blocks`][map-blocks] to apply
-the same filter to each CSR block.
+`example:add_filtered` sets counts below `min_count` to zero and adds the result as `layers["filtered"]`. The `scipy`
+implementation filters a CSR matrix in memory; the `dask` one applies the same filter to each CSR block with
+[`map_blocks`][map-blocks]:
 
 ```python
+import anndata as ad
 from scipy.sparse import csr_matrix
 
-from annchain import X, anndata, implementation, register_implementation, step
+from annchain import implementation, step
 from annchain.types import DASK_CSR, SCIPY_CSR
+from annchain_anndata import X
 
 FILTERED = ("layers", "filtered")
 
 
-def filter_counts(block):
-    result = block.copy()
-    result.data[result.data < 2] = 0
-    result.eliminate_zeros()
-    return result
+@step("example:add_filtered", reads={"adata": [X]}, writes={"adata": [FILTERED]}, default="scipy")
+def add_filtered(adata: ad.AnnData, *, min_count: float = 2):
+    """X with counts below ``min_count`` set to zero, as ``layers["filtered"]``."""
 
 
-@step(
-    "add_filtered",
-    inputs={"adata": AnnDataPort(reads=[X])},
-    outputs={"adata": AnnDataPort(writes=[FILTERED])},
-    impl="scipy",
-)
-def add_filtered(adata):
-    adata.layers["filtered"] = filter_counts(adata.X)
-
-
-register_implementation(
-    add_filtered,
-    accepts={"adata": {X: SCIPY_CSR}},
-    produces={"adata": {FILTERED: SCIPY_CSR}},
-)
+def _filter(block, min_count):
+    block = block.copy()  # the X a step is given is read-only
+    block.data[block.data < min_count] = 0
+    block.eliminate_zeros()
+    return block
 
 
 @implementation(
     add_filtered,
-    name="stream",
+    name="scipy",
+    accepts={"adata": {X: SCIPY_CSR}},
+    produces={"adata": {FILTERED: SCIPY_CSR}},
+)
+def _(adata, *, min_count):
+    adata.layers["filtered"] = _filter(adata.X, min_count)
+
+
+@implementation(
+    add_filtered,
+    name="dask",
     accepts={"adata": {X: DASK_CSR}},
     produces={"adata": {FILTERED: DASK_CSR}},
 )
-def add_filtered_stream(adata):
+def _(adata, *, min_count):
     x = adata.X
-    meta = csr_matrix((0, 0), dtype=x.dtype)
-    adata.layers["filtered"] = x.map_blocks(filter_counts, meta=meta)
+    adata.layers["filtered"] = x.map_blocks(_filter, min_count, meta=csr_matrix((0, 0), dtype=x.dtype))
 ```
 
-Here `meta` describes the output block type and dtype. The step returns a
-Dask graph. A Dask reader can consume the graph directly. A reader requiring
-in-memory CSR can use a new field added by `add_materialized`. AnnData
-computes the graph when writing a Zarr target.
+The step’s body is only its docstring; the code is in the implementations. An implementation takes the step’s
+parameters, without their defaults. `meta` tells dask that each block of the result is a CSR matrix. The `dask`
+implementation adds a dask graph; anndata computes it when a write step writes the field.
 
-Use `impl: stream` or `impl: scipy` in a plan, or `--impl` in a standalone
-run. Without `impl`, and in a direct Python call, the decorated function runs,
-so a plugin that adds an implementation to a step changes no existing plan.
-Implementation names are per step; a plugin adding one to another package’s
-step can prefix it, as in `rapids:gpu`.
-
-Forms can be a single ID or a tuple. For example, `(SCIPY_CSR, DASK_CSR)`
-accepts either form. Use `CSR_DATASET` for a backed CSR handle from
-`open_view()`. A field selector can be a tuple such as `X` or a field
-parameter name such as `"use"`. Omitting `accepts` passes the available form
-through, including a Dask array or a backed handle. Declare an in-memory form
-if your implementation needs one. Omitting `produces` leaves an output
-unchecked, lazy or not; a later reader that declares a form checks it at
-handoff, and anndata computes a lazy value when writing it.
-See [forms and conversion rules](spec.md#63-forms).
-
-To share one conversion among several readers, add a materialization step and
-bind those readers to its new field:
-
-```yaml
-- step: annchain:add_materialized
-  inputs: {adata: cells}
-  use: [layers, filtered]
-  out: [layers, filtered_csr]
-  form: 'annchain:scipy-csr'
-```
-
-The planner checks declared forms directly. A step can also accept Dask or
-backed inputs and compute just the part it needs.
-
-## Load an AnnData explicitly
-
-Start a file-based plan with `load_anndata`. It loads the fields listed in
-`fields` and keeps both axis indices. Use `impl: memory` (the default) for
-in-memory fields or `impl: backed` for array handles from Zarr.
-
-```yaml
-inputs:
-  file: cells.zarr
-steps:
-  - step: annchain:load_anndata
-    impl: backed
-    inputs: {source: file}
-    outputs: {adata: cells}
-    fields:
-      - {field: [layers, null], form: 'annchain:csr-dataset'}
-      - [obs, sample]
-```
-
-With a form specified, the loader checks the store encoding before reading
-the field. A bare layer address uses the forms supported by the selected
-implementation. Metadata fields load in memory. An explicit form can also
-request backing for arrays in slots such as `obsm`.
-
-Python callers who already have an AnnData can bind it as `cells` and start
-with the first analysis step. Existing path inputs that refer to AnnData
-stores use the same underlying reader.
-
-## Whole typed values
-
-Register a namespaced type ID and a predicate that recognizes values without
-loading their payload. Declare whole values with `TypedPort(TYPE)`.
-An implementation can narrow a port
-with several forms to the subset it supports.
+Which implementation runs is named, never guessed from the data: `impl:` in a plan, `impl=` in a direct call, else the
+step’s `default`, else its only implementation. A step with several implementations and no `default` needs `impl`.
+Implementation names are per step; a package adding one to another package’s step prefixes it, as in `rapids:gpu`.
 
 ```python
-from annchain import register_type
+from annchain import PathReference
+from annchain_anndata import load
 
-RUNS = register_type("example:sorted-runs-v1", is_runs, writer=write_runs)
+adata = load(PathReference("cells.zarr"), fields=[X])
+add_filtered(adata)  # scipy, the default
+lazy = load(PathReference("cells.zarr"), fields=[X], lazy=[X])
+add_filtered(lazy, impl="dask")
 ```
 
-A path bound to a typed input reaches the step as an
-`annchain:path-reference`, and the step opens it: how it opens is one of its
-parameters, so `check()` validates it. `annchain:open_zarr` opens a Zarr group
-or array read-only, `path` selecting one inside it:
+`accepts` and `produces` map each input (and new output) to forms, per field or for the whole value. A field key is a
+field tuple such as `X`, or the name of a field parameter such as `"use"`. Forms are one ID or a tuple of them
+(`(SCIPY_CSR, DASK_CSR)` accepts either); `ANY` accepts or produces anything. Either may also be a callable that takes
+the parameters and returns the mapping, as `anndata:add_materialized` does to produce the form its `form` parameter
+names.
+
+## Loads decide the form, the planner checks it
+
+A load is a step that reads paths and makes a new object. Its `stored` hook tells the planner, from metadata alone,
+which fields that object will have and in which forms; the load’s parameters decide the forms. The planner compares
+each field’s forms with what every later step accepts for it, before any data is read.
+
+The AnnData plugin’s `anndata:load` reads each field into memory unless its `lazy` list names it (a dask array) or its
+`backed` list does (left on disk); which fields can be read which way is in the
+[annchain-anndata README](https://github.com/theislab/annchain-anndata#readme). This plan loads X lazily, as a dask
+array of CSR blocks, and runs the `dask` implementation:
 
 ```yaml
-inputs:
-  store: runs.zarr
+inputs: {cells: cells.zarr}
 steps:
-  - step: annchain:open_zarr
-    inputs: {source: store}
-    outputs: {zarr: runs}
-    path: runs
-  - {step: example:read_runs, inputs: {root: runs}}
+  - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null]], lazy: [[layers, null]]}
+  - {step: "example:add_filtered", inputs: {adata: adata}, impl: dask}
+  - {step: "anndata:write", inputs: {adata: adata}, target: filtered.zarr, fields: [[layers, filtered]]}
 ```
 
-An in-memory value bound to a typed input in Python is checked against the
-registered types and passed as it is; a list there is a value, not paths.
+Without `impl: dask` the default runs, and the plan is refused before anything is read:
 
-Use `write: {runs: runs.bundle}` to save a typed output. Its implementation
-must declare one produced form with a writer. The writer creates a file or
-directory at a temporary path, and AnnChain publishes it on success. A later
-plan reads it with `{plan: prepare}`, as a path reference to what was written.
+```text
+step 2 (example:add_filtered/scipy): input 'adata': 'adata'[layers, null] is ('annchain:dask-scipy-csr',), expected ('annchain:scipy-csr',)
+```
 
-The same port can pass an iterable or async iterator between steps in one
-plan. The consumer pulls items and the provider manages cleanup. A generator
-serves one consumer. For multiple consumers, return a re-iterable object.
+With `backed: [[layers, null]]` both implementations are refused, since neither accepts `anndata:csr-dataset`. A
+field without declared forms is passed in whatever form it has.
 
-## Lifetime and persistence
+`example:add_filtered` is defined in a Python module, so this plan runs from Python once the module is imported
+(`Plan.load("chain.yml").run()`). For `annchain chain` to find a step, its package lists it under the `annchain.steps`
+entry point group, the entry point named like the step.
 
-Keep sources of lazy outputs readable until the final consumer or write
-finishes. AnnData handles field writes and AnnChain rolls back failed plan
-writes. Targets are written once. See [rerun and failure
-rules](spec.md#84-reruns).
+An implementation that declares several forms for a field must handle each and give the same result. For readers that
+need a lazy or backed field in memory, `anndata:add_materialized` reads it once into a new field, in the form it is
+given; each such reader then uses that field:
+
+```yaml
+inputs: {cells: cells.zarr}
+steps:
+  - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null]], lazy: [[layers, null]]}
+  - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], out: [obsm, pca], n_comps: 3}
+  - {step: "anndata:add_materialized", inputs: {adata: adata}, use: [layers, null], out: [layers, counts], form: "annchain:scipy-csr"}
+  - {step: "anndata:add_normalized", inputs: {adata: adata}, use: [layers, counts], out: [layers, lognorm]}
+```
+
+The engine itself never converts a value; a step that converts says what it costs.
+
+## Whole values
+
+A class registered without fields, or not registered at all, is opaque: a step gets the value whole, and forms apply to
+the whole value. A path reaches a step as a `PathReference` and the step opens it, so how it is opened is a checked
+parameter. Data leaves through a step with a `Target` parameter:
+
+```python
+import json
+
+import zarr
+
+from annchain import ANY, PathReference, Target, implementation, step
+from annchain.types import ZARR_ARRAY
+
+
+@step("example:open_array", outputs={"array": zarr.Array})
+def open_array(source: PathReference, *, path: str):
+    """The array at ``path`` in the zarr store ``source``, read-only."""
+
+
+@implementation(open_array, name="zarr", accepts=ANY, produces={"array": ZARR_ARRAY})
+def _(source, *, path):
+    return zarr.open_array(source.path, mode="r", path=path)
+
+
+@step("example:total", outputs={"total": float})
+def total(array: zarr.Array):
+    """The sum of ``array``."""
+
+
+@implementation(total, name="zarr", accepts={"array": ZARR_ARRAY}, produces=ANY)
+def _(array):
+    return float(array[...].sum())
+
+
+@step("example:save_total")
+def save_total(total: float, *, target: Target):
+    """``total`` as a JSON file."""
+
+
+@implementation(save_total, name="json", accepts=ANY, produces=ANY)
+def _(total, *, target):
+    target.path.write_text(json.dumps(total))
+```
+
+```yaml
+inputs: {store: counts.zarr}
+steps:
+  - {step: "example:open_array", inputs: {source: store}, outputs: {array: counts}, path: X/data}
+  - {step: "example:total", inputs: {array: counts}}
+  - {step: "example:save_total", inputs: {total: total}, target: total.json}
+```
+
+`example:open_array` declares that it produces a zarr array, so the planner checks that `example:total` accepts one
+before anything is opened. The write step writes to a staged path; the plan publishes `total.json` once every step has
+run, and refuses to run if it exists.
 
 [map-blocks]: https://docs.dask.org/en/stable/generated/dask.array.Array.map_blocks.html
