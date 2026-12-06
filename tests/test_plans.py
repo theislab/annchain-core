@@ -396,3 +396,13 @@ def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, 
     monkeypatch.chdir(other)
     plan.run()
     assert read(stored.parent / "o.json") == {"a": [1.0, 2.0, 3.0]}
+
+
+def test_outputs_published_before_one_fails_are_removed(tmp_path, monkeypatch):
+    monkeypatch.setattr("annchain._plan._taken", lambda path: False)  # b is made after the check
+    a, b = tmp_path / "a", tmp_path / "b"
+    plan = Plan({}, [{"step": write_dir, "target": str(a)}, {"step": write_dir, "target": str(b), "squat": str(b)}])
+    with pytest.raises(FileExistsError):
+        plan.run()
+    assert not a.exists()
+    assert list(b.iterdir()) == []
