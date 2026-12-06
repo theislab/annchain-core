@@ -106,9 +106,10 @@ inputs:
 This calls the registered opener as `open_runs(Path("runs.txt"), delimiter="\t")`.
 The same mapping works in `run_step()` and in
 `annchain run STEP --input runs '{"type":"myproject:sorted-runs-v1","path":"runs.txt","kwargs":{"delimiter":"\t"}}'`.
-If `kwargs` is omitted, the opener receives only the path. Chain references use
-the opener’s defaults. Opener options are part of the source declaration and
-may be recorded in output metadata.
+If `kwargs` is omitted, the opener receives only the path. A later plan can
+also give options when opening an earlier plan’s typed output, for example
+`{plan: prepare, kwargs: {delimiter: "\t"}}`. Opener options are part of the
+source declaration and may be recorded in output metadata.
 
 ### Writing typed artifacts
 

@@ -97,7 +97,12 @@ def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
         calls.append((path, delimiter))
         return Runs(tuple(path.read_text().split(delimiter)))
 
-    kind = register_type("artifact-tests:delimited", lambda value: isinstance(value, Runs), opener=open_runs)
+    kind = register_type(
+        "artifact-tests:delimited",
+        lambda value: isinstance(value, Runs),
+        opener=open_runs,
+        writer=lambda runs, path: path.write_text(";".join(runs.labels)),
+    )
 
     @step(
         "read_delimited_artifact", inputs={"runs": port(kind)}, outputs={"summary": anndata(fields=[["uns", "count"]])}
@@ -133,6 +138,22 @@ def test_typed_source_opener_kwargs_across_entry_points(tmp_path):
 
     with pytest.raises(PlanError, match="typed input kwargs must be a mapping with string keys"):
         Plan({"runs": inputs["runs"] | {"kwargs": [";"]}}, steps).check()
+
+    @step("write_delimited_artifact", inputs={}, outputs={"runs": port(kind)})
+    def write_delimited():
+        return Runs(("first", "second"))
+
+    emitted = tmp_path / "emitted.txt"
+    chain = Chain(
+        {
+            "write": Plan({}, [{"step": write_delimited, "inputs": {}}], {"runs": emitted}),
+            "read": Plan({"runs": {"plan": "write", "kwargs": {"delimiter": ";"}}}, steps),
+        }
+    )
+    chain.check()
+    assert chain.resolved("read").inputs["runs"] == {**inputs["runs"], "path": str(emitted)}
+    assert chain.run() == ["write", "read"]
+    assert calls[-1] == (emitted, ";")
 
 
 def test_staged_artifact_path_keeps_the_producer_type(tmp_path):

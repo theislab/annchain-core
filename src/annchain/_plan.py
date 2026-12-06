@@ -115,6 +115,13 @@ def _is_ref(src: Any) -> bool:
     return isinstance(src, Mapping) and not is_typed_source(src)
 
 
+def _opener_kwargs(src: Mapping) -> Mapping[str, Any]:
+    kwargs = src.get("kwargs", {})
+    if not isinstance(kwargs, Mapping) or any(not isinstance(key, str) for key in kwargs):
+        raise ValueError("typed input kwargs must be a mapping with string keys")
+    return kwargs
+
+
 @dataclass
 class _Obj:
     """What the planner knows of an object: its kind and fields, and where it lives."""
@@ -211,9 +218,7 @@ class Plan:
     def _meta(src) -> _Obj:
         """What the planner sees of an input."""
         if is_typed_source(src):
-            kwargs = src.get("kwargs", {})
-            if not isinstance(kwargs, Mapping) or any(not isinstance(key, str) for key in kwargs):
-                raise ValueError("typed input kwargs must be a mapping with string keys")
+            _opener_kwargs(src)
             opener_of(src["type"])
             if not Path(src["path"]).exists():
                 raise ValueError(f"{src['path']} does not exist")
@@ -458,7 +463,7 @@ class Plan:
         bases: dict[str, View] = {}
         for name, src in self.inputs.items():
             if is_typed_source(src):
-                state[name] = open_typed(src["type"], src["path"], **src.get("kwargs", {}))
+                state[name] = open_typed(src["type"], src["path"], **_opener_kwargs(src))
                 continue
             if not isinstance(src, str | Path | list):
                 state[name] = src
@@ -682,6 +687,7 @@ class Chain:
         for key, src in plan.inputs.items():
             if _is_ref(src):
                 other = self._earlier(name, key, src, order)
+                options = src.get("kwargs")
                 upstream = self.resolved(other)
                 staged = self.staged.get((name, key))
                 if staged is None:
@@ -690,12 +696,20 @@ class Chain:
                     src = {"type": type_id, "path": str(staged)}
                 else:
                     src = staged
+                if options is not None:
+                    if not is_typed_source(src):
+                        raise PlanError(f"plan {name!r}: input {key!r} can only use opener kwargs on a typed artifact")
+                    src = {"kwargs": options, **src}
             inputs[key] = src
         return Plan(inputs, plan.steps, {k: list(ts) for k, ts in plan.write.items()})
 
     def _earlier(self, name: str, key: str, src: Mapping, order: list[str]) -> str:
-        if set(src) != {"plan"}:
+        if not {"plan"} <= src.keys() <= {"plan", "kwargs"}:
             raise PlanError(f"plan {name!r}: input {key!r} is {{plan: <name>}}, the object of the same name; got {src}")
+        try:
+            _opener_kwargs(src)
+        except ValueError as error:
+            raise PlanError(f"plan {name!r}: input {key!r}: {error}") from error
         other = src["plan"]
         if other not in self.plans or order.index(other) >= order.index(name):
             raise PlanError(f"plan {name!r}: input {key!r} refers to {other!r}, which is not an earlier plan")
