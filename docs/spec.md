@@ -67,9 +67,8 @@ package’s.
   empty tuple, is the whole value.
 - **Collections** are registered explicitly:
   `register_type(list[ad.AnnData], name="anndata:list", fields=Collection(list, ad.AnnData))`, and the same for a
-  `dict`. A field of a collection is the member (position or key) followed by the member's field. A field declared on
-  a collection means that field of every member: `[obsm, pca]` is `(EVERY_MEMBER, "obsm", "pca")`. A step on a collection gets
-  the whole collection; the engine never runs a step once per member, and a step taking the member type refuses a
+  `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member. A step on a
+  collection gets the whole collection; the engine never runs a step once per member, and a step taking the member type refuses a
   collection. An error about a missing field names the member.
 - **AnnData** (`annchain-anndata`): a field is `anndata.acc`'s JSON list `[slot, key]`, `slot` one of `obs`, `var`,
   `obsm`, `varm`, `obsp`, `varp`, `layers`, `uns`, and `key` a non-empty string, or `null` with `layers` only,
