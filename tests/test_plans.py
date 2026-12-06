@@ -7,9 +7,18 @@ import pytest
 import toy
 from toy import Bag
 
-from annchain import Chain, PathReference, Plan, PlanError, PlanStep, Target, implementation, same_as, step
+from annchain import (
+    Chain,
+    PathReference,
+    Plan,
+    PlanError,
+    PlanStep,
+    Target,
+    implementation,
+    same_as,
+    step,
+)
 from annchain._cli import main
-from annchain.types import SCIPY_CSR
 
 
 def load_step(source="raw", **params):
@@ -162,7 +171,9 @@ def test_a_same_as_output_has_the_forms_its_implementation_produces(bag):
     def sparse_only(bag: Bag): ...
 
     implementation(copy, name="x", accepts={}, produces={})(lambda bag: None)
-    implementation(sparse_only, name="x", accepts={"bag": {("a",): SCIPY_CSR}}, produces={})(lambda bag: None)
+    implementation(sparse_only, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(
+        lambda bag: None
+    )
     reader = {"step": sparse_only, "inputs": {"bag": "copy"}}
     Plan({"bag": bag}, [{"step": copy, "inputs": {"bag": "bag"}}, reader]).check()  # a copy may be in any form
     with pytest.raises(PlanError, match="expected"):
@@ -231,14 +242,13 @@ def test_a_plugin_from_an_entry_point_in_its_own_process(stored, tmp_path):
     (plugin / "ext_steps.py").write_text("""\
 import numpy as np
 from annchain import implementation, step
-from annchain.types import NUMPY
 from toy import Bag
 
 @step("ext:sum", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
 def total(bag: Bag):
     "The sum of a."
 
-@implementation(total, name="numpy", accepts={"bag": NUMPY}, produces={"bag": NUMPY})
+@implementation(total, name="numpy", accepts={"bag": "annchain:numpy"}, produces={"bag": "annchain:numpy"})
 def _(bag):
     bag["s",] = np.asarray([bag["a",].sum()])
 """)

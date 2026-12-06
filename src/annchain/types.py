@@ -221,10 +221,10 @@ def _dask_blocks(value: Any, block_type: type | UnionType) -> bool:
     return isinstance(value, fau.DaskArray) and isinstance(value._meta, block_type)
 
 
-NUMPY = register_form("annchain:numpy", lambda value: isinstance(value, np.ndarray))
-SCIPY_CSR = register_form("annchain:scipy-csr", lambda value: isinstance(value, fau.csr_matrix | fau.csr_array))
-SCIPY_CSC = register_form("annchain:scipy-csc", lambda value: isinstance(value, fau.csc_matrix | fau.csc_array))
-DASK_NUMPY = register_form("annchain:dask-numpy", lambda value: _dask_blocks(value, np.ndarray))
-DASK_CSR = register_form("annchain:dask-scipy-csr", lambda value: _dask_blocks(value, fau.csr_matrix | fau.csr_array))
-DASK_CSC = register_form("annchain:dask-scipy-csc", lambda value: _dask_blocks(value, fau.csc_matrix | fau.csc_array))
-ZARR_ARRAY = register_form("annchain:zarr-array", lambda value: isinstance(value, fau.ZarrArray))
+register_form("annchain:numpy", lambda value: isinstance(value, np.ndarray))
+register_form("annchain:scipy-csr", lambda value: isinstance(value, fau.csr_matrix | fau.csr_array))
+register_form("annchain:scipy-csc", lambda value: isinstance(value, fau.csc_matrix | fau.csc_array))
+register_form("annchain:dask-numpy", lambda value: _dask_blocks(value, np.ndarray))
+register_form("annchain:dask-scipy-csr", lambda value: _dask_blocks(value, fau.csr_matrix | fau.csr_array))
+register_form("annchain:dask-scipy-csc", lambda value: _dask_blocks(value, fau.csc_matrix | fau.csc_array))
+register_form("annchain:zarr-array", lambda value: isinstance(value, fau.ZarrArray))

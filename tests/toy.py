@@ -4,8 +4,16 @@ import json
 
 import numpy as np
 
-from annchain import ALL_FIELDS, Collection, PathReference, Target, implementation, register_type, step
-from annchain.types import NUMPY, Field, within
+from annchain import (
+    ALL_FIELDS,
+    Collection,
+    PathReference,
+    Target,
+    implementation,
+    register_type,
+    step,
+)
+from annchain.types import Field, within
 
 
 class Bag(dict):
@@ -44,14 +52,16 @@ def double(bag: Bag, *, src, out):
     """``src`` times two, into ``out``."""
 
 
-@implementation(double, name="numpy", accepts={"bag": {"src": NUMPY}}, produces={"bag": {"out": NUMPY}})
+@implementation(
+    double, name="numpy", accepts={"bag": {"src": "annchain:numpy"}}, produces={"bag": {"out": "annchain:numpy"}}
+)
 def _double(bag, *, src, out):
     bag[out] = bag[src] * 2
 
 
 def _stored(source, *, fields):
     """A bag file's fields from its keys; each is read as numpy."""
-    return {tuple(k.split("/")): (NUMPY,) for p in source.paths for k in json.loads(p.read_text())}
+    return {tuple(k.split("/")): ("annchain:numpy",) for p in source.paths for k in json.loads(p.read_text())}
 
 
 @step("tests:load", outputs={"bag": (Bag, ["fields"])}, stored=_stored)

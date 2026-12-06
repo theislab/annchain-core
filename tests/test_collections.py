@@ -3,7 +3,7 @@ import pytest
 from toy import Bag, double
 
 from annchain import Plan, PlanError, implementation, step
-from annchain.types import EVERY_MEMBER, NUMPY, within
+from annchain.types import EVERY_MEMBER, within
 
 
 @step("tests:total_each", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
@@ -11,7 +11,7 @@ def total_each(bags: list[Bag]):
     """The total of ``a`` into ``total``, for every member."""
 
 
-@implementation(total_each, name="numpy", accepts={"bags": {("a",): NUMPY}}, produces={})
+@implementation(total_each, name="numpy", accepts={"bags": {("a",): "annchain:numpy"}}, produces={})
 def _total_each(bags):
     for b in bags:
         b["total",] = np.asarray([b["a",].sum()])

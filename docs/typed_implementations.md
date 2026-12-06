@@ -15,7 +15,6 @@ import anndata as ad
 from scipy.sparse import csr_matrix
 
 from annchain import implementation, step
-from annchain.types import DASK_CSR, SCIPY_CSR
 from annchain_anndata import X
 
 FILTERED = ("layers", "filtered")
@@ -36,8 +35,8 @@ def _filter(block, min_count):
 @implementation(
     add_filtered,
     name="scipy",
-    accepts={"adata": {X: SCIPY_CSR}},
-    produces={"adata": {FILTERED: SCIPY_CSR}},
+    accepts={"adata": {X: "annchain:scipy-csr"}},
+    produces={"adata": {FILTERED: "annchain:scipy-csr"}},
 )
 def _(adata, *, min_count):
     adata.layers["filtered"] = _filter(adata.X, min_count)
@@ -46,8 +45,8 @@ def _(adata, *, min_count):
 @implementation(
     add_filtered,
     name="dask",
-    accepts={"adata": {X: DASK_CSR}},
-    produces={"adata": {FILTERED: DASK_CSR}},
+    accepts={"adata": {X: "annchain:dask-scipy-csr"}},
+    produces={"adata": {FILTERED: "annchain:dask-scipy-csr"}},
 )
 def _(adata, *, min_count):
     x = adata.X
@@ -74,7 +73,7 @@ add_filtered(lazy, impl="dask")
 
 `accepts` and `produces` map each input (and new output) to forms, per field or for the whole value. A field key is a
 field tuple such as `X`, or the name of a field parameter such as `"use"`. Forms are one ID or a tuple of them
-(`(SCIPY_CSR, DASK_CSR)` accepts either); what is left out takes or makes any form, so `{}` checks nothing. Either may also be a callable that takes
+(`("annchain:scipy-csr", "annchain:dask-scipy-csr")` accepts either); what is left out takes or makes any form, so `{}` checks nothing. Either may also be a callable that takes
 the parameters and returns the mapping, as `anndata:add_materialized` does to produce the form its `form` parameter
 names.
 
@@ -137,7 +136,6 @@ import json
 import zarr
 
 from annchain import PathReference, Target, implementation, step
-from annchain.types import ZARR_ARRAY
 
 
 @step("example:open_array", outputs={"array": zarr.Array})
@@ -145,7 +143,7 @@ def open_array(source: PathReference, *, path: str):
     """The array at ``path`` in the zarr store ``source``, read-only."""
 
 
-@implementation(open_array, name="zarr", accepts={}, produces={"array": ZARR_ARRAY})
+@implementation(open_array, name="zarr", accepts={}, produces={"array": "annchain:zarr-array"})
 def _(source, *, path):
     return zarr.open_array(source.path, mode="r", path=path)
 
@@ -155,7 +153,7 @@ def total(array: zarr.Array):
     """The sum of ``array``."""
 
 
-@implementation(total, name="zarr", accepts={"array": ZARR_ARRAY}, produces={})
+@implementation(total, name="zarr", accepts={"array": "annchain:zarr-array"}, produces={})
 def _(array):
     return float(array[...].sum())
 

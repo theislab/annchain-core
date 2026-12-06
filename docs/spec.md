@@ -40,6 +40,18 @@ package’s.
 
 ## 3. Types, fields and forms
 
+Three things describe what a step gets, at two levels:
+
+- A **type** is what kind of object a data input is, by its Python class (`ad.AnnData`), named in the step's
+  annotation. A type may have **fields**, its parts (`[layers, null]` for X), which a step's `reads` and `writes`
+  name. The step, the contract every implementation shares, is written in types and fields.
+- A **form** is how one field's element, or a whole value without fields, is held when the step gets it: a CSR
+  matrix in memory (`annchain:scipy-csr`), a dask array of CSR blocks (`annchain:dask-scipy-csr`), a handle on disk.
+  A form is only an ID and a test on a value; no annotation names it. Implementations of one step differ in the
+  forms they accept and produce, and the planner checks that each field reaches a reader in a form it accepts.
+
+`ALL_FIELDS`, the empty field, is a field (the whole value), not a form.
+
 ### 3.1 Types
 
 - A type is registered with `register_type(cls, name=..., fields=...)`. `name` MUST be namespaced
@@ -85,9 +97,12 @@ package’s.
 
 - A form is registered with `register_form(name, predicate)`; `name` MUST be namespaced. The predicate MUST NOT load
   data. A value may match several forms.
-- Built-in forms (`annchain.types`): `NUMPY`, `SCIPY_CSR`, `SCIPY_CSC` (matrix or array) in memory; `DASK_NUMPY`,
-  `DASK_CSR`, `DASK_CSC`, dask arrays of numpy, CSR or CSC blocks; `ZARR_ARRAY`. `annchain-anndata` adds
-  `anndata:csr-dataset` and `anndata:csc-dataset`, anndata's backed sparse datasets.
+- Forms are written as their IDs, in Python as in YAML: `accepts={"adata": {"use": ("annchain:numpy",
+  "annchain:scipy-csr")}}`. An unknown ID MUST be refused when the step is bound.
+- Built-in forms: `annchain:numpy`, `annchain:scipy-csr`, `annchain:scipy-csc` (matrix or array) in memory;
+  `annchain:dask-numpy`, `annchain:dask-scipy-csr`, `annchain:dask-scipy-csc`, dask arrays of numpy, CSR or CSC
+  blocks; `annchain:zarr-array`. `annchain-anndata` adds `anndata:csr-dataset` and `anndata:csc-dataset`, anndata's
+  backed sparse datasets.
 - Forms are checked per field: an implementation's forms for a field apply to every element under it.
 
 ## 4. Storage
@@ -148,7 +163,7 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 - `@implementation(step, name=..., accepts=..., produces=...)` registers an implementation. Its parameters MUST be
   the step's, without defaults.
 - `accepts` and `produces` are both required. Each maps inputs (for `produces`, inputs written to and
-  new outputs) to forms: per field (`{"adata": {"use": SCIPY_CSR}}`, the key a field or a field parameter's name), or
+  new outputs) to forms: per field (`{"adata": {"use": "annchain:scipy-csr"}}`, the key a field or a field parameter's name), or
   for the whole value (`{"runs": RUNS}`), as one form ID or a tuple of them. Either the whole mapping or one input's
   entry MAY be a callable taking the parameters and returning it. A field outside the step's reads or writes, an
   unknown form ID, or two forms for one field MUST be refused when the step is bound.

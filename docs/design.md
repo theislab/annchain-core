@@ -64,7 +64,10 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 
 
 @implementation(
-    add_pca, name="scanpy", accepts={"adata": {"use": (NUMPY, SCIPY_CSR, DASK_CSR)}}, produces={"adata": {"out": NUMPY}}
+    add_pca,
+    name="scanpy",
+    accepts={"adata": {"use": ("annchain:numpy", "annchain:scipy-csr", "annchain:dask-scipy-csr")}},
+    produces={"adata": {"out": "annchain:numpy"}},
 )
 def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs): ...
 ```

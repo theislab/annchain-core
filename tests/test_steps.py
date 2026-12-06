@@ -4,7 +4,6 @@ import scipy.sparse as sp
 from toy import Bag, double
 
 from annchain import ALL_FIELDS, PlanError, declare, implementation, same_as, step
-from annchain.types import DASK_NUMPY, NUMPY, SCIPY_CSR
 
 
 def test_a_direct_call_adds_the_written_field(bag):
@@ -104,12 +103,12 @@ def test_a_step_with_several_implementations_needs_impl():
 @pytest.mark.parametrize(
     ("accepts", "message"),
     [
-        ({"other": NUMPY}, "unknown accepts ports"),
-        ({"bag": {"typo": NUMPY}}, "unknown accepts field parameter 'typo'"),
+        ({"other": "annchain:numpy"}, "unknown accepts ports"),
+        ({"bag": {"typo": "annchain:numpy"}}, "unknown accepts field parameter 'typo'"),
         ({"bag": {"src": "tests:unknown"}}, "unknown form IDs"),
-        ({"bag": {("z",): NUMPY}}, "outside the step contract"),
-        ({"bag": {"src": NUMPY, ("a",): SCIPY_CSR}}, "conflicting forms"),
-        ([NUMPY], "maps inputs to forms"),
+        ({"bag": {("z",): "annchain:numpy"}}, "outside the step contract"),
+        ({"bag": {"src": "annchain:numpy", ("a",): "annchain:scipy-csr"}}, "conflicting forms"),
+        (["annchain:numpy"], "maps inputs to forms"),
     ],
 )
 def test_invalid_forms_fail_when_bound(accepts, message):
@@ -164,7 +163,7 @@ def test_what_a_step_does_to_its_input_is_checked(bag, body, message):
     @step("tests:misbehave", reads={"bag": [["a"]]}, writes={"bag": [["out"]]})
     def misbehave(bag: Bag): ...
 
-    implementation(misbehave, name="x", accepts={}, produces={"bag": NUMPY})(body)
+    implementation(misbehave, name="x", accepts={}, produces={"bag": "annchain:numpy"})(body)
     with pytest.raises((ValueError, TypeError), match=message):
         misbehave(bag)
     assert set(bag) == {("a",), ("m", "x")}
@@ -179,7 +178,7 @@ def test_new_outputs_are_checked(bag):
     @step("tests:make", outputs={"out": (Bag, [["k"]]), "copy": same_as("bag"), "n": int})
     def make(bag: Bag): ...
 
-    @implementation(make, name="x", accepts={}, produces={"out": {("k",): DASK_NUMPY}})
+    @implementation(make, name="x", accepts={}, produces={"out": {("k",): "annchain:dask-numpy"}})
     def _(bag):
         return {"out": Bag({("k",): np.ones(1)}), "copy": Bag(bag), "n": 3}
 
@@ -242,7 +241,9 @@ def test_forms_are_checked_only_on_the_fields_read():
     @step("tests:sum_a", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
     def sum_a(bag: Bag): ...
 
-    implementation(sum_a, name="x", accepts={"bag": NUMPY}, produces={})(lambda bag: bag.__setitem__(("s",), 1))
+    implementation(sum_a, name="x", accepts={"bag": "annchain:numpy"}, produces={})(
+        lambda bag: bag.__setitem__(("s",), 1)
+    )
     bag = Bag({("a",): np.ones(2), ("m",): sp.csr_matrix(np.ones((2, 2)))})
     sum_a(bag)
     assert bag["s",] == 1

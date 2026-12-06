@@ -10,8 +10,8 @@
     @implementation(
         pca,
         name="scanpy",
-        accepts={"adata": {"use": SCIPY_CSR}},
-        produces={"adata": {"out": NUMPY}},
+        accepts={"adata": {"use": "annchain:scipy-csr"}},
+        produces={"adata": {"out": "annchain:numpy"}},
     )
     def _(adata, *, use, out, n_comps): ...
 
@@ -218,7 +218,7 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
     """Register implementation ``name`` of ``step``.
 
     It takes the step's parameters, without their defaults. ``accepts`` and ``produces`` map inputs (and new outputs)
-    to forms, per field (``{"adata": {"use": SCIPY_CSR}}``, a key being a field or a field parameter) or for the whole
+    to forms, per field (``{"adata": {"use": "annchain:scipy-csr"}}``, a key being a field or a field parameter) or for the whole
     value (``{"runs": RUNS}``), or to a callable taking the parameters and returning either. An input, output or field
     left out takes or makes any form: ``accepts={}`` checks nothing.
     """
