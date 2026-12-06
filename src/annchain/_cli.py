@@ -1,19 +1,16 @@
-"""``annchain``: steps and chains from a shell or a workflow engine.
+"""``annchain``: chains from a shell or a workflow engine.
 
-  annchain run STEP --input NAME BASE [STORE ...] ... -o NAME=OUT.zarr ... [--set KEY=VALUE ...]
-  annchain decl STEP [--set KEY=VALUE ...]
+  annchain decl STEP [--impl NAME] [--set KEY=VALUE ...]
   annchain check CHAIN.yml
-  annchain chain -f CHAIN.yml [--plan PLAN] [--input NAME=VALUE ...] [--write NAME=VALUE ...]
-  annchain chain --input NAME=PATH ... [--write NAME=PATH ...] then STEP KEY=VALUE ... then STEP ...
-  annchain fields BASE [STORE ...]
+  annchain chain -f CHAIN.yml [--plan PLAN] [--input NAME=PATH ...] [--target PATH=PATH ...]
+  annchain chain --input NAME=PATH ... then STEP KEY=VALUE ... then STEP ...
   annchain list
 
-VALUEs are YAML, so a field is its JSON list: --set out='[obsm, pca]', use='[layers, null]' for X. In an inline chain, a
-KEY naming one of the step's inputs binds it to an object: add_pca adata=hid use='[layers, null]' out='[obsm, pca]'.
+VALUEs are YAML, so a field is its JSON list: --set out='[obsm, pca]'. In an inline chain, a KEY naming one of the
+step's inputs binds it to an object: scanpy:pca adata=cells use='[layers, null]' out='[obsm, pca]'.
 
-A chain file holds one plan (inputs, steps, write) or several (plans: {name: {inputs, steps, write}}). --plan runs one
-of them; --input and --write replace that plan's, e.g. with the files a workflow engine staged: --input takes a path or
-[base, store, ...], --write a path (keeping the target's fields) or a list of {path, fields}.
+A chain file holds one plan (inputs, steps) or several (plans: {name: {inputs, steps}}). --plan runs one of them;
+--input replaces one of its inputs and --target one of its target paths, e.g. with the paths a workflow engine staged.
 """
 
 from __future__ import annotations
@@ -25,14 +22,11 @@ from pathlib import Path
 
 import yaml
 
-from annchain._fields import show
-from annchain._io import View
-from annchain._plan import Chain, Plan, PlanError, PlanStep, Target, _is_ref, _targets
-from annchain._run import run_step
-from annchain._step import declare, get_step, installed, spec_of
+from annchain._plan import Chain, Plan, PlanError, PlanStep, _source
+from annchain._step import declare, get_step, installed
 
 
-def _pairs(items: list[str], what: str) -> dict:
+def _pairs(items: list[str], what: str) -> dict[str, str]:
     out = {}
     for s in items:
         key, sep, value = s.partition("=")
@@ -52,14 +46,15 @@ def _inline(tokens: list[str]) -> list[PlanStep]:
         if not segment:
             raise SystemExit("an empty step between 'then's")
         name, *kv = segment
-        inputs = set(spec_of(get_step(name)).inputs)
-        pairs = _pairs(kv, name)
+        inputs = set(get_step(name).inputs)
+        pairs = {k: yaml.safe_load(v) for k, v in _pairs(kv, name).items()}
         steps.append(
             PlanStep(
                 name,
                 inputs={k: v for k, v in pairs.items() if k in inputs},
-                outputs=yaml.safe_load(pairs.pop("outputs")) if "outputs" in pairs else None,
-                **{k: yaml.safe_load(v) for k, v in pairs.items() if k not in inputs},
+                outputs=pairs.pop("outputs", None),
+                impl=pairs.pop("impl", None),
+                **{k: v for k, v in pairs.items() if k not in inputs},
             )
         )
         segment = []
@@ -76,98 +71,62 @@ def main(argv: list[str] | None = None) -> None:
         prog="annchain", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    sets = lambda p: p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
-    p = sub.add_parser("run", help="run one step on stores")
-    p.add_argument("step")
-    p.add_argument("--impl", help="select an implementation")
-    p.add_argument(
-        "--input",
-        nargs="+",
-        action="append",
-        default=[],
-        metavar="NAME PATH",
-        help="NAME BASE [STORE ...] for AnnData; NAME PATH otherwise",
-    )
-    p.add_argument("-o", "--output", action="append", default=[], metavar="NAME=PATH")
-    sets(p)
     p = sub.add_parser("decl", help="what a step reads and writes with these parameters, as JSON")
     p.add_argument("step")
-    sets(p)
+    p.add_argument("--impl")
+    p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     p = sub.add_parser("check", help="check a chain, every problem at once")
     p.add_argument("chain", type=Path)
     p = sub.add_parser("chain", help="run a chain, from a file or inline (steps after 'then')")
     p.add_argument("-f", "--file", type=Path)
     p.add_argument("--plan", help="run only this plan of the file")
     p.add_argument("--input", action="append", default=[], metavar="NAME=PATH")
-    p.add_argument("--write", action="append", default=[], metavar="NAME=PATH")
-    p = sub.add_parser("fields", help="the fields of a base and its output stores, and where each is")
-    p.add_argument("base")
-    p.add_argument("stores", nargs="*")
+    p.add_argument("--target", action="append", default=[], metavar="PATH=PATH")
     sub.add_parser("list", help="installed steps")
     a = parser.parse_args(argv)
 
     try:
-        if a.command == "run":
+        if a.command == "decl":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
-            kinds = spec_of(get_step(a.step)).inputs
-            store_inputs: dict[str, list[str | Path] | str | dict] = {}
-            for name, *paths in a.input:
-                if name not in kinds or not paths:
-                    parser.error(f"give a declared input name and path for {name!r}")
-                kind = kinds[name].kind
-                if kind == "anndata":
-                    store_inputs[name] = paths
-                elif len(paths) == 1:
-                    store_inputs[name] = paths[0]
-                else:
-                    parser.error(f"input {name!r} needs one path")
-            run_step(a.step, store_inputs, _pairs(a.output, "-o"), params, impl=a.impl)
-        elif a.command == "decl":
-            params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
-            print(json.dumps(declare(a.step, params).to_json(), indent=2))
+            print(json.dumps(declare(a.step, params, a.impl).to_json(), indent=2))
         elif a.command == "check":
-            for plan, decls in Chain.load(a.chain).check().items():
+            for plan_name, decls in Chain.load(a.chain).check().items():
                 for d in decls:
                     out = d.to_json()
-                    print(json.dumps({"plan": plan, "step": d.name, "reads": out["reads"], "writes": out["writes"]}))
+                    print(
+                        json.dumps({"plan": plan_name, "step": d.label, "reads": out["reads"], "writes": out["writes"]})
+                    )
         elif a.command == "chain":
             if bool(a.file) == bool(tokens):
                 raise SystemExit("give a chain file (-f) or inline steps after 'then', not both")
-            # values are YAML: a path, or [base, store, ...] for a view; a path, or a list of {path, fields}
             inputs = {k: yaml.safe_load(v) for k, v in _pairs(a.input, "--input").items()}
-            write = {k: yaml.safe_load(v) for k, v in _pairs(a.write, "--write").items()}
             if not a.file:
-                Plan(inputs, _inline(tokens), write).run()
+                Plan(inputs, _inline(tokens), folder=Path.cwd()).run()
                 return
             chain = Chain.load(a.file)
             name = a.plan or (next(iter(chain.plans)) if len(chain.plans) == 1 else None)
-            if (inputs or write) and name is None:
-                raise SystemExit("--input and --write replace one plan's; name it with --plan")
+            if (inputs or a.target) and name is None:
+                raise SystemExit("--input and --target replace one plan's; name it with --plan")
             if name is not None and name not in chain.plans:
                 raise SystemExit(f"no plan {name!r}; the plans are {list(chain.plans)}")
             if name is not None:
-                target = chain.plans[name]
-                if unknown := sorted(set(inputs) - set(target.inputs)):
-                    raise SystemExit(f"plan {name!r} has no inputs {unknown}; they are {list(target.inputs)}")
-                for key, src in inputs.items():  # a reference stays one, found where the engine staged it
-                    old_source = target.inputs[key]
-                    if _is_ref(old_source):
-                        chain.staged[(name, key)] = src
-                    else:
-                        target.inputs[key] = src
-                for obj, spec in write.items():  # a plain path takes the place of the object's one target
-                    old = target.write.get(obj, [])
-                    if isinstance(spec, str) and len(old) > 1:
-                        raise SystemExit(
-                            f"{obj!r} has {len(old)} targets; give --write {obj}='[{{path, fields}}, ...]'"
-                        )
-                    target.write[obj] = (
-                        [Target(spec, old[0].fields if old else None)] if isinstance(spec, str) else _targets(spec)
-                    )
+                plan: Plan = chain.plans[name]
+                if unknown := sorted(set(inputs) - set(plan.inputs)):
+                    raise SystemExit(f"plan {name!r} has no inputs {unknown}; they are {list(plan.inputs)}")
+                plan.inputs |= {k: _source(v, Path.cwd()) for k, v in inputs.items()}
+                for old, new in _pairs(a.target, "--target").items():
+                    old_path = (Path(plan.folder or ".") / old).resolve()
+                    found = [
+                        (s, k)
+                        for s in plan.steps
+                        for k in get_step(s.step).targets
+                        if k in s.params and (Path(plan.folder or ".") / s.params[k]).resolve() == old_path
+                    ]
+                    if not found:
+                        raise SystemExit(f"plan {name!r} writes no target {old}")
+                    for s, k in found:
+                        s.params[k] = str(Path(new).resolve())
             chain.run(only=a.plan)
-        elif a.command == "fields":
-            view = View(a.base, a.stores)
-            print("\n".join(f"{show(f)}\t{view.where[f]}" for f in sorted(view.fields, key=show)))
         else:
             print("\n".join(installed()))
     except PlanError as e:

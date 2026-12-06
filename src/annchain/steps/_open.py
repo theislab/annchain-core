@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import zarr
 
-from annchain._step import TypedPort, step
-from annchain.types import PATH_REFERENCE, ZARR_ARRAY, ZARR_GROUP, PathReference
+from annchain._step import implementation, step
+from annchain.types import ANY, PathReference
 
 
-@step(
-    "annchain:open_zarr",
-    inputs={"source": TypedPort(PATH_REFERENCE)},
-    outputs={"zarr": TypedPort((ZARR_GROUP, ZARR_ARRAY))},
-    impl="zarr",
-)
+@step("annchain:open_zarr", outputs={"zarr": zarr.Group | zarr.Array})
 def open_zarr(source: PathReference, *, path: str = ""):
     """``source`` opened read-only, a group or an array; ``path`` selects one inside it."""
+
+
+@implementation(open_zarr, name="zarr", accepts=ANY, produces=ANY)
+def _open_zarr(source, *, path):
     return zarr.open(source.path, mode="r", path=path)

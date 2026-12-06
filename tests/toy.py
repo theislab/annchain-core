@@ -1,0 +1,73 @@
+"""A toy type made of fields, and steps on it: the core is tested without any real data library."""
+
+import json
+
+import numpy as np
+
+from annchain import ALL, ANY, PathReference, Target, implementation, register_type, step
+from annchain.types import NUMPY, Field, within
+
+
+class Bag(dict):
+    """Fields are the keys, tuples of names; the values arrays."""
+
+
+class BagFields:
+    def parse(self, f):
+        if not isinstance(f, list | tuple) or not all(isinstance(k, str) for k in f):
+            raise ValueError(f"a bag field is a list of names, got {f!r}")
+        return tuple(f)
+
+    def fields(self, value):
+        return dict(value)
+
+    def select(self, value, fields):
+        out = Bag()
+        for k, x in value.items():
+            if any(within(k, f) for f in fields):
+                x = x.view()
+                x.flags.writeable = False
+                out[k] = x
+        return out
+
+    def put(self, value, field, element):
+        value[field] = element
+
+
+register_type(Bag, name="tests:bag", fields=BagFields())
+
+
+@step("tests:double", reads={"bag": ["src"]}, writes={"bag": ["out"]})
+def double(bag: Bag, *, src, out):
+    """``src`` times two, into ``out``."""
+
+
+@implementation(double, name="numpy", accepts={"bag": {"src": NUMPY}}, produces={"bag": {"out": NUMPY}})
+def _double(bag, *, src, out):
+    bag[out] = bag[src] * 2
+
+
+def _stored(source, *, fields, lazy):
+    """A bag file's fields from its keys; each is read as numpy."""
+    return {tuple(k.split("/")): (NUMPY,) for p in source.paths for k in json.loads(p.read_text())}
+
+
+@step("tests:load", outputs={"bag": (Bag, ["fields"])}, stored=_stored)
+def load(source: PathReference, *, fields: list[Field] = [ALL], lazy: list[Field] = []):  # noqa: B006
+    """A bag from JSON files, ``fields`` of them."""
+
+
+@implementation(load, name="json", accepts=ANY, produces=ANY)
+def _load(source, *, fields, lazy):
+    d = {tuple(k.split("/")): np.asarray(v) for p in source.paths for k, v in json.loads(p.read_text()).items()}
+    return Bag({k: v for k, v in d.items() if any(within(k, f) for f in fields)})
+
+
+@step("tests:save", reads={"bag": ["fields"]})
+def save(bag: Bag, *, target: Target, fields: list[Field] = [ALL]):  # noqa: B006
+    """``fields`` of ``bag`` as a JSON file."""
+
+
+@implementation(save, name="json", accepts=ANY, produces=ANY)
+def _save(bag, *, target, fields):
+    target.path.write_text(json.dumps({"/".join(k): v.tolist() for k, v in bag.items()}))

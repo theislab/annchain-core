@@ -1,219 +1,100 @@
-"""Running one step on in-memory objects: give it only its reads, check what it wrote, keep only that."""
+"""Running one step: give it only its reads, check what it added and returned, keep only that."""
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
-import anndata as ad
-import numpy as np
-import pandas as pd
-from fast_array_utils import types as fau
-
-from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
-from annchain._io import View, reading, taken
-from annchain._step import ALL, Declaration, declare, same_as
-from annchain.types import accepts
+from annchain._step import Declaration, same_as
+from annchain.types import ALL, Field, Target, matches, show, type_of, within
 
 
-def _validate_output(value: Any, forms: tuple[str, ...], where: str) -> None:
-    if forms and not accepts(value, forms):
-        raise TypeError(f"{where} must match {forms}")
+def _same(a: Any, b: Any) -> bool:
+    return a is b or (type(a) is type(b) and callable(getattr(a, "equals", None)) and bool(a.equals(b)))
 
 
-def _read_only(value) -> Any:
-    """``value`` shared, not copied, but read-only where it is an array; anything else is a copy."""
-    if isinstance(value, np.ndarray):
-        value = value.view()
-        value.flags.writeable = False
-    elif isinstance(value, fau.CSBase):
-        shared = copy.copy(value)  # the same arrays, index dtypes included, and the same cached flags
-        shared.data, shared.indices, shared.indptr = (_read_only(a) for a in (value.data, value.indices, value.indptr))
-        value = shared
-    elif isinstance(value, pd.DataFrame | dict | list):  # a change in place is lost rather than refused
-        value = copy.deepcopy(value)
-    return value
+def _form_problems(port: str, have: Mapping[Field, Any], forms: Mapping[Field, tuple[str, ...]]) -> list[str]:
+    return [
+        f"{port}{show(f) if f else ''} is {type(el).__name__}, expected {ids}"
+        for sel, ids in forms.items()
+        for f, el in have.items()
+        if within(f, sel) and not matches(el, ids)
+    ]
 
 
-def _check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
-    """Validate the inputs' kinds, fields and forms before preparing the step."""
-    mismatches = []
-    for name, d in decl.spec.inputs.items():
-        obj = objects[name]
-        if d.kind == "typed":
-            forms = decl._forms("accepts", name)
-            if not accepts(obj, forms):
-                mismatches.append(f"{name} is {type(obj).__name__}, expected {forms}")
+def call(decl: Declaration, values: Mapping[str, Any], targets: Mapping[str, Target]) -> dict[str, Any]:
+    """Run ``decl`` on ``values`` (input -> value), writing to ``targets``; returns the new outputs."""
+    s = decl.step
+    given: dict[str, Any] = {}
+    before: dict[str, dict[Field, Any]] = {}
+    problems: list[str] = []
+    for n, annotation in s.inputs.items():
+        value, t = values[n], type_of(annotation)
+        if not isinstance(value, annotation):
+            raise TypeError(f"{decl.label}: input {n!r} is a {t.name}, got {type(value).__name__}")
+        if t.fields is None:
+            problems += _form_problems(n, {ALL: value}, decl.accepts.get(n, {}))
+            given[n] = value
             continue
-        if (d.kind == "dataframe") != isinstance(obj, pd.DataFrame):
-            raise TypeError(f"{decl.name}: input {name!r} is a {d.kind}, got {type(obj).__name__}")
-        have = columns_of(obj) if isinstance(obj, pd.DataFrame) else fields_of(obj)
-        reads = decl.requires.get(name, ()) if decl.reads[name] == ALL else decl.reads[name]
-        if missing := [show(f) for f in reads if f not in have]:
-            raise KeyError(f"{decl.name}: input {name!r} lacks {missing}")
-        if clash := [show(f) for f in decl.writes.get(name, ()) if f in have]:
-            raise ValueError(f"{decl.name} would overwrite {clash} of input {name!r}")
-        if d.kind == "anndata":
-            for f in have if decl.reads[name] == ALL else reads:
-                forms = decl._forms("accepts", name, f)
-                if not forms or accepts(value := get(obj, f), forms):
-                    continue
-                mismatches.append(f"{name}.{show(f)} is {type(value).__name__}, expected {forms}")
-    if mismatches:
-        raise TypeError(f"{decl.label}: {'; '.join(mismatches)}")
+        have = t.fields.fields(value)
+        if missing := [show(f) for f in decl.reads[n] if f != ALL and not any(within(h, f) for h in have)]:
+            raise KeyError(f"{decl.label}: input {n!r} lacks {missing}")
+        if clash := [show(w) for w in decl.writes.get(n, ()) if any(within(h, w) or within(w, h) for h in have)]:
+            raise ValueError(f"{decl.label} would overwrite {clash} of input {n!r}")
+        problems += _form_problems(n, have, decl.accepts.get(n, {}))
+        given[n] = t.fields.select(value, decl.reads[n])
+        before[n] = t.fields.fields(given[n])
+    if problems:
+        raise TypeError(f"{decl.label}: {'; '.join(problems)}")
 
-
-def call(decl: Declaration, objects: Mapping[str, Any]):
-    """Run a step, check its outputs, and apply the validated field additions."""
-    _check_inputs(decl, objects)
-    chosen = decl.implementation
-
-    def prepare(name, obj):
-        if decl.spec.inputs[name].kind == "typed":
-            return obj
-
-        reads = decl.reads[name]
-        if isinstance(obj, pd.DataFrame):
-            return obj.copy() if reads == ALL else obj[[c for (c,) in reads]].copy()
-        if reads == ALL and obj.raw is not None:
-            raise ValueError(RAW_ERROR)
-
-        if reads == ALL:
-            try:
-                return obj.copy()
-            except NotImplementedError as error:
-                raise TypeError(
-                    f"{decl.name}: whole-object reads need a copyable AnnData; use field reads for backed arrays"
-                ) from error
-        out = ad.AnnData(obs=pd.DataFrame(index=obj.obs_names), var=pd.DataFrame(index=obj.var_names))
-        for f in reads:
-            put(out, f, _read_only(get(obj, f)))
-        return out
-
-    def check_output(name, f, value):
-        _validate_output(value, decl._forms("produces", name, f), f"{decl.label}: {name}.{show(f)}")
-
-    inputs = {n: prepare(n, objects[n]) for n in decl.spec.inputs}
-    given: dict[str, dict[Field, Any]] = {}
-    for name, obj in inputs.items():
-        if isinstance(obj, ad.AnnData):
-            elements = given[name] = {}
-            for f in fields_of(obj):
-                value = get(obj, f)
-                elements[f] = value.copy() if f[0] in ("obs", "var") else value
-    with reading():  # a lazy input is read inside the step
-        result = chosen.fn(**inputs, **decl.params)
+    result = decl.impl.fn(*given.values(), **(decl.params | dict(targets)))
 
     added: dict[str, dict[Field, Any]] = {}
-    for name, elements in given.items():
-        obj, before, writes = inputs[name], objects[name], decl.writes.get(name, [])
-        have = fields_of(obj)
-        if removed := sorted(map(show, elements.keys() - have)):
-            raise ValueError(f"{decl.name} removed {removed} of {name!r}, which it read; a step only adds fields")
-        extra, absent = have.difference(elements, writes), set(writes) - have
+    for n, old in before.items():
+        now = type_of(s.inputs[n]).fields.fields(given[n])  # type: ignore[union-attr]
+        writes = decl.writes.get(n, ())
+        if removed := sorted(map(show, old.keys() - now.keys())):
+            raise ValueError(f"{decl.label} removed {removed} of {n!r}, which it read; a step only adds fields")
+        extra = sorted(show(f) for f in now.keys() - old.keys() if not any(within(f, w) for w in writes))
+        absent = sorted(show(w) for w in writes if not any(within(f, w) for f in now))
         if extra or absent:
-            raise ValueError(
-                f"{decl.name}: wrote undeclared {sorted(map(show, extra))}, did not write {sorted(map(show, absent))}"
-            )
-        if not (obj.obs_names.equals(before.obs_names) and obj.var_names.equals(before.var_names)):
-            raise ValueError(
-                f"{decl.name} changed the obs or var names of {name!r}; a step adds fields, select reshapes"
-            )
-        replaced = []
-        for f, value in elements.items():
-            now = get(obj, f)
-            same = now.equals(value) if isinstance(value, pd.Series) else now is value
-            if not same:
-                replaced.append(show(f))
-        if replaced:
-            raise ValueError(
-                f"{decl.name} replaced {sorted(replaced)} of {name!r}, which it read; a step only adds fields"
-            )
-        if writes:
-            added[name] = {f: get(obj, f) for f in writes}
-            for f, value in added[name].items():
-                check_output(name, f, value)
+            raise ValueError(f"{decl.label}: wrote undeclared {extra}, did not write {absent}")
+        if replaced := sorted(show(f) for f in old if not _same(now[f], old[f])):
+            raise ValueError(f"{decl.label} replaced {replaced} of {n!r}, which it read; a step only adds fields")
+        added[n] = {f: now[f] for f in now.keys() - old.keys()}
+        problems += _form_problems(n, added[n], decl.produces.get(n, {}))
 
     names = list(decl.new)
     if not names and result is not None:
-        raise ValueError(f"{decl.name} returned a {type(result).__name__}; it declares no new outputs")
-    new = {} if not names else ({names[0]: result} if len(names) == 1 else dict(result or {}))
-    if undeclared := sorted(set(new) - set(names)):
-        raise ValueError(f"{decl.name} returned undeclared outputs {undeclared}; its new outputs are {names}")
-    for name, (kind, fields) in decl.new.items():
-        obj = new.get(name)
-        if kind == "typed":
-            forms = decl._forms("produces", name)
-            if not accepts(obj, forms):
-                raise TypeError(f"{decl.name}: output {name!r} must match {forms}")
+        raise ValueError(f"{decl.label} returned a {type(result).__name__}; it declares no new outputs")
+    new = {} if not names else {names[0]: result} if len(names) == 1 else dict(result or {})
+    if set(new) != set(names):
+        raise ValueError(f"{decl.label} returned the outputs {sorted(new)}; it declares {names}")
+    for o, (cls, fields) in decl.new.items():
+        value, t = new[o], type_of(cls)
+        if not isinstance(value, cls):
+            raise TypeError(f"{decl.label}: output {o!r} is a {t.name}, got {type(value).__name__}")
+        if t.fields is None:
+            problems += _form_problems(o, {ALL: value}, decl.produces.get(o, {}))
             continue
-        if (kind == "dataframe") != isinstance(obj, pd.DataFrame) or (kind == "anndata") != isinstance(obj, ad.AnnData):
-            raise TypeError(f"{decl.name}: output {name!r} is a {kind}, got {type(obj).__name__}")
-        want = fields_of(objects[fields.name]) if isinstance(fields, same_as) else set(fields)
-        have = columns_of(obj) if kind == "dataframe" else fields_of(obj)
-        if kind == "anndata":
-            for f in have:
-                check_output(name, f, get(obj, f))
-        if have != want:
+        have = t.fields.fields(value)
+        if isinstance(fields, same_as):
+            want = type_of(s.inputs[fields.name]).fields.fields(values[fields.name]).keys()  # type: ignore[union-attr]
+            undeclared, lacking = have.keys() - want, want - have.keys()
+        elif ALL in fields:
+            undeclared, lacking = set(), set()
+        else:
+            undeclared = {h for h in have if not any(within(h, f) for f in fields)}
+            lacking = {f for f in fields if not any(within(h, f) for h in have)}
+        if undeclared or lacking:
             raise ValueError(
-                f"{decl.name}: output {name!r} has {sorted(map(show, have - want))} undeclared, "
-                f"lacks {sorted(map(show, want - have))}"
+                f"{decl.label}: output {o!r} has {sorted(map(show, undeclared))} undeclared, "
+                f"lacks {sorted(map(show, lacking))}"
             )
-    for name, fields in added.items():
-        for f, value in fields.items():
-            put(objects[name], f, value)
+        problems += _form_problems(o, have, decl.produces.get(o, {}))
+    if problems:
+        raise TypeError(f"{decl.label}: {'; '.join(problems)}")
+    for n, fields in added.items():
+        for f, element in fields.items():
+            type_of(s.inputs[n]).fields.put(values[n], f, element)  # type: ignore[union-attr]
     return new
-
-
-def apply(fn, objects: Mapping[str, Any], params: Mapping[str, Any]):
-    """Apply a step to in-memory objects.
-
-    A step called directly on in-memory objects: added fields go into them (like scanpy), new outputs are returned
-    (one object, or a dict for several, or ``None``).
-    """
-    decl = declare(fn, params)
-    decl = decl.for_impl(decl.spec.main.name)  # a direct call runs the decorated function
-    if missing := [n for n in decl.spec.inputs if n not in objects]:
-        raise TypeError(f"{decl.name} needs the inputs {missing}")
-    new = call(decl, objects)
-    return None if not new else next(iter(new.values())) if len(new) == 1 else new
-
-
-def run_step(
-    fn,
-    inputs: Mapping[str, View | str | Path | list[str | Path] | Mapping[str, Any]],
-    outputs: Mapping[str, str | Path],
-    params: Mapping[str, Any],
-    *,
-    impl: str | None = None,
-) -> None:
-    """Run a one-step plan with a fresh target for each declared output.
-
-    AnnData inputs can be views, paths, or lists of base and overlay paths. A typed input's path reaches the step
-    as an ``annchain:path-reference``.
-    """
-    from annchain._plan import Plan, PlanStep
-
-    decl = declare(fn, params).for_impl(impl)
-    names = (*decl.writes, *decl.new)
-    if missing := [name for name in names if name not in outputs]:
-        raise TypeError(f"{decl.name}: give an output path for {missing}")
-    if existing := [str(outputs[name]) for name in names if taken(outputs[name])]:
-        raise FileExistsError(f"{decl.name}: {existing} exist; outputs are written once")
-
-    sources: dict[str, Any] = {}
-    for name in decl.spec.inputs:
-        src = inputs[name]
-        if isinstance(src, View):
-            src = [src.base, *src.stores]
-        if not (isinstance(src, str | Path) or (isinstance(src, list) and all(isinstance(p, str | Path) for p in src))):
-            raise TypeError(f"{decl.name}: input {name!r} needs a store path, [base, *stores] or a View")
-        sources[name] = src
-    step = PlanStep(fn, inputs={name: name for name in sources}, impl=impl)
-    step.params.update(params)
-    plan = Plan(sources, [step], {name: outputs[name] for name in names if name in decl.new or decl.writes[name]})
-    decls, objs = plan._checked(bound=[decl])
-    record = decl.to_json() | {"implementation": decl.implementation.name}
-    plan._execute(decls, objs, record, project_tables=True)

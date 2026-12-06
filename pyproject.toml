@@ -5,7 +5,7 @@ requires = [ "hatchling" ]
 [project]
 name = "annchain"
 version = "0.0.1"
-description = "Chained steps on AnnData that declare the fields they read and write, and write only those"
+description = "Chained steps that declare the fields they read and write"
 readme = "README.md"
 license = { file = "LICENSE" }
 maintainers = [
@@ -24,18 +24,12 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "anndata>=0.13",
-  "dask[array]>=2026.11",
   "fast-array-utils>=1.5.1",
-  "h5py",
   "numpy",
-  "pandas",
   "pyyaml",
-  "scipy",
   # for debug logging (referenced from the issue template)
   "session-info2",
   "zarr>=3.1.4",
-  "zarrs",
 ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://annchain.readthedocs.io/"
@@ -50,6 +44,7 @@ dev = [
 test = [
   "coverage>=7.10",
   "pytest",
+  "scipy",
 ]
 doc = [
   "ipykernel",
@@ -62,7 +57,6 @@ doc = [
 ]
 typecheck = [
   "mypy",
-  "pandas-stubs",
   "scipy-stubs",
   "types-pyyaml",
 ]
@@ -82,12 +76,8 @@ envs.hatch-check-code.scripts.lint-fix = "prek run -a --no-group=format --no-gro
 envs.hatch-check-fmt.dependencies = [ "prek" ]
 envs.hatch-check-fmt.scripts.format-check = "echo 'try `hatch check fmt --fix`'; false"
 envs.hatch-check-fmt.scripts.format-fix = "prek run -a --group=format --no-group=typecheck"
-envs.hatch-check-types.extra-dependencies = [
-  "annchain-anndata @ git+https://github.com/theislab/annchain-anndata.git",
-]
 envs.hatch-check-types.scripts.check = [ "mypy" ]
 envs.hatch-check-types.dependency-groups = [ "typecheck", "test" ]
-envs.hatch-test.extra-dependencies = [ "annchain-anndata @ git+https://github.com/theislab/annchain-anndata.git" ]
 envs.hatch-test.matrix = [
   # Test the lowest and highest supported Python versions with normal deps
   { deps = [ "stable" ], python = [ "3.12", "3.14" ] },
@@ -141,7 +131,6 @@ lint.pydocstyle.convention = "numpy"
 
 [tool.mypy]
 files = [ "src", "tests" ]
-overrides = [ { module = [ "h5py", "scanpy", "scanpy.*", "sklearn", "sklearn.*" ], ignore_missing_imports = true } ]
 
 [tool.pytest]
 addopts = [
@@ -149,9 +138,9 @@ addopts = [
 ]
 filterwarnings = [
   "error",
-  "ignore::pandas.errors.Pandas4Warning",                                           # anndata sets a deprecated pandas option
   "ignore:Consolidated metadata is currently not part:zarr.errors.ZarrUserWarning", # zarr's v3 spec note
 ]
+pythonpath = [ "tests" ]
 strict = true
 testpaths = [ "tests" ]
 
