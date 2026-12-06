@@ -81,11 +81,11 @@
 
 ## AnnData analysis steps
 
-The `annchain-anndata` package (theislab/annchain-anndata) adds these through the `annchain.steps` entry points.
+The `annchain-extra` package (theislab/annchain-extra) adds these through the `annchain.steps` entry points.
 
 ```{eval-rst}
-.. module:: annchain_anndata
-.. currentmodule:: annchain_anndata
+.. module:: annchain_extra
+.. currentmodule:: annchain_extra
 
 .. autosummary::
     :toctree: generated

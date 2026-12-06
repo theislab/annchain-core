@@ -2,10 +2,10 @@
 
 A step declares the fields it reads and adds; the engine gives it only those, read-only, and keeps only what it
 declared. AnnData’s load, write, select, sort and concat are in `annchain.anndata`; the analysis steps are the
-`annchain-anndata` package.
+`annchain-extra` package.
 
 ```python
-from annchain_anndata import add_mask, add_pca, add_split_labels
+from annchain_extra import add_mask, add_pca, add_split_labels
 
 # in memory, like scanpy: added to the AnnData, checked
 add_split_labels(adata, group_by=["drug"], shared={"drug": "control"}, out=["obs", "split"])

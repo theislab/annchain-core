@@ -21,7 +21,7 @@ Chained steps that declare the fields they read and write, checked as a whole be
 
 Types are registered: `annchain.anndata` makes AnnData a type whose fields are JSON lists (`[obsm, pca]`,
 `[layers, null]` for X), with its load, write, select, sort and concat steps. Analysis steps are plugins, such as
-`annchain-anndata`.
+`annchain-extra`.
 
 ```bash
 annchain chain --input cells=data/cells.zarr \
@@ -43,9 +43,9 @@ in particular, the [API documentation][].
 
 <!-- TODO  - replace dev version with PyPI version once released -->
 Add `git+https://github.com/theislab/annchain.git` to your dependencies.
-The AnnData analysis steps (`anndata:add_pca`, `anndata:add_split_labels` and others) are the `annchain-anndata`
+The AnnData analysis steps (`anndata:add_pca`, `anndata:add_split_labels` and others) are the `annchain-extra`
 package:
-`annchain-anndata @ git+https://github.com/theislab/annchain-anndata.git`.
+`annchain-extra @ git+https://github.com/theislab/annchain-extra.git`.
 
 For more details, see the [installation][] section in the docs.
 

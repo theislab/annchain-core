@@ -13,7 +13,7 @@ workflows that are checked as a whole before anything runs. One declaration serv
 and Nextflow.
 
 In scope: data to data, through registered types (AnnData is `annchain.anndata`; its analysis steps are the
-`annchain-anndata` plugin). Out of scope, as the project’s own commands reading annchain outputs: **training** (writes model folders) and
+`annchain-extra` plugin). Out of scope, as the project’s own commands reading annchain outputs: **training** (writes model folders) and
 **plots and reports**.
 
 ## 2. Types, fields and forms
@@ -124,7 +124,7 @@ into its model folder.
 
 ## 5. AnnData steps
 
-`load`, `write`, `select`, `sort` and `concat` are in `annchain.anndata`; the others are the `annchain-anndata`
+`load`, `write`, `select`, `sort` and `concat` are in `annchain.anndata`; the others are the `annchain-extra`
 package:
 
   | step                                     | does                                                                                                                                                                                                                                                                                              |
@@ -230,9 +230,9 @@ working directory: every file a plan reads is named in its inputs.
 
 ```python
 import annchain
-import annchain_anndata
+import annchain_extra
 
-annchain_anndata.add_pca(adata, use=["layers", None], out=["obsm", "pca"])  # in memory, checked
+annchain_extra.add_pca(adata, use=["layers", None], out=["obsm", "pca"])  # in memory, checked
 plan = annchain.Plan.load("chain.yml")
 plan.check()
 plan.run()
@@ -259,7 +259,7 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
 - **Caching**: bases and stores are written once and never modified, so Nextflow's default cache keys are safe; no content hashing of
   large zarr stores.
 - **Environments**: the core depends on anndata and its I/O (numpy, scipy, pandas, dask, zarr, h5py) and pyyaml, so it
-  installs in every model's environment; the analysis steps (scanpy, scikit-learn) are the `annchain-anndata`
+  installs in every model's environment; the analysis steps (scanpy, scikit-learn) are the `annchain-extra`
   package. A plan whose
   steps need another environment (e.g. scConcept's pinned torch) runs there.
 - Generating the Nextflow workflow from `chain.yml` (as Viash generates modules from a config) is worth it only once

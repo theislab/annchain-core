@@ -17,12 +17,12 @@ and this project adheres to [Semantic Versioning][].
   `outputs` its fields, `check` its parameter checks. Step names are namespaced
   (`package:name`) and found through the `annchain.steps` entry points.
 - Implementations (`@annchain.implementation(step, name=, accepts=, produces=)`) declare the forms they take and make
-  per field (`annchain.types`: in-memory, dask and backed forms; `register_form` for more); a plan picks one with
+  per field (`annchain:*` in-memory, dask and backed forms; `register_form` for more); a plan picks one with
   `impl:`. The planner checks every handoff, and the engine checks the values.
-- Types are Python classes registered with `register_type(cls, name=, fields=)` (and the `annchain.types` entry
-  points). `Fields` (`parse`, `fields`, `select`, `put`) is the only type protocol; a step gets only the fields it
-  reads, arrays shared read-only. Fields are tuple paths and a prefix holds what is under it. Other classes are opaque,
-  passed whole. Collections of a fielded type are registered explicitly with `Collection`.
+- Types are Python classes registered with `register_type(cls, name=, access=)` (and the `annchain.types` entry
+  points). `annchain.fields.FieldAccess` (`parse`, `fields`, `select`, `put`) is the only type protocol; a step gets
+  only the fields it reads, arrays shared read-only. Fields are tuple paths and a prefix holds what is under it. Other
+  classes are opaque, passed whole. Collections of a fielded type are registered explicitly with `Collection`.
 - Load steps read `PathReference` inputs; their `stored=` hook gives their fields and forms at check time. Write steps
   take `Target` parameters: a target is written once, and a plan's targets are published together once every step has
   run.
@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning][].
   chain is checked before any plan runs. Reruns and provenance are the workflow's (`annchain chain --plan` per task,
   `--input` / `--target` for staged files).
 - The `annchain` command: `decl`, `check`, `chain` (from a file or inline) and `list`.
-- AnnData is the separate `annchain-anndata` package: the `anndata:anndata` type and its fields (`anndata.acc` JSON
-  lists), `anndata:load` (each field in memory, lazy or backed) and `anndata:write`, and the steps `select`, `sort`,
-  `concat`, `materialize`, `add_materialized`, `add_split_labels`, `add_mask`, `add_normalized` and `add_pca`
-  (scanpy), `add_zscore` (scikit-learn) and `add_whitening`. The core depends on neither anndata, pandas nor scanpy.
+- `annchain.anndata`: the `anndata:anndata` type and its fields (JSON lists), `anndata:load` (each field in memory,
+  lazy or backed), `anndata:write`, `anndata:select`, `anndata:sort` and `anndata:concat`. The analysis steps
+  (`materialize`, `add_materialized`, `add_split_labels`, `add_mask`, `add_normalized` and `add_pca` (scanpy),
+  `add_zscore` (scikit-learn), `add_whitening`) and `zarrs` implementations of load and write are the separate
+  `annchain-extra` package.

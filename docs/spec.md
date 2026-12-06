@@ -16,7 +16,7 @@ fast-array-utils and dask. Where this document leaves something to those librari
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Section 9.2 is not normative.
 Appendix A lists the choices this draft makes.
 
-What this document says about AnnData is `annchain.anndata`’s; its analysis steps are the `annchain-anndata`
+What this document says about AnnData is `annchain.anndata`’s; its analysis steps are the `annchain-extra`
 package’s.
 
 ## 2. Terms

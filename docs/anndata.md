@@ -10,7 +10,9 @@ the steps that load, write and reshape AnnData:
 - `anndata:concat`: a dict of AnnData stacked along obs, a label column naming each row's member.
 
 Analysis steps (`anndata:add_pca`, `anndata:add_split_labels` and others) are the
-[annchain-anndata](https://github.com/theislab/annchain-anndata) package.
+[annchain-extra](https://github.com/theislab/annchain-extra) package. It also adds `zarrs` implementations of
+`anndata:load` and `anndata:write`, which read and write with the zarrs codec pipeline; with it installed, a plan names
+the implementation of each load and write (`impl: anndata` or `impl: zarrs`).
 
 ## Load and write
 
