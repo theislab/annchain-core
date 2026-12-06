@@ -147,10 +147,9 @@ class Plan:
     @classmethod
     def load(cls, path: str | Path) -> Plan:
         """A plan from YAML; relative paths are relative to the file. A file of several plans is a :class:`Chain`."""
-        d = yaml.safe_load(Path(path).read_text())
-        if "plans" in d:
+        if "plans" in yaml.safe_load(Path(path).read_text()):
             raise ValueError(f"{path} holds several plans; load it with annchain.Chain.load")
-        return cls.from_dict(d, Path(path).parent)
+        return Chain.load(path).plans["main"]
 
     def to_dict(self, relative_to: str | Path | None = None) -> dict:
         """The plan as plain data; paths absolute, or relative to ``relative_to``."""
@@ -167,7 +166,7 @@ class Plan:
 
     def to_yaml(self, path: str | Path) -> None:
         """Write the plan to ``path``, its paths relative to the file."""
-        Path(path).write_text(yaml.safe_dump(self.to_dict(relative_to=Path(path).parent), sort_keys=False))
+        _write_yaml(path, self.to_dict(relative_to=Path(path).parent))
 
     def check(self) -> list[Declaration]:
         """Check the whole plan from metadata and declarations, reading no data.
@@ -324,6 +323,10 @@ def _stored(decl: Declaration, inputs: list[_Obj], pending: Mapping[Path, Known]
     return out
 
 
+def _write_yaml(path: str | Path, d: dict) -> None:
+    Path(path).write_text(yaml.safe_dump(d, sort_keys=False))
+
+
 @contextmanager
 def _staging() -> Iterator[Callable[[Path], Path]]:
     """Stage targets next to their paths; publish them all when the block succeeds, else leave nothing."""
@@ -379,9 +382,7 @@ class Chain:
         return cls({k: Plan.from_dict(p, folder) for k, p in d["plans"].items()})
 
     def to_yaml(self, path: str | Path) -> None:
-        folder = Path(path).parent
-        plans = {k: p.to_dict(relative_to=folder) for k, p in self.plans.items()}
-        Path(path).write_text(yaml.safe_dump({"plans": plans}, sort_keys=False))
+        _write_yaml(path, {"plans": {k: p.to_dict(relative_to=Path(path).parent) for k, p in self.plans.items()}})
 
     def check(self, only: str | None = None) -> dict[str, list[Declaration]]:
         """Check every plan before anything runs.
