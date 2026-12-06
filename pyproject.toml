@@ -4,7 +4,6 @@ requires = [ "hatch-vcs", "hatchling" ]
 
 [project]
 name = "annchain"
-version = "0.0.1"
 description = "Chained steps that declare the fields they read and write"
 readme = "README.md"
 license = { file = "LICENSE" }
