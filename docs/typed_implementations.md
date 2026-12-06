@@ -138,7 +138,9 @@ pass a durable reference.
 
 An async iterator also works. The plan connects the steps, and the final
 consumer pulls items through them as it iterates. Providers manage resource
-cleanup for async generators as well.
+cleanup for async generators as well: closing the last output
+(`contextlib.aclosing`, or the end of `asyncio.run`) closes every step's
+generator.
 
 Resume compares the recorded plan and input information. The user must invalidate
 existing targets after changing implementation code or its environment when the

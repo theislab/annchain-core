@@ -177,7 +177,7 @@ def test_concurrent_file_artifact_writers_cannot_clobber_one_another(tmp_path):
     assert list(tmp_path.iterdir()) == [target]
 
 
-def test_a_registered_type_keeps_its_opener_and_writer():
+def test_a_registered_type_keeps_its_writer():
     def is_int(value):
         return isinstance(value, int)
 

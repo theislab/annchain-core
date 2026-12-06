@@ -63,4 +63,4 @@ def test_an_endless_stream_flows_item_by_item_through_a_plan():
     assert asyncio.run(first(2)) == [3.5, 4.5]
     assert log[:3] == [("read", 0), ("calibrate", 0), ("check", 0.5)]  # one item at a time, through every step
     assert log[-3:] == [("read", 4), ("calibrate", 4), ("check", 4.5)]
-    assert len(log) == 15  # five readings, each visited each step once; the sensor stopped when the reader did
+    assert len(log) == 15  # five readings, each visited by each step once: nothing runs ahead of the reader

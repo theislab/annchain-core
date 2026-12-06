@@ -71,8 +71,8 @@ def add_pca(adata, *, use, out, n_comps=50, mask_var=None, mask_obs=None): ...
   arrays still on disk reach them as dask arrays from anndata's lazy reader (`anndata.experimental.read_elem_lazy`,
   chunked as stored), and they compute with tools that take dask (scanpy, fast-array-utils), not with loops of their
   own. The planner picks one load per field for all its readers (spec §6.2): a field only lazy readers read stays
-  lazy, and a dask field reaching an eager reader is computed once. Memory is then about one stored chunk per dask worker plus what the step keeps, so a store meant to be
-  streamed is written in small row chunks. Reads go through zarrs' codec pipeline, which reads only the chunks a slice
+  lazy, and a dask field reaching an eager reader is computed once. Memory is then about one stored chunk per dask
+  worker plus what the step keeps, so a store meant to be streamed is written in small row chunks. Reads go through zarrs' codec pipeline, which reads only the chunks a slice
   needs. `add_pca` is scanpy's PCA (`svd_solver="covariance_eigh"`), in memory and on dask alike.
 - **Names are flat and say what kind of step it is**:
   - `add_*` only adds fields: `add_split_labels`, `add_mask`, `add_pca`, `add_zscore`, `add_whitening`,
