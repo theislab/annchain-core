@@ -175,3 +175,13 @@ def test_concurrent_file_artifact_writers_cannot_clobber_one_another(tmp_path):
     assert sum(isinstance(future.exception(), FileExistsError) for future in futures) == 1
     assert target.read_text() in ("1", "2")
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_a_registered_type_keeps_its_opener_and_writer():
+    def is_int(value):
+        return isinstance(value, int)
+
+    name = register_type("artifact-tests:owned", is_int, writer=write_json)
+    with pytest.raises(ValueError, match="already registered"):
+        register_type(name, is_int, writer=write_bundle)
+    assert register_type(name, is_int, writer=write_json) == name  # re-importing the same module is fine

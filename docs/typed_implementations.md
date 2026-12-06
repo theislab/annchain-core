@@ -72,10 +72,11 @@ eager fields. Whole-object reads can use Dask but require a copyable AnnData.
 ## Registered ports and Zarr sources
 
 Register an application type with a namespaced ID and a predicate that checks
-the value without loading its payload. Use `port(type_id)` for a named object
+the value without loading its payload. Use `typed(type_id)` for a named object
 passed directly between steps. For example, a provider can register the format
 of its sorted-run manifest and declare it as an output on one step and an input
-on the next. A port can list several type IDs, and each implementation can
+on the next. `port()` is an alias for `typed()`. A typed port can list several
+type IDs, and each implementation can
 narrow those types with an entry such as `accepts={"runs": RUNS_TYPE}`.
 
 A type may also register an `opener(path)`. The built-in Zarr openers use
@@ -112,12 +113,14 @@ fingerprints for typed artifacts are outside this prototype.
 
 ## Writing and lifetime
 
-Plan validation rejects a `write:` target if the selected implementation may
-produce a lazy or on-disk field, even when it may also produce an eager value.
-This includes whole-object and catch-all targets. Select an eager implementation,
-write the output of an explicit materialization step, or omit the field from
-`write:`. Standalone execution uses the same policy. Both check actual values
-before writing, including lazy arrays nested in `uns` mappings, lists or tuples.
+AnnData writes fields to Zarr. This includes Dask arrays, which AnnData
+computes when it writes the target. The planner checks that a whole typed
+artifact has a registered writer. AnnData checks field values during the
+staged write, and a failure rolls back the plan’s targets.
+
+AnnData can silently coerce unsupported items in a list or tuple in `uns`.
+The engine checks those items using AnnData’s private writer lookup, isolated
+in `annchain._compat`. The check is internal.
 
 Lazy graphs may borrow read-only data. Keep their sources readable and unchanged
 through their last consumer. A caller that keeps a lazy value returned by
@@ -132,6 +135,10 @@ can serve one consumer. For multiple consumers, return a wrapper that creates
 a fresh generator for each iteration. The provider owns block validation and
 resource cleanup. To hand off between plans, write the blocks to a store and
 pass a durable reference.
+
+An async iterator also works. The plan connects the steps, and the final
+consumer pulls items through them as it iterates. Providers manage resource
+cleanup for async generators as well.
 
 Resume compares the recorded plan and input information. The user must invalidate
 existing targets after changing implementation code or its environment when the

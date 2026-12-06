@@ -63,8 +63,8 @@ class dataframe:
 
 
 @dataclass(frozen=True)
-class port:
-    """A named value with a registered type, such as a Zarr group."""
+class typed:
+    """An input or output passed whole: a value of one of the registered forms ``type``, such as a Zarr group."""
 
     type: str | tuple[str, ...]
     reads: tuple = ()
@@ -73,6 +73,10 @@ class port:
     @property
     def types(self):
         return (self.type,) if isinstance(self.type, str) else self.type
+
+
+port = typed
+"""Alias of :class:`typed`."""
 
 
 @dataclass(frozen=True)
@@ -112,8 +116,8 @@ def register_implementation(step, *, accepts=None, produces=None):
 class Spec:
     name: str
     fn: Callable
-    inputs: dict[str, anndata | dataframe | port]
-    outputs: dict[str, anndata | dataframe | port]
+    inputs: dict[str, anndata | dataframe | typed]
+    outputs: dict[str, anndata | dataframe | typed]
     check: Callable[[dict[str, Any]], None] | None = None
     reference: Implementation | None = None
     alternatives: dict[str, Implementation] = field(default_factory=dict)
@@ -162,7 +166,7 @@ class Declaration:
                 raise ValueError(f"{label}: unknown {direction} ports {sorted(map(repr, extra))}")
             resolved: dict[str, dict[Field | None, tuple[str, ...]]] = {}
             for port_name, contract in ports.items():
-                if isinstance(contract, port):
+                if isinstance(contract, typed):
                     forms = _type_ids(requested.get(port_name, contract.types), f"{label}: {direction} {port_name}")
                     if not set(forms) <= set(_type_ids(contract.types, f"{label}: port {port_name}")):
                         raise ValueError(f"{label}: port {port_name!r} must use a subset of {contract.types}")
@@ -384,7 +388,7 @@ def declare(fn: str | Callable, params: Mapping[str, Any]) -> Declaration:
         n: (
             d.kind,
             d.types
-            if isinstance(d, port)
+            if isinstance(d, typed)
             else resolve(getattr(d, "fields" if d.kind == "anndata" else "columns"), conv[d.kind]),
         )
         for n, d in spec.outputs.items()

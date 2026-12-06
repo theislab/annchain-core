@@ -10,12 +10,12 @@ from typing import Any
 import anndata as ad
 import numpy as np
 import pandas as pd
-import scipy.sparse as sp
+from fast_array_utils import types as fau
 
 from annchain._fields import RAW_ERROR, Field, columns_of, fields_of, get, put, show
-from annchain._io import View, reading
+from annchain._io import View, reading, taken
 from annchain._step import ALL, Declaration, declare, same_as
-from annchain.types import CPU_ARRAYS, DASK_FORMS, accepts, is_lazy, is_typed_source
+from annchain.types import DASK_FORMS, accepts, field_satisfies, is_lazy, is_typed_source
 
 
 def _read_only(value) -> Any:
@@ -23,7 +23,7 @@ def _read_only(value) -> Any:
     if isinstance(value, np.ndarray):
         value = value.view()
         value.flags.writeable = False
-    elif isinstance(value, sp.csr_matrix | sp.csc_matrix | sp.csr_array | sp.csc_array):
+    elif isinstance(value, fau.CSBase):
         shared = copy.copy(value)  # the same arrays, index dtypes included, and the same cached flags
         shared.data, shared.indices, shared.indptr = (_read_only(a) for a in (value.data, value.indices, value.indptr))
         value = shared
@@ -65,9 +65,7 @@ def _check_inputs(decl: Declaration, objects: Mapping[str, Any]) -> None:
                 forms = decl._forms("accepts", name, f)
                 if not forms or accepts(value := get(obj, f), forms):
                     continue
-                if accepts(value, DASK_FORMS) and accepts(
-                    value._meta, tuple(form for form in forms if form in CPU_ARRAYS)
-                ):
+                if accepts(value, tuple(form for form in DASK_FORMS if field_satisfies(form, forms))):
                     continue
                 mismatches.append(f"{name}.{show(f)} is {type(value).__name__}, expected {forms}")
     if mismatches:
@@ -234,7 +232,7 @@ def run_step(
     names = (*decl.writes, *decl.new)
     if missing := [name for name in names if name not in outputs]:
         raise TypeError(f"{decl.name}: give an output path for {missing}")
-    if existing := [str(path) for name in names if (path := Path(outputs[name])).exists() or path.is_symlink()]:
+    if existing := [str(outputs[name]) for name in names if taken(outputs[name])]:
         raise FileExistsError(f"{decl.name}: {existing} exist; outputs are written once")
 
     sources: dict[str, Any] = {}
@@ -247,6 +245,12 @@ def run_step(
             if not isinstance(src, str | Path) or len(forms) != 1:
                 raise ValueError(f"{decl.name}: input {name!r} needs a type and path; accepted types are {forms}")
             src = {"type": forms[0], "path": str(src)}
+        if not (
+            isinstance(src, str | Path)
+            or (isinstance(src, list) and all(isinstance(path, str | Path) for path in src))
+            or is_typed_source(src)
+        ):
+            raise TypeError(f"{decl.name}: input {name!r} needs a store path, [base, *stores] or a View")
         sources[name] = src
     step = PlanStep(fn, inputs={name: name for name in sources}, impl=impl)
     step.params.update(params)
