@@ -92,8 +92,8 @@ def load(source: BagPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
 
 @implementation(load, name="json", accepts={}, produces={"bag": {ALL_FIELDS: "annchain:numpy"}})
 def _load(source, *, fields):
-    d = {tuple(k.split("/")): np.asarray(v) for p in source.paths for k, v in json.loads(p.read_text()).items()}
-    return Bag({k: v for k, v in d.items() if field_is_under_any(k, fields)})
+    d = BagPathsFieldHandler().fields(source)
+    return Bag({k: np.asarray(v) for k, v in d.items() if field_is_under_any(k, fields)})
 
 
 @step("tests:save", default="json", reads={"bag": ["fields"]})
