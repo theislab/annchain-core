@@ -248,6 +248,10 @@ def _takes_bag(bag: Bag): ...
             r"\['impl'\] name what a plan step binds",
         ),
         (lambda: implementation(double, name="y", accepts={}, produces={})(lambda b: None), r"\(bag, \*, src, out\)"),
+        (
+            lambda: step("tests:computed", default="y", reads={"bag": [lambda p: [["a"]]]})(_takes_bag),
+            r"reads names fields by parameter names, template lists or ALL_FIELDS, not <function",
+        ),
     ],
 )
 def test_a_declaration_is_checked(declare_it, message):

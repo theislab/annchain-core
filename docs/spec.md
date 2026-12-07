@@ -168,11 +168,10 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
     parameter annotated `list[...]` or `tuple[...]` (`X | None` counts as `X`) holds several fields and arrives as a
     tuple of them; any other, bare `list` and unannotated included, holds one field. `None` names none;
   - a template list formatted with the bound parameters (`["varm", "{out[1]}"]`);
-  - a callable taking the bound parameters and returning fields in the type's notation, which are then parsed;
   - or `ALL_FIELDS`.
 
-  A parameter that names fields only through a callable, such as a list of column names, is not a field parameter
-  and arrives as given. Naming an opaque input in `reads` or `writes` MUST be refused.
+  Any other entry, a callable included, MUST be refused: every field a step touches follows from a field parameter
+  or a template. Naming an opaque input in `reads` or `writes` MUST be refused.
 
 - `outputs` are **new outputs**, by name: an opaque class; `(class, fields)` for a fielded class, its fields given as in
   `reads`; or `same_fields_as(input)`, a new object with exactly the fields the step reads of that input. A new output
