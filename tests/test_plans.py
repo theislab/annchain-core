@@ -458,3 +458,13 @@ def test_a_field_written_in_unknown_forms_is_checked_when_its_reader_runs(bag):
         bag["b",] = bag["a",] * 2
 
     Plan({"bag": bag}, [{"step": unsaid, "inputs": {"bag": "bag"}}, double_step(["b"], ["c"])]).check()
+
+
+def test_a_target_holds_only_the_fields_written_even_of_an_object_seen_only_when_read(stored, tmp_path):
+    first = Plan(
+        {"raw": InputPaths(stored)},
+        [{"step": load_unseen, "inputs": {"source": "raw"}}, save_step(tmp_path / "a.json", [["a"]])],
+    )
+    later = Plan({"a": InputPaths(tmp_path / "a.json")}, [load_step("a"), double_step(["m", "x"], ["c"])])
+    with pytest.raises(PlanError, match=r"plan 'later': step 2 .*reads \['\[m, x\]'\]"):
+        Chain({"first": first, "later": later}).check()

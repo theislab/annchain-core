@@ -326,8 +326,9 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
 
 
 def _expand(reads: tuple[Field, ...], obj: _Obj) -> list[Field]:
-    """The fields of ``obj`` that ``reads`` take."""
-    return [h for h in obj.fields if field_is_under_any(h, reads)]
+    """The fields of ``obj`` that ``reads`` take; of an object whose fields are unknown, also ``reads`` themselves."""
+    known = [h for h in obj.fields if field_is_under_any(h, reads)]
+    return known + [r for r in reads if r not in known] if ALL_FIELDS in obj.fields else known
 
 
 def _stored(decl: BoundStep, inputs: list[_Obj], pending: Mapping[Path, Known]) -> Known | None:
