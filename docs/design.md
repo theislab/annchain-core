@@ -80,7 +80,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs): ...
   a parameter annotated `list[Field]`), a template list formatted with the parameters (`["varm", "{out[1]}"]`), or
   `ALL_FIELDS`; never a callable, so every field a step touches follows from its parameters as written.
 - **Parameters**: defaults come from the signature, unknown names are refused, field-valued ones are parsed by the
-  input's type before formatting. `validate_params` gets them and raises on a bad combination (a mask of the wrong axis) before
+  input's type before formatting: those `reads` or `writes` name, and those annotated `Field` or `list[Field]`. `validate_params` gets them and raises on a bad combination (a mask of the wrong axis) before
   any data is read.
 - **Implementations** do the work: `@implementation(step, name=..., accepts=..., produces=...)`, the step's parameters
   without their defaults. `accepts` and `produces` are required, per input and field or for the whole value (`{}` for

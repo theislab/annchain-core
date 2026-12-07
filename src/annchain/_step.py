@@ -130,6 +130,16 @@ class Step:
         return tuple(p.name for p in self._params if self._annotation(p.name) is OutputPath)
 
     @functools.cached_property
+    def typed_as_fields(self) -> tuple[str, ...]:
+        """Parameters annotated ``Field``, ``Field | None`` or ``list[Field]``: parsed as fields of the fielded input."""
+        return tuple(
+            p.name
+            for p in self._params
+            if (a := self._annotation(p.name)) is tuple
+            or (typing.get_origin(a) is list and typing.get_args(a) == (tuple,))
+        )
+
+    @functools.cached_property
     def lists(self) -> tuple[str, ...]:
         """Parameters annotated ``list[...]`` or ``tuple[...]``: several fields."""
         return tuple(p.name for p in self._params if typing.get_origin(self._annotation(p.name)) in (list, tuple))
@@ -368,6 +378,11 @@ def bind(
     for e, fs in ((e, fs) for es, fs in entries for e in es if isinstance(e, str) and fs is not None):
         if parsers.setdefault(e, fs) is not fs:
             raise TypeError(f"{s.name}: {e} names fields of two types; give each its own parameter")
+    fielded = list(dict.fromkeys(h for a in s.inputs.values() if (h := type_of(a).handler) is not None))
+    for k in (k for k in s.typed_as_fields if k not in parsers):
+        if len(fielded) != 1:
+            raise TypeError(f"{s.name}: {k} is typed as fields, of inputs of two types; list it in reads or writes")
+        parsers[k] = fielded[0]
     by_param: dict[str, list[Field]] = {}
     for k, fs in parsers.items():
         if k not in params:

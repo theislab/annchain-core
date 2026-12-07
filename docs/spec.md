@@ -170,6 +170,10 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   Any other entry, a callable included, MUST be refused: every field a step touches follows from a field parameter
   or a template. Naming an opaque input in `reads` or `writes` MUST be refused.
 
+- A parameter annotated `Field`, `Field | None` or `list[Field]` (`Field` is `tuple`; `tuple[str, ...]` is not one)
+  is a field parameter too, read or written or not, such as a load's `lazy`: its value is parsed by the handler of the
+  step's fielded inputs. When they are of several types, the step MUST name it in `reads` or `writes` instead.
+
 - `outputs` are **new outputs**, by name: an opaque class; `(class, fields)` for a fielded class, its fields given as in
   `reads`; or `same_fields_as(input)`, a new object with exactly the fields the step reads of that input, of its class,
   or `(class, same_fields_as(input))` of another (a load's output, from its path input). That input MUST have

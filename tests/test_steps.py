@@ -7,7 +7,7 @@ from toy import Bag, BagPaths, double
 
 from annchain import InputPaths, PlanError, get_step, implementation, register_form, register_type, step
 from annchain._step import bind
-from annchain.fields import ALL_FIELDS, same_fields_as
+from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
 def test_a_direct_call_adds_the_written_field(bag):
@@ -30,6 +30,23 @@ def _union(bag: Bag | int): ...
 
 
 def _later(bag: "NotImportedYet"): ...  # type: ignore[name-defined]  # noqa: F821
+
+
+def test_a_parameter_typed_as_fields_is_parsed_without_being_read():
+    @step("tests:typed_fields", default="x", reads={"bag": ["src"]})
+    def typed(bag: Bag, *, src: Field, also: list[Field], keys: tuple[str, ...] = ()): ...
+
+    implementation(typed, name="x", accepts={}, produces={})(lambda bag, *, src, also, keys: None)
+    bound = bind(typed, {"src": ["a"], "also": [["m", "x"]], "keys": ["k"]})
+    assert (bound.params["also"], bound.params["keys"]) == ((("m", "x"),), ["k"])
+    assert bound.reads == {"bag": (("a",),)}
+
+    @step("tests:two_types", default="x")
+    def two(bag: Bag, files: BagPaths, *, also: list[Field]): ...
+
+    implementation(two, name="x", accepts={}, produces={})(lambda bag, files, *, also: None)
+    with pytest.raises(TypeError, match=r"also is typed as fields, of inputs of two types; list it in reads or writes"):
+        bind(two, {"also": [["a"]]})
 
 
 def test_step_names_are_namespaced():
