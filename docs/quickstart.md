@@ -17,8 +17,7 @@ annchain never changes a file it reads. Results go to new zarr stores next to th
 
 - A **base** is any AnnData file (zarr or `.h5ad`) with obs and var names. It is read as it is.
 - A **store** is what `anndata:write` writes for one base: some fields, with the obs and var names. A load reads
-  `[base, *stores]` as one AnnData, and refuses a store of another shape than its base; with `check_names`, also one
-  whose names are not the base's.
+  `[base, *stores]` as one AnnData, and refuses a store of another shape than its base.
 
 A written store holds the obs and var names, so it can also be a base on its own. The `data/cells.zarr` below is one.
 
