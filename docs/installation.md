@@ -43,7 +43,7 @@ it would take the older `annchain` 0.1.0 from PyPI, whose API differs.
 :sync: uv
 
 ```bash
-uv add git+https://github.com/theislab/annchain.git git+https://github.com/theislab/annchain-extra.git
+uv add git+https://github.com/theislab/annchain.git "annchain-extra[scanpy] @ git+https://github.com/theislab/annchain-extra.git"
 ```
 ::::
 
@@ -51,12 +51,14 @@ uv add git+https://github.com/theislab/annchain.git git+https://github.com/theis
 :sync: pip
 
 ```bash
-pip install git+https://github.com/theislab/annchain.git "annchain-extra @ git+https://github.com/theislab/annchain-extra.git"
+pip install git+https://github.com/theislab/annchain.git "annchain-extra[scanpy] @ git+https://github.com/theislab/annchain-extra.git"
 ```
 ::::
 :::::
 
-Without annchain-extra, annchain has no AnnData type and no steps: `annchain list` prints nothing.
+The `scanpy` extra adds scanpy and scikit-learn, which `anndata:add_normalized`, `anndata:add_pca` and
+`anndata:add_zscore` need; loading, writing, reshaping and labels work without it. Without annchain-extra, annchain has
+no AnnData type and no steps: `annchain list` prints nothing.
 
 ## Zarr writes
 

@@ -258,10 +258,11 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
   before running it.
 - **Caching**: bases and stores are written once and never modified, so Nextflow's default cache keys are safe; no content hashing of
   large zarr files.
-- **Environments**: the core depends only on fast-array-utils, numpy, pyyaml and session-info2, so it installs in
-  every model's environment. AnnData support (its type, load and write, and the analysis steps) is the `annchain-extra`
-  package, which adds anndata, pandas, dask, zarr, h5py, scanpy and scikit-learn. A plan whose steps need another
-  environment (e.g. one using scConcept, a single-cell foundation model that pins its own torch) runs there.
+- **Environments**: the core depends only on fast-array-utils, numpy, pyyaml and session-info2, so it installs in every
+  model's environment. AnnData support (its type, load and write, and the analysis steps) is the `annchain-extra`
+  package, which adds anndata, pandas, dask, zarr and h5py, and with its `scanpy` extra scanpy and scikit-learn. A plan
+  whose steps need another environment (e.g. one using scConcept, a single-cell foundation model that pins its own
+  torch) runs there.
 - Generating the Nextflow workflow from `chain.yml` (as Viash generates modules from a config) is worth it only once
   chains have many plans; until then one generic `ANNCHAIN_CHAIN` process, given `--plan` (and `--input` / `--target` for staged files), covers prep. One plan is
   one process; the steps inside it never are.
