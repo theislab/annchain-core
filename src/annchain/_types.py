@@ -96,11 +96,6 @@ def register_form(name: str, predicate: Callable[[Any], bool]) -> str:
     return name
 
 
-def matches(value: Any, forms: tuple[str, ...]) -> bool:
-    """Whether ``value`` has one of ``forms``."""
-    return any(FORMS[f](value) for f in forms)
-
-
 def forms_of(value: Any) -> tuple[str, ...]:
     """Every registered form ``value`` matches; with none, its type's name, which no step accepts (IDs have a ``:``)."""
     return tuple(name for name, m in FORMS.items() if m(value)) or (type(value).__name__,)
