@@ -145,9 +145,6 @@ class OutputPath:
 
     path: Path
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "path", Path(self.path))
-
 
 def _dask_blocks(value: Any, block_type: type | UnionType) -> bool:
     return isinstance(value, fau.DaskArray) and isinstance(value._meta, block_type)
