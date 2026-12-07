@@ -20,7 +20,7 @@ X = ("layers", None)
 FILTERED = ("layers", "filtered")
 
 
-@step("example:add_filtered", reads={"adata": [X]}, writes={"adata": [FILTERED]})
+@step("example:add_filtered", default="scipy", reads={"adata": [X]}, writes={"adata": [FILTERED]})
 def add_filtered(adata: ad.AnnData, *, min_count: float = 2):
     """X with counts below ``min_count`` set to zero, as ``layers["filtered"]``."""
 
@@ -57,8 +57,9 @@ The step’s body is only its docstring; the code is in the implementations. An 
 parameters, without their defaults. `meta` tells dask that each block of the result is a CSR matrix. The `dask`
 implementation adds a dask graph; anndata computes it when a write step writes the field.
 
-Which implementation runs is named, never guessed from the data: `impl:` in a plan, `impl=` in a direct call. Only a
-step with a single implementation may be used without naming it.
+Which implementation runs is named, never guessed from the data: `impl:` in a plan, `impl=` in a direct call, else
+the step’s `default`. A package adding an implementation therefore changes no plan, and a plan written to YAML names
+the implementation each step ran.
 Implementation names are per step; a package adding one to another package’s step prefixes it, as in `rapids:gpu`.
 
 ```python
@@ -138,7 +139,7 @@ import zarr
 from annchain import InputPaths, OutputPath, implementation, step
 
 
-@step("example:open_array", outputs={"array": zarr.Array})
+@step("example:open_array", default="zarr", outputs={"array": zarr.Array})
 def open_array(source: InputPaths, *, path: str):
     """The array at ``path`` in the zarr file ``source``, read-only."""
 
@@ -148,7 +149,7 @@ def _(source, *, path):
     return zarr.open_array(source.path, mode="r", path=path)
 
 
-@step("example:total", outputs={"total": float})
+@step("example:total", default="zarr", outputs={"total": float})
 def total(array: zarr.Array):
     """The sum of ``array``."""
 
@@ -158,7 +159,7 @@ def _(array):
     return float(array[...].sum())
 
 
-@step("example:save_total")
+@step("example:save_total", default="json")
 def save_total(total: float, *, target: OutputPath):
     """``total`` as a JSON file."""
 
@@ -203,7 +204,7 @@ def _check(params):
         raise ValueError(f"out is an obs column, got {list(params['out'])}")
 
 
-@step("mysteps:add_detected", reads={"adata": [X]}, writes={"adata": ["out"]}, check=_check)
+@step("mysteps:add_detected", default="numpy", reads={"adata": [X]}, writes={"adata": ["out"]}, check=_check)
 def add_detected(adata: ad.AnnData, *, out: Field, min_count: float = 1):
     """The number of genes with at least ``min_count`` counts in X, per cell, as the obs column ``out``."""
 

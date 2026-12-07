@@ -52,6 +52,7 @@ In scope: data to data, through registered types (AnnData and its steps are the 
 ```python
 @step(
     "anndata:add_pca",
+    default="scanpy",
     reads={"adata": ["use", "mask_var", "mask_obs"]},
     writes={"adata": ["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]]},
     check=_check_masks,
@@ -83,7 +84,8 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs): ...
   without their defaults. `accepts` and `produces` are required, per input and field or for the whole value (`{}` for
   anything), or a callable of the parameters. Implementations are named after the library they call (`scanpy`,
   `sklearn`, `numpy`, `anndata`); names are per step, and another package adds its own under its prefix
-  (`rapids:gpu`). A plan names one with `impl:`, unless the step has only one.
+  (`rapids:gpu`). A plan names one with `impl:`, else the step's `default=` runs, so a package adding an
+  implementation changes no existing plan; a plan written to YAML names every step's implementation and parameter.
 - **The engine** gives each input holding only its declared reads (`select`: shared, not copied, read-only), and
   afterwards refuses undeclared writes, missing writes, removed or replaced fields, overwrites and forms other than
   declared; only then are the added fields put into the input.
