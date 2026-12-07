@@ -339,10 +339,10 @@ def _stored(decl: BoundStep, inputs: list[_Obj], pending: Mapping[Path, Known]) 
     refs = []
     for obj in inputs:
         existing = tuple(p for p in obj.ref.paths if p.exists())  # type: ignore[union-attr]
-        refs.append(InputPaths(existing) if existing else None)
+        refs.append(InputPaths(existing))
         for p in obj.ref.paths:  # type: ignore[union-attr]
             out |= pending.get(p, {}) if p not in existing else {}
-    if all(r is not None for r in refs):
+    if any(r.paths for r in refs):
         out = decl.step.stored(*refs, **decl.params) | out  # type: ignore[misc]
     return out
 

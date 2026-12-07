@@ -180,8 +180,8 @@ def step(
 
     ``check`` gets the bound parameters and raises on a bad combination, so the planner reports it before any data is
     read. ``stored``, for a step reading paths (a load), gets the step's inputs as input paths and its parameters,
-    and returns the fields of its new output and their forms from metadata alone: the planner calls it on existing
-    paths.
+    and returns the fields of its new output and their forms from metadata alone: the planner calls it on the paths
+    that exist, so an input whose paths an earlier plan has yet to write gets none.
     """
     if ":" not in name:
         raise ValueError(f"step {name!r}: use a namespaced name, such as 'annchain:select'")
