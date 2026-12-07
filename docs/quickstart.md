@@ -57,16 +57,20 @@ A step called on an AnnData adds its fields to it, like scanpy:
 ```python
 from annchain_extra import add_mask, add_pca, add_split_labels
 
-add_split_labels(adata, group_by=["drug"], shared={"drug": "control"}, test=["d1"], val=["d2"], out=["obs", "split"])
+add_mask(adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])
+add_split_labels(
+    adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], test=["d1"], val=["d2"], out=["obs", "split"]
+)
 add_mask(adata, use=["obs", "split"], values=["train", "all"], out=["obs", "is_fit"])
 add_pca(adata, use=["layers", None], mask_obs=["obs", "is_fit"], out=["obsm", "pca"], n_comps=10)
 ```
 
-- `add_split_labels` writes a label per cell into the obs column `split`. With `group_by=["drug"]`, whole drugs are
-  held out: cells of `d1` get `test`, cells of `d2` get `val`, the rest get `train`. Cells matching `shared` (here
-  `drug == "control"`) get `all`: they belong to every split, as controls often do. The column's categories are
+- `add_mask` makes a boolean obs column: `is_control` is true where `drug` is one of `values`.
+- `add_split_labels` writes a label per cell into the obs column `split`. With `group_by=[["obs", "drug"]]`, whole
+  drugs are held out: cells of `d1` get `test`, cells of `d2` get `val`, the rest get `train`. Cells where the mask
+  `shared` is true (here the controls) get `all`: they belong to every split, as controls often do. The column's categories are
   `train`, `val`, `test`, `all` and `none`; this step never assigns `none`.
-- `add_mask` makes a boolean obs column, `is_fit`: true where `split` is one of `values`. `[train, all]` selects the
+- The second `add_mask` makes `is_fit`: true where `split` is one of `values`. `[train, all]` selects the
   training cells and the shared controls.
 - `add_pca` fits a PCA on the `is_fit` cells and projects every cell into `obsm["pca"]`. `n_comps` is capped by the
   number of fitted cells and of genes.
@@ -81,7 +85,8 @@ and leaves through `anndata:write`, which writes only the fields it lists to a n
 inputs: {cells: data/cells.zarr}
 steps:
   - {step: "anndata:load", inputs: {source: cells}, fields: [[obs, drug], [layers, null]]}
-  - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [drug], shared: {drug: control}, test: [d1], val: [d2], out: [obs, split]}
+  - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, drug], values: [control], out: [obs, is_control]}
+  - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], shared: [obs, is_control], test: [d1], val: [d2], out: [obs, split]}
   - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, split], values: [train, all], out: [obs, is_fit]}
   - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 10}
   - {step: "anndata:write", inputs: {adata: adata}, target: prep/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
@@ -134,7 +139,8 @@ plans:
     inputs: {cells: data/cells.zarr}
     steps:
       - {step: "anndata:load", inputs: {source: cells}, fields: [[obs, drug], [layers, null]], lazy: [[layers, null]]}
-      - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [drug], shared: {drug: control}, test: [d1], val: [d2], out: [obs, split]}
+      - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, drug], values: [control], out: [obs, is_control]}
+      - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], shared: [obs, is_control], test: [d1], val: [d2], out: [obs, split]}
       - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, split], values: [train, all], out: [obs, is_fit]}
       - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 10}
       - {step: "anndata:write", inputs: {adata: adata}, target: out/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
@@ -171,10 +177,17 @@ plan = Plan(
     [
         {"step": "anndata:load", "inputs": {"source": "cells"}, "fields": [["obs", "drug"]]},
         PlanStep(
+            "anndata:add_mask",
+            inputs={"adata": "adata"},
+            use=["obs", "drug"],
+            values=["control"],
+            out=["obs", "is_control"],
+        ),
+        PlanStep(
             "anndata:add_split_labels",
             inputs={"adata": "adata"},
-            group_by=["drug"],
-            shared={"drug": "control"},
+            group_by=[["obs", "drug"]],
+            shared=["obs", "is_control"],
             test=["d1"],
             val=["d2"],
             out=["obs", "split"],
@@ -194,7 +207,7 @@ The {doc}`design <design>` explains the model behind this; the {doc}`API referen
 
 ## Ordering
 
-`anndata:sort` orders cells by obs columns (or features by var columns, with `axis: var`); ties keep their input order
+`anndata:sort` orders cells by obs columns, or features by var columns (`by: [[var, gene_ids]]`); ties keep their input order
 and pairwise matrices follow on both axes. It reads the whole object and makes a new one, so load every field it
 should carry:
 
@@ -202,6 +215,6 @@ should carry:
 inputs: {cells: data/cells.zarr}
 steps:
   - {step: "anndata:load", inputs: {source: cells}}
-  - {step: "anndata:sort", inputs: {adata: adata}, by: [drug]}
+  - {step: "anndata:sort", inputs: {adata: adata}, by: [[obs, drug]]}
   - {step: "anndata:write", inputs: {adata: sorted}, target: prep/ordered.zarr}
 ```

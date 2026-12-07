@@ -29,7 +29,7 @@ new store: every field of its input, or only those its `fields` lists.
 ```bash
 annchain chain --input cells=data/cells.zarr \
   then anndata:load source=cells fields='[[obs, drug], [var, shared], [layers, null]]' \
-  then anndata:add_split_labels adata=adata group_by='[drug]' out='[obs, split]' \
+  then anndata:add_split_labels adata=adata group_by='[[obs, drug]]' out='[obs, split]' \
   then anndata:add_mask adata=adata use='[obs, split]' values='[train]' out='[obs, is_fit]' \
   then anndata:add_pca adata=adata use='[layers, null]' mask_obs='[obs, is_fit]' out='[obsm, pca]' \
   then anndata:write adata=adata target=pca.zarr fields='[[obs, split], [obsm, pca], [varm, pca], [uns, pca]]'

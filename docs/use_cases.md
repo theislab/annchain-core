@@ -21,14 +21,14 @@ plans:
     inputs: {plate: plates/plate1.zarr}
     steps:
       - {step: "anndata:load", inputs: {source: plate}, fields: [[obs, drug]]}
-      - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [drug], test: [d3, d7], val: [d8], out: [obs, split]}
+      - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], test: [d3, d7], val: [d8], out: [obs, split]}
       - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, split], values: [train], out: [obs, is_fit]}
       - {step: "anndata:write", inputs: {adata: adata}, target: prep/plate1.labels.zarr, fields: [[obs, split], [obs, is_fit]]}
   labels_plate2:
     inputs: {plate: plates/plate2.zarr}
     steps:
       - {step: "anndata:load", inputs: {source: plate}, fields: [[obs, drug]]}
-      - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [drug], test: [d3, d7], val: [d8], out: [obs, split]}
+      - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], test: [d3, d7], val: [d8], out: [obs, split]}
       - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, split], values: [train], out: [obs, is_fit]}
       - {step: "anndata:write", inputs: {adata: adata}, target: prep/plate2.labels.zarr, fields: [[obs, split], [obs, is_fit]]}
 ```
@@ -98,7 +98,7 @@ steps:
   - {step: "anndata:select", inputs: {adata: adata}, outputs: {selected: panel}, axis: var, names: [m0, m1, m3, m5]}
   - {step: "anndata:add_normalized", inputs: {adata: panel}, use: [layers, null], out: [layers, lognorm]}
   - {step: "anndata:add_pca", inputs: {adata: panel}, use: [layers, lognorm], out: [obsm, pca], n_comps: 3}
-  - {step: "anndata:add_split_labels", inputs: {adata: panel}, group_by: [sample], test: [s4], val: [s9], out: [obs, split]}
+  - {step: "anndata:add_split_labels", inputs: {adata: panel}, group_by: [[obs, sample]], test: [s4], val: [s9], out: [obs, split]}
   - {step: "anndata:write", inputs: {adata: panel}, target: prep/panel.zarr}
 ```
 
@@ -128,7 +128,7 @@ steps:
   - {step: "anndata:load", inputs: {source: sakurai}, outputs: {adata: sakurai_cells}}
   - {step: "anndata:select", inputs: {adata: hid_cells}, outputs: {selected: hid_panel}, axis: var, names: [CD34, CD41a, EPCR, CD38, CD90], rename: {CD41a: CD41, EPCR: CD201}}
   - {step: "anndata:select", inputs: {adata: sakurai_cells}, outputs: {selected: sakurai_panel}, axis: var, names: [CD34, CD41, CD201, CD38, CD90]}
-  - {step: "anndata:add_split_labels", inputs: {adata: hid_panel}, group_by: [donor], test: [D3], out: [obs, split]}
+  - {step: "anndata:add_split_labels", inputs: {adata: hid_panel}, group_by: [[obs, donor]], test: [D3], out: [obs, split]}
   - {step: "anndata:add_mask", inputs: {adata: hid_panel}, use: [obs, split], values: [train], out: [obs, is_fit]}
   - {step: "anndata:add_zscore", inputs: {adata: hid_panel}, use: [layers, null], mask_obs: [obs, is_fit], out: [layers, z]}
   - {step: "anndata:add_whitening", inputs: {adata: hid_panel}, use: [layers, z], mask_obs: [obs, is_fit], out: [layers, state]}
