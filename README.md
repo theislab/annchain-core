@@ -42,9 +42,9 @@ in particular, the [API documentation][].
 
 <!-- TODO  - replace dev version with PyPI version once released -->
 Add `git+https://github.com/theislab/annchain.git` to your dependencies.
-The AnnData analysis steps (`anndata:add_pca`, `anndata:add_split_labels` and others) are the `annchain-extra`
-package:
-`annchain-extra @ git+https://github.com/theislab/annchain-extra.git`.
+AnnData support (its type, load and write, and steps such as `anndata:add_pca`) is the `annchain-extra` package:
+add `annchain-extra @ git+https://github.com/theislab/annchain-extra.git` too, in the same command, so that it does
+not take the older `annchain` release from PyPI.
 
 For more details, see the [installation][] section in the docs.
 

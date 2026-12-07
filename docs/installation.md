@@ -33,14 +33,17 @@ pip install annchain
 
 ## Development version
 
-Install the latest development version from GitHub:
+annchain is not released yet; install it from GitHub. For AnnData, also install the
+[annchain-extra](https://github.com/theislab/annchain-extra) plugin: it registers the AnnData type and its load, write
+and analysis steps. Install both from GitHub in one command. annchain-extra depends on `annchain`, and installed alone
+it would take the older `annchain` 0.1.0 from PyPI, whose API differs.
 
 :::::{tab-set}
 ::::{tab-item} uv
 :sync: uv
 
 ```bash
-uv add git+https://github.com/theislab/annchain.git
+uv add git+https://github.com/theislab/annchain.git git+https://github.com/theislab/annchain-extra.git
 ```
 ::::
 
@@ -48,10 +51,12 @@ uv add git+https://github.com/theislab/annchain.git
 :sync: pip
 
 ```bash
-pip install git+https://github.com/theislab/annchain.git
+pip install git+https://github.com/theislab/annchain.git "annchain-extra @ git+https://github.com/theislab/annchain-extra.git"
 ```
 ::::
 :::::
+
+Without annchain-extra, annchain has no AnnData type and no steps: `annchain list` prints nothing.
 
 ## Zarr writes
 
