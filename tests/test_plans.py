@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -487,3 +488,33 @@ def test_a_load_of_an_existing_and_a_pending_path_sees_both(stored, tmp_path):
     pair = {"step": load_pair, "inputs": {"base": "base", "extra": "extra"}, "fields": [["m", "x"], ["a"]]}
     later = Plan({"base": InputPaths(stored), "extra": InputPaths(tmp_path / "a.json")}, [pair])
     Chain({"first": first, "later": later}).check()
+
+
+def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag, stored):
+    def positive(p):
+        assert p["n"] > 0, "n must be positive"
+
+    def broken(source, *, fields):
+        raise RuntimeError("cannot read the header")
+
+    @step("tests:checked", reads={"bag": [["a"]]}, check=positive)
+    def checked(bag: Bag, *, n: int): ...
+
+    @step("tests:load_broken", outputs={"bag": (Bag, ["fields"])}, stored=broken)
+    def load_broken(source: InputPaths, *, fields: list[Field] = [ALL_FIELDS]): ...  # noqa: B006
+
+    implementation(checked, name="x", accepts={}, produces={})(lambda bag, *, n: None)
+    implementation(load_broken, name="x", accepts={}, produces={})(lambda source, *, fields: Bag())
+    steps = [
+        {"step": checked, "inputs": {"bag": "bag"}, "n": -1},
+        {"step": load_broken, "inputs": {"source": "raw"}, "outputs": {"bag": "loaded"}},
+        {"step": checked, "inputs": {"bag": "nope"}, "n": 1},
+    ]
+    with pytest.raises(PlanError) as e:
+        Plan({"bag": bag, "raw": InputPaths(stored)}, steps).check()
+    assert re.findall(r"^step \d \(.*?\)", str(e.value), re.MULTILINE) == [
+        "step 1 (tests:checked)",
+        "step 2 (tests:load_broken/x)",
+        "step 3 (tests:checked/x)",
+    ]
+    assert "n must be positive" in str(e.value) and "cannot read the header" in str(e.value)

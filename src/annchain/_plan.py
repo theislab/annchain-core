@@ -213,7 +213,7 @@ class Plan:
         for i, s in enumerate(self.steps, 1):
             try:
                 decl = bind(s.step, s.params, s.impl, folder=self.folder)
-            except (KeyError, TypeError, ValueError) as e:
+            except Exception as e:  # noqa: BLE001  # a check hook may raise anything: report it with the rest
                 errors.append(f"step {i} ({s.name}): {e}")
                 continue
             decls.append(decl)
@@ -283,7 +283,7 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
     if st.stored is not None and len(bound) == len(st.inputs):
         try:
             stored = _stored(decl, [bound[i] for i in st.inputs], pending)
-        except (OSError, ValueError, KeyError, TypeError) as e:
+        except Exception as e:  # noqa: BLE001  # the step's own hook: report it with the rest
             errors.append(str(e))
     for o, (cls, fields) in decl.new.items():
         t, produced = type_of(cls), decl.produces.get(o, {})
