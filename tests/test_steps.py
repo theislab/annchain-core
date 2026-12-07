@@ -15,6 +15,13 @@ def test_a_direct_call_adds_the_written_field(bag):
     np.testing.assert_array_equal(bag["b",], [0, 2, 4])
 
 
+def test_a_direct_call_takes_each_input_once(bag):
+    with pytest.raises(TypeError, match=r"takes the inputs \['bag'\] positionally, got 2 arguments"):
+        double(bag, bag, src=["a"], out=["b"])
+    with pytest.raises(TypeError, match=r"needs the inputs \['bag'\]"):
+        double(src=["a"], out=["b"])
+
+
 def test_a_step_body_is_only_a_contract():
     with pytest.raises(TypeError, match="a step is a contract"):
 
@@ -40,6 +47,8 @@ def test_a_parameter_typed_as_fields_is_parsed_without_being_read():
     bound = bind(typed, {"src": ["a"], "also": [["m", "x"]], "one": ["a"], "keys": ["k"]})
     assert [bound.params[k] for k in ("also", "one", "keys")] == [(("m", "x"),), ["a"], ["k"]]  # one field: in reads
     assert bound.reads == {"bag": (("a",),)}
+    with pytest.raises(TypeError, match=r"also is a list of fields, got 'a'"):
+        bind(typed, {"src": ["a"], "also": "a"})
 
     @step("tests:two_types", default="x")
     def two(bag: Bag, files: BagPaths, *, also: list[Field]): ...
@@ -96,13 +105,15 @@ def test_an_implementation_is_chosen_by_name_else_the_step_default():
         ({"bag": {"src": "annchain:numpy", ("a", "x"): "annchain:scipy-csr"}}, r"no form for 'bag'\.\[a, x\]"),
         (["annchain:numpy"], "maps inputs to forms"),
         ({"bag": lambda p: {"src": "annchain:numpy"}}, r"'bag' is a callable; only the whole accepts may be one"),
+        ({"bag": {"src": ()}}, r"accepts bag\.'src' must be one or more form IDs"),
+        ({"n": {("a",): "annchain:numpy"}}, r"accepts 'n' has no fields; give its forms directly"),
     ],
 )
 def test_invalid_forms_fail_when_bound(accepts, message):
     @step("tests:bad_forms", default="x", reads={"bag": ["src"]})
-    def bad(bag: Bag, *, src): ...
+    def bad(bag: Bag, n: int, *, src): ...
 
-    implementation(bad, name="x", accepts=accepts, produces={})(lambda bag, *, src: None)
+    implementation(bad, name="x", accepts=accepts, produces={})(lambda bag, n, *, src: None)
     with pytest.raises((TypeError, ValueError), match=message):
         bind(bad, {"src": ["a"]})
 
@@ -280,6 +291,22 @@ def _takes_sealed(sealed: Sealed): ...
         (
             lambda: step("tests:reserved_input", default="y")(lambda impl, *, n: None),
             r"reserved_input.: \[.impl.\] name what a plan step binds",
+        ),
+        (
+            lambda: step("tests:reads_no_input", default="y", reads={"bg": []})(_takes_bag),
+            r"reads names \['bg'\], which are not inputs",
+        ),
+        (
+            lambda: step("tests:output_is_input", default="y", outputs={"bag": Bag})(_takes_bag),
+            r"output 'bag' is an input; add fields to an input with writes=",
+        ),
+        (
+            lambda: step("tests:copy_of_no_input", default="y", outputs={"o": same_fields_as("bg")})(_takes_bag),
+            r"output 'o' is same_fields_as\('bg'\), which is not an input",
+        ),
+        (
+            lambda: get_step(_takes_bag),  # type: ignore[arg-type]
+            r"is not declared with @annchain\.step",
         ),
         (
             lambda: step("tests:reads_no_param", default="y", reads={"bag": ["nope"]})(_takes_bag),
