@@ -7,7 +7,7 @@ from annchain._step import bind
 from annchain.fields.utils import EVERY_MEMBER, field_is_under
 
 
-@step("tests:total_each", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
+@step("tests:total_each", default="numpy", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
 def total_each(bags: list[Bag]):
     """The total of ``a`` into ``total``, for every member."""
 
@@ -18,7 +18,7 @@ def _total_each(bags):
         b["total",] = np.asarray([b["a",].sum()])
 
 
-@step("tests:stack", reads={"bags": [["a"]]}, outputs={"stacked": (Bag, [["a"]])})
+@step("tests:stack", default="numpy", reads={"bags": [["a"]]}, outputs={"stacked": (Bag, [["a"]])})
 def stack(bags: dict[str, Bag]):
     """``a`` of every member, stacked in key order."""
 
@@ -57,7 +57,7 @@ def test_the_planner_follows_member_fields():
         plan.check()
 
 
-@step("tests:total_first", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
+@step("tests:total_first", default="numpy", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
 def total_first(bags: list[Bag]):
     """Declares ``total`` of every member, writes only the first."""
 
@@ -77,7 +77,7 @@ def test_a_member_named_star_is_one_member():
     assert not field_is_under((0, "a"), ("*", "a"))
 
 
-@step("tests:copy_each", reads={"bags": ["src"]}, writes={"bags": ["out"]})
+@step("tests:copy_each", default="numpy", reads={"bags": ["src"]}, writes={"bags": ["out"]})
 def copy_each(bags: list[Bag], *, src, out):
     """``src`` into ``out``, for every member."""
 
@@ -98,7 +98,7 @@ def test_a_collection_step_is_written_and_shown_as_given():
     assert bind(total_each, {}).to_json()["reads"] == {"bags": [["*", "a"]]}
 
 
-@step("tests:spread", reads={"bag": ["src"], "bags": ["src"]})
+@step("tests:spread", default="numpy", reads={"bag": ["src"], "bags": ["src"]})
 def spread(bag: Bag, bags: list[Bag], *, src):
     """``src`` of one bag and of a list of them: one parameter naming fields of two types."""
 

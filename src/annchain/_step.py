@@ -2,7 +2,7 @@
 
 .. code-block:: python
 
-    @step("scanpy:pca", reads={"adata": ["use"]}, writes={"adata": ["out"]})
+    @step("scanpy:pca", default="scanpy", reads={"adata": ["use"]}, writes={"adata": ["out"]})
     def pca(adata: ad.AnnData, *, use, out, n_comps: int = 50):
         "PCA of ``use`` into ``out``."
 
@@ -78,6 +78,7 @@ class Step:
     reads: dict[str, Any]
     writes: dict[str, Any]
     outputs: dict[str, tuple[Any, Any]]
+    default: str
     check: Callable[[dict[str, Any]], None] | None = None
     stored: Callable[..., dict[Field, tuple[str, ...]]] | None = None
     implementations: dict[str, Implementation] = field(default_factory=dict)
@@ -153,15 +154,16 @@ class Step:
         return None if not new else next(iter(new.values())) if len(new) == 1 else new
 
     def implementation(self, name: str | None = None) -> Implementation:
-        """Implementation ``name``; with none, the step's only one."""
-        if name not in self.implementations:
+        """Implementation ``name``; with none, the step's default."""
+        if (name or self.default) not in self.implementations:
             _load_plugins()
         if name is None:
-            if len(self.implementations) == 0:
-                raise ValueError(f"{self.name} has no implementation")
-            if len(self.implementations) != 1:
-                raise ValueError(f"{self.name} has the implementations {list(self.implementations)}; specify impl")
-            name = next(iter(self.implementations))
+            if self.default not in self.implementations:
+                raise ValueError(
+                    f"{self.name}: its default implementation {self.default!r} is not registered; is the package "
+                    f"that provides it installed? available: {list(self.implementations)}"
+                )
+            name = self.default
         if name not in self.implementations:
             raise ValueError(f"{self.name}: unknown implementation {name!r}; available: {list(self.implementations)}")
         return self.implementations[name]
@@ -170,6 +172,7 @@ class Step:
 def step(
     name: str,
     *,
+    default: str,
     reads: Mapping[str, Any] | None = None,
     writes: Mapping[str, Any] | None = None,
     outputs: Mapping[str, Any] | None = None,
@@ -177,6 +180,9 @@ def step(
     stored: Callable[..., dict[Field, tuple[str, ...]]] | None = None,
 ) -> Callable[[Callable], Step]:
     """Declare and register a step; see the module docs.
+
+    ``default`` names the implementation a plan step without ``impl`` runs, so a package adding an implementation
+    changes no existing plan.
 
     ``check`` gets the bound parameters and raises on a bad combination, so the planner reports it before any data is
     read. ``stored``, for a step reading paths (a load), gets the step's inputs as input paths and its parameters,
@@ -211,7 +217,7 @@ def step(
             old = STEPS[name].fn
             if _origin(old) != _origin(fn):
                 raise ValueError(f"step {name!r} is already registered by {old.__module__}.{old.__qualname__}")
-        s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, check, stored)
+        s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, default, check, stored)
         if name in STEPS:  # declared again: its implementations, other packages' too, still hold
             s.implementations.update(STEPS[name].implementations)
         functools.update_wrapper(s, fn)  # type: ignore[arg-type]

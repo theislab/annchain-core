@@ -46,7 +46,7 @@ register_type(list[Bag], name="tests:bags", handler=CollectionHandler(list, Bag)
 register_type(dict[str, Bag], name="tests:bag-dict", handler=CollectionHandler(dict, Bag))
 
 
-@step("tests:double", reads={"bag": ["src"]}, writes={"bag": ["out"]})
+@step("tests:double", default="numpy", reads={"bag": ["src"]}, writes={"bag": ["out"]})
 def double(bag: Bag, *, src, out):
     """``src`` times two, into ``out``."""
 
@@ -63,7 +63,7 @@ def _stored(source, *, fields):
     return {tuple(k.split("/")): ("annchain:numpy",) for p in source.paths for k in json.loads(p.read_text())}
 
 
-@step("tests:load", outputs={"bag": (Bag, ["fields"])}, stored=_stored)
+@step("tests:load", default="json", outputs={"bag": (Bag, ["fields"])}, stored=_stored)
 def load(source: InputPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """A bag from JSON files, ``fields`` of them."""
 
@@ -74,7 +74,7 @@ def _load(source, *, fields):
     return Bag({k: v for k, v in d.items() if field_is_under_any(k, fields)})
 
 
-@step("tests:save", reads={"bag": ["fields"]})
+@step("tests:save", default="json", reads={"bag": ["fields"]})
 def save(bag: Bag, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of ``bag`` as a JSON file."""
 

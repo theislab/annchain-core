@@ -18,7 +18,7 @@ def test_a_direct_call_adds_the_written_field(bag):
 def test_a_step_body_is_only_a_contract():
     with pytest.raises(TypeError, match="a step is a contract"):
 
-        @step("tests:with_body")
+        @step("tests:with_body", default="x")
         def with_body(bag: Bag):
             return 1
 
@@ -41,7 +41,7 @@ def _later(bag: "NotImportedYet"): ...  # type: ignore[name-defined]  # noqa: F8
     ],
 )
 def test_inputs_have_an_evaluable_type_checked_when_the_step_is_used(fn, reads, message):
-    s = step(f"tests:{fn.__name__}", reads=reads)(fn)
+    s = step(f"tests:{fn.__name__}", default="x", reads=reads)(fn)
     implementation(s, name="x", accepts={}, produces={})(lambda bag: None)
     with pytest.raises(TypeError, match=message):
         bind(s, {})
@@ -49,11 +49,11 @@ def test_inputs_have_an_evaluable_type_checked_when_the_step_is_used(fn, reads, 
 
 def test_step_names_are_namespaced():
     with pytest.raises(ValueError, match="namespaced"):
-        step("double")
+        step("double", default="x")
 
 
 def test_reading_fields_of_an_opaque_input_names_the_missing_registration():
-    @step("tests:opaque_reads", reads={"x": ["f"]})
+    @step("tests:opaque_reads", default="x", reads={"x": ["f"]})
     def opaque(x: int, *, f): ...
 
     implementation(opaque, name="x", accepts={}, produces={})(lambda x, *, f: None)
@@ -62,7 +62,7 @@ def test_reading_fields_of_an_opaque_input_names_the_missing_registration():
 
 
 def test_a_new_output_of_a_fielded_type_lists_its_fields():
-    @step("tests:no_fields", outputs={"out": Bag})
+    @step("tests:no_fields", default="x", outputs={"out": Bag})
     def no_fields(bag: Bag): ...
 
     implementation(no_fields, name="x", accepts={}, produces={})(lambda bag: None)
@@ -71,7 +71,7 @@ def test_a_new_output_of_a_fielded_type_lists_its_fields():
 
 
 def test_an_implementation_takes_the_step_parameters_without_defaults():
-    @step("tests:defaults")
+    @step("tests:defaults", default="x")
     def defaults(bag: Bag, *, k: int = 1): ...
 
     with pytest.raises(TypeError, match="must take the step's parameters"):
@@ -81,7 +81,7 @@ def test_an_implementation_takes_the_step_parameters_without_defaults():
 
 
 def test_an_implementation_is_chosen_by_name(bag):
-    @step("tests:two_ways", writes={"bag": [["n"]]})
+    @step("tests:two_ways", default="ones", writes={"bag": [["n"]]})
     def two_ways(bag: Bag): ...
 
     implementation(two_ways, name="ones", accepts={}, produces={})(lambda bag: bag.__setitem__(("n",), np.ones(1)))
@@ -94,14 +94,21 @@ def test_an_implementation_is_chosen_by_name(bag):
         two_ways(Bag(), impl="gpu")
 
 
-def test_a_step_with_several_implementations_needs_impl():
-    @step("tests:undecided")
+def test_without_impl_the_step_default_runs_whatever_else_is_registered():
+    @step("tests:undecided", default="b", writes={"bag": [["n"]]})
     def undecided(bag: Bag): ...
 
-    for name in ("a", "b"):
-        implementation(undecided, name=name, accepts={}, produces={})(lambda bag: None)
-    with pytest.raises(PlanError, match="specify impl"):
-        undecided(Bag())
+    def fill(value):
+        return lambda bag: bag.__setitem__(("n",), np.full(1, value))
+
+    for name, value in (("a", 0), ("b", 1), ("c", 2)):
+        implementation(undecided, name=name, accepts={}, produces={})(fill(value))
+    undecided(b := Bag())
+    assert b["n",][0] == 1
+    with pytest.raises(TypeError, match="default"):
+
+        @step("tests:no_default")
+        def no_default(bag: Bag): ...
 
 
 @pytest.mark.parametrize(
@@ -117,7 +124,7 @@ def test_a_step_with_several_implementations_needs_impl():
     ],
 )
 def test_invalid_forms_fail_when_bound(accepts, message):
-    @step("tests:bad_forms", reads={"bag": ["src"]})
+    @step("tests:bad_forms", default="x", reads={"bag": ["src"]})
     def bad(bag: Bag, *, src): ...
 
     implementation(bad, name="x", accepts=accepts, produces={})(lambda bag, *, src: None)
@@ -126,7 +133,7 @@ def test_invalid_forms_fail_when_bound(accepts, message):
 
 
 def test_the_step_gets_only_its_reads_read_only(bag):
-    @step("tests:peek", reads={"bag": ["src"]})
+    @step("tests:peek", default="x", reads={"bag": ["src"]})
     def peek(bag: Bag, *, src): ...
 
     @implementation(peek, name="x", accepts={}, produces={})
@@ -142,7 +149,7 @@ def test_the_step_gets_only_its_reads_read_only(bag):
 def test_a_prefix_reads_every_field_under_it(bag):
     bag["m", "y"] = np.zeros(3)
 
-    @step("tests:prefix", reads={"bag": [["m"]]})
+    @step("tests:prefix", default="x", reads={"bag": [["m"]]})
     def prefix(bag: Bag): ...
 
     seen = []
@@ -165,7 +172,7 @@ def test_a_prefix_reads_every_field_under_it(bag):
     ],
 )
 def test_what_a_step_does_to_its_input_is_checked(bag, body, message, request):
-    @step(f"tests:{request.node.name}", reads={"bag": [["a"]]}, writes={"bag": [["out"]]})
+    @step(f"tests:{request.node.name}", default="x", reads={"bag": [["a"]]}, writes={"bag": [["out"]]})
     def misbehave(bag: Bag): ...
 
     implementation(misbehave, name="x", accepts={}, produces={"bag": "annchain:numpy"})(body)
@@ -180,7 +187,7 @@ def test_an_input_of_the_wrong_form_is_refused_before_the_step_runs():
 
 
 def test_new_outputs_are_checked(bag):
-    @step("tests:make", outputs={"out": (Bag, [["k"]]), "copy": same_fields_as("bag"), "n": int})
+    @step("tests:make", default="x", outputs={"out": (Bag, [["k"]]), "copy": same_fields_as("bag"), "n": int})
     def make(bag: Bag): ...
 
     @implementation(make, name="x", accepts={}, produces={"out": {("k",): "annchain:dask-numpy"}})
@@ -190,7 +197,7 @@ def test_new_outputs_are_checked(bag):
     with pytest.raises(TypeError, match=r"out\[k\] is annchain:numpy, expected \('annchain:dask-numpy',\)"):
         make(bag)
 
-    @step("tests:make_wrong", outputs={"out": (Bag, [["k"]])})
+    @step("tests:make_wrong", default="x", outputs={"out": (Bag, [["k"]])})
     def make_wrong(bag: Bag): ...
 
     implementation(make_wrong, name="x", accepts={}, produces={})(lambda bag: Bag({("j",): np.ones(1)}))
@@ -199,7 +206,7 @@ def test_new_outputs_are_checked(bag):
 
 
 def test_declaration_resolves_parameters_and_templates():
-    @step("tests:templates", reads={"bag": [ALL_FIELDS]}, writes={"bag": ["out", ["{out[0]}", "info"]]})
+    @step("tests:templates", default="x", reads={"bag": [ALL_FIELDS]}, writes={"bag": ["out", ["{out[0]}", "info"]]})
     def templates(bag: Bag, *, out): ...
 
     implementation(templates, name="x", accepts={}, produces={})(lambda bag, *, out: None)
@@ -218,7 +225,7 @@ def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
         if len(p["keys"]) == 0:
             raise ValueError("keys is empty")
 
-    @step("tests:formatted", reads={"bag": [["{keys[0]}"]]}, check=nonempty)
+    @step("tests:formatted", default="x", reads={"bag": [["{keys[0]}"]]}, check=nonempty)
     def formatted(bag: Bag, *, keys: tuple[str, ...]): ...
 
     implementation(formatted, name="x", accepts={}, produces={})(lambda bag, *, keys: None)
@@ -232,8 +239,14 @@ def _takes_bag(bag: Bag): ...
 @pytest.mark.parametrize(
     ("declare_it", "message"),
     [
-        (lambda: step("tests:opaque_fields", outputs={"n": (int, [["k"]])})(_takes_bag), "int, which has no fields"),
-        (lambda: step("tests:reserved")(lambda bag, *, impl: None), r"\['impl'\] name what a plan step binds"),
+        (
+            lambda: step("tests:opaque_fields", default="y", outputs={"n": (int, [["k"]])})(_takes_bag),
+            "int, which has no fields",
+        ),
+        (
+            lambda: step("tests:reserved", default="y")(lambda bag, *, impl: None),
+            r"\['impl'\] name what a plan step binds",
+        ),
         (lambda: implementation(double, name="y", accepts={}, produces={})(lambda b: None), r"\(bag, \*, src, out\)"),
     ],
 )
@@ -243,7 +256,7 @@ def test_a_declaration_is_checked(declare_it, message):
 
 
 def test_forms_are_checked_only_on_the_fields_read():
-    @step("tests:sum_a", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
+    @step("tests:sum_a", default="x", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
     def sum_a(bag: Bag): ...
 
     implementation(sum_a, name="x", accepts={"bag": "annchain:numpy"}, produces={})(
@@ -260,16 +273,16 @@ def test_a_form_is_not_redefined_by_another_function():
 
 
 def test_a_step_with_no_implementation_says_so():
-    @step("tests:unimplemented")
+    @step("tests:unimplemented", default="x")
     def unimplemented(bag: Bag): ...
 
-    with pytest.raises(ValueError, match="tests:unimplemented has no implementation"):
+    with pytest.raises(ValueError, match="tests:unimplemented: its default implementation 'x' is not registered"):
         unimplemented.implementation()
 
 
 def test_declaring_a_step_again_keeps_its_implementations():
     def declare():
-        @step("tests:again")
+        @step("tests:again", default="x")
         def again(bag: Bag): ...
 
         return again
@@ -279,7 +292,7 @@ def test_declaring_a_step_again_keeps_its_implementations():
 
 
 def test_a_second_function_of_the_same_name_does_not_replace_the_first():
-    @step("tests:twice")
+    @step("tests:twice", default="x")
     def twice(bag: Bag): ...
 
     @implementation(twice, name="x", accepts={}, produces={})
@@ -295,7 +308,7 @@ def test_a_second_function_of_the_same_name_does_not_replace_the_first():
         register_form("tests:twice", lambda value: False)
     with pytest.raises(ValueError, match="step 'tests:twice' is already registered"):
 
-        @step("tests:twice")
+        @step("tests:twice", default="py")
         def twice(bag: Bag): ...
 
 
@@ -310,7 +323,7 @@ def test_a_type_name_names_one_class():
 
 
 def test_an_input_annotated_any_takes_anything():
-    @step("tests:anything", outputs={"same": object})
+    @step("tests:anything", default="py", outputs={"same": object})
     def anything(x: Any): ...
 
     implementation(anything, name="py", accepts={}, produces={})(lambda x: x)
@@ -318,7 +331,7 @@ def test_an_input_annotated_any_takes_anything():
 
 
 def test_produces_for_a_copy_names_only_fields_it_copies():
-    @step("tests:copy_a", reads={"bag": [["a"]]}, outputs={"c": same_fields_as("bag")})
+    @step("tests:copy_a", default="x", reads={"bag": [["a"]]}, outputs={"c": same_fields_as("bag")})
     def copy_a(bag: Bag): ...
 
     implementation(copy_a, name="x", accepts={}, produces={"c": {("zzz",): "annchain:numpy"}})(lambda bag: None)

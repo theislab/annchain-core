@@ -40,7 +40,7 @@ def _columns(source: InputPaths, *, fields) -> dict[Field, tuple[str, ...]]:
     return {(c,): () for c in pd.read_csv(source.path, nrows=0).columns}
 
 
-@step("example:read_csv", outputs={"frame": (pd.DataFrame, ["fields"])}, stored=_columns)
+@step("example:read_csv", default="pandas", outputs={"frame": (pd.DataFrame, ["fields"])}, stored=_columns)
 def read_csv(source: InputPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of a CSV file."""
 
@@ -51,7 +51,7 @@ def _read_csv(source, *, fields):
     return frame if ALL_FIELDS in fields else frame[[f[0] for f in fields]]
 
 
-@step("example:add_ratio", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
+@step("example:add_ratio", default="pandas", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
 def add_ratio(frame: pd.DataFrame, *, num: Field, den: Field, out: Field):
     """``num / den``, as column ``out``."""
 
@@ -61,7 +61,7 @@ def _add_ratio(frame, *, num, den, out):
     frame[out[0]] = frame[num[0]] / frame[den[0]]
 
 
-@step("example:write_csv", reads={"frame": ["fields"]})
+@step("example:write_csv", default="pandas", reads={"frame": ["fields"]})
 def write_csv(frame: pd.DataFrame, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of ``frame`` as a CSV file."""
 

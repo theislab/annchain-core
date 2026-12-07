@@ -79,7 +79,7 @@ def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
 
 
 def test_the_load_hook_gives_forms_checked_against_readers(stored):
-    @step("tests:wants_csr", reads={"bag": [["a"]]})
+    @step("tests:wants_csr", default="x", reads={"bag": [["a"]]})
     def wants_csr(bag: Bag): ...
 
     implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
@@ -88,7 +88,7 @@ def test_the_load_hook_gives_forms_checked_against_readers(stored):
 
 
 def test_a_failing_step_publishes_no_target(stored, tmp_path):
-    @step("tests:fail", reads={"bag": [["a"]]})
+    @step("tests:fail", default="x", reads={"bag": [["a"]]})
     def fail(bag: Bag): ...
 
     @implementation(fail, name="x", accepts={}, produces={})
@@ -108,7 +108,7 @@ def test_a_failing_step_publishes_no_target(stored, tmp_path):
 
 
 def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
-    @step("tests:lazy_writer")
+    @step("tests:lazy_writer", default="x")
     def lazy_writer(bag: Bag, *, target: OutputPath): ...
 
     implementation(lazy_writer, name="x", accepts={}, produces={})(lambda bag, *, target: None)
@@ -171,10 +171,10 @@ def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
 
 
 def test_a_same_as_output_has_the_forms_its_implementation_produces(bag):
-    @step("tests:copy", outputs={"copy": same_fields_as("bag")})
+    @step("tests:copy", default="x", outputs={"copy": same_fields_as("bag")})
     def copy(bag: Bag): ...
 
-    @step("tests:sparse_only", reads={"bag": [["a"]]})
+    @step("tests:sparse_only", default="x", reads={"bag": [["a"]]})
     def sparse_only(bag: Bag): ...
 
     implementation(copy, name="x", accepts={}, produces={})(lambda bag: None)
@@ -188,7 +188,7 @@ def test_a_same_as_output_has_the_forms_its_implementation_produces(bag):
 
 
 def test_a_step_taking_the_whole_value_keeps_what_earlier_steps_added(bag):
-    @step("tests:whole")
+    @step("tests:whole", default="x")
     def whole(d: dict): ...
 
     implementation(whole, name="x", accepts={}, produces={})(lambda d: None)
@@ -198,10 +198,10 @@ def test_a_step_taking_the_whole_value_keeps_what_earlier_steps_added(bag):
 
 
 def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
-    @step("tests:either", outputs={"x": Bag | int})
+    @step("tests:either", default="x", outputs={"x": Bag | int})
     def either(bag: Bag): ...
 
-    @step("tests:takes_int")
+    @step("tests:takes_int", default="x")
     def takes_int(n: int): ...
 
     seen: list[int] = []
@@ -251,7 +251,7 @@ import numpy as np
 from annchain import implementation, step
 from toy import Bag
 
-@step("ext:sum", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
+@step("ext:sum", default="numpy", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
 def total(bag: Bag):
     "The sum of a."
 
@@ -285,7 +285,7 @@ def test_a_target_may_be_given_as_a_target(bag, tmp_path):
 
 
 def test_an_optional_output_path_is_staged_and_published(bag, tmp_path):
-    @step("tests:maybe_save", reads={"bag": ["fields"]})
+    @step("tests:maybe_save", default="json", reads={"bag": ["fields"]})
     def maybe_save(bag: Bag, *, fields: list[Field] | None = None, report: OutputPath | None = None): ...
 
     @implementation(maybe_save, name="json", accepts={}, produces={})
@@ -299,7 +299,7 @@ def test_an_optional_output_path_is_staged_and_published(bag, tmp_path):
     maybe_save(bag)  # neither given: reads the whole bag, writes nothing
 
 
-@step("tests:shout", outputs={"loud": str})
+@step("tests:shout", default="py", outputs={"loud": str})
 def shout(word: str):
     """``word`` in capitals."""
 
@@ -317,7 +317,7 @@ def test_a_string_in_python_is_a_value_and_a_path_is_given_as_input_paths(stored
     assert set(toy.load(InputPaths(stored))) == {("a",), ("m", "x")}
 
 
-@step("tests:take_whole", outputs={"n": int})
+@step("tests:take_whole", default="py", outputs={"n": int})
 def take_whole(thing: object):
     """1, for any value."""
 
@@ -332,7 +332,7 @@ def test_a_fielded_value_taken_whole_is_checked_whole(bag):
         Plan({"b": bag}, [{"step": take_whole, "inputs": {"thing": "b"}}]).check()
 
 
-@step("tests:write_dir")
+@step("tests:write_dir", default="py")
 def write_dir(*, target: OutputPath, squat: str = ""):
     """A directory at ``target``; meanwhile someone else makes ``squat``."""
 
@@ -361,7 +361,7 @@ def test_a_directory_made_meanwhile_is_not_replaced(tmp_path, monkeypatch):
     assert list(b.iterdir()) == []
 
 
-@step("tests:load_unseen", outputs={"bag": (Bag, [ALL_FIELDS])})
+@step("tests:load_unseen", default="json", outputs={"bag": (Bag, [ALL_FIELDS])})
 def load_unseen(source: InputPaths):
     """A bag from a JSON file; its fields are known only once it is read."""
 
@@ -409,7 +409,7 @@ def test_outputs_published_before_one_fails_are_removed(tmp_path, monkeypatch):
     assert list(b.iterdir()) == []
 
 
-@step("tests:copy_read", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
+@step("tests:copy_read", default="py", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
 def copy_read(bag: Bag):
     """A new bag of the fields read: ``a``."""
 
@@ -451,7 +451,7 @@ def test_an_empty_plan_file_is_refused(tmp_path):
 
 
 def test_a_field_written_in_unknown_forms_is_checked_when_its_reader_runs(bag):
-    @step("tests:unsaid", reads={"bag": [["a"]]}, writes={"bag": [["b"]]})
+    @step("tests:unsaid", default="x", reads={"bag": [["a"]]}, writes={"bag": [["b"]]})
     def unsaid(bag: Bag): ...
 
     @implementation(unsaid, name="x", accepts={}, produces={})  # the forms of [b] are left out
@@ -475,7 +475,7 @@ def _stored_pair(base, extra, *, fields):
     return {k: forms for i in (base, extra) for k, forms in toy._stored(i, fields=fields).items()}
 
 
-@step("tests:load_pair", outputs={"bag": (Bag, ["fields"])}, stored=_stored_pair)
+@step("tests:load_pair", default="json", outputs={"bag": (Bag, ["fields"])}, stored=_stored_pair)
 def load_pair(base: InputPaths, extra: InputPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """A bag from a base file and an extra one."""
 
@@ -497,10 +497,10 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
     def broken(source, *, fields):
         raise RuntimeError("cannot read the header")
 
-    @step("tests:checked", reads={"bag": [["a"]]}, check=positive)
+    @step("tests:checked", default="x", reads={"bag": [["a"]]}, check=positive)
     def checked(bag: Bag, *, n: int): ...
 
-    @step("tests:load_broken", outputs={"bag": (Bag, ["fields"])}, stored=broken)
+    @step("tests:load_broken", default="x", outputs={"bag": (Bag, ["fields"])}, stored=broken)
     def load_broken(source: InputPaths, *, fields: list[Field] = [ALL_FIELDS]): ...  # noqa: B006
 
     implementation(checked, name="x", accepts={}, produces={})(lambda bag, *, n: None)
@@ -522,7 +522,7 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
 
 @pytest.mark.parametrize("what", ["step", "implementation"])
 def test_a_plan_file_refuses_code_defined_in_main(what, bag, tmp_path, monkeypatch):
-    @step("tests:main_only", reads={"bag": [["a"]]})
+    @step("tests:main_only", default="x", reads={"bag": [["a"]]})
     def main_only(bag: Bag): ...
 
     def impl(bag): ...
