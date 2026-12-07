@@ -112,6 +112,11 @@ class Step:
             )
         for o, (cls, e) in self.outputs.items():
             if isinstance(e, same_fields_as):
+                if (source := type_of(out[e.name])).handler is None:
+                    raise TypeError(
+                        f"step {self.name!r}: new output {o!r} is same_fields_as({e.name!r}), but {source.name} has "
+                        "no fields; give (class, [ALL_FIELDS]) for fields known once the step runs"
+                    )
                 continue
             if type_of(cls).handler is not None and e is None:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}; give (class, fields)")

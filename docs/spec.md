@@ -172,8 +172,9 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 
 - `outputs` are **new outputs**, by name: an opaque class; `(class, fields)` for a fielded class, its fields given as in
   `reads`; or `same_fields_as(input)`, a new object with exactly the fields the step reads of that input, of its class,
-  or `(class, same_fields_as(input))` of another (a load's output, from its path input). A new output
-  MUST NOT be named like an input; a step adds fields to an input with `writes`.
+  or `(class, same_fields_as(input))` of another (a load's output, from its path input). That input MUST have
+  fields: of plain `InputPaths` or an opaque input, `(class, [ALL_FIELDS])` says the fields are known once the step
+  runs. A new output MUST NOT be named like an input; a step adds fields to an input with `writes`.
 
 - `default` names the implementation a plan step without `impl` runs (§5.2). It is required.
 
@@ -195,8 +196,8 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   field in the type's notation. The whole mapping, and not one input's entry, MAY be a callable taking the
   bound parameters and returning it. A whole `produces` callable also takes the inputs' forms, `{input: {field read:
   forms}}`, forms `None` where not known, so what an implementation makes MAY follow what it is given (a selection
-  holds its input's fields read into memory); the planner calls it once every input of the step is bound, and the
-  engine again on the values. When the step is bound, these MUST be refused: an unknown input or output; a field
+  holds its input's fields read into memory); the planner calls it once every input of the step is bound and its
+  fields are known, and the engine again on the values. When the step is bound, these MUST be refused: an unknown input or output; a field
   outside the step's reads, writes or new output's fields (a `same_fields_as` output has the fields read of its
   input); an unknown form ID; two entries for one field with different forms; and entries for a field and one under
   it whose forms share none.

@@ -5,7 +5,7 @@ import pytest
 import scipy.sparse as sp
 from toy import Bag, BagPaths, double
 
-from annchain import PlanError, get_step, implementation, register_form, register_type, step
+from annchain import InputPaths, PlanError, get_step, implementation, register_form, register_type, step
 from annchain._step import bind
 from annchain.fields import ALL_FIELDS, same_fields_as
 
@@ -200,6 +200,9 @@ def _takes_int(x: int): ...
 def _takes_files(source: BagPaths): ...
 
 
+def _takes_plain_paths(source: InputPaths): ...
+
+
 class Sealed(dict):
     """A bag no step may change: its handler has no ``put``."""
 
@@ -243,6 +246,12 @@ def _takes_sealed(sealed: Sealed): ...
             r"writes names \['sealed'\], whose types are read-only",
         ),
         (lambda: step("tests:no_fields", default="y", outputs={"out": Bag})(_takes_bag), r"give \(class, fields\)"),
+        (
+            lambda: step("tests:plain_copy", default="y", outputs={"bag": (Bag, same_fields_as("source"))})(
+                _takes_plain_paths
+            ),
+            r"'bag' is same_fields_as\('source'\), but InputPaths has no fields; give \(class, \[ALL_FIELDS\]\)",
+        ),
         (
             lambda: step("tests:opaque_fields", default="y", outputs={"n": (int, [["k"]])})(_takes_bag),
             "int, which has no fields",
