@@ -41,10 +41,12 @@ dev = [
   "twine>=4.0.2",
 ]
 test = [
+  "anndata",
   "coverage>=7.10",
   "pandas",
   "pytest",
   "scipy",
+  "zarr",
 ]
 doc = [
   "ipykernel",

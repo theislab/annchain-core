@@ -1,16 +1,19 @@
 """A worked example of a type: pandas DataFrames, whose fields are columns, with a load, a write and a step.
 
-Only the public API: ``register_type`` with a field handler, ``step`` and ``implementation``, ``InputPaths`` for
-the load and ``OutputPath`` for the write. The docs show this file.
+Frames are stored in zarr as anndata writes them, so a store's columns are in its metadata. Only the public API:
+``register_type`` with a field handler, for frames and for their stores, ``step`` and ``implementation``, and
+``OutputPath`` for the write. The docs show this file.
 """
 
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, cast
 
+import anndata as ad
 import pandas as pd
+import zarr
 
 from annchain import InputPaths, OutputPath, implementation, register_type, step
-from annchain.fields import ALL_FIELDS, Field
+from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
 class FrameFieldHandler:
@@ -35,20 +38,48 @@ class FrameFieldHandler:
 register_type(pd.DataFrame, name="example:frame", handler=FrameFieldHandler())
 
 
-def _columns(source: InputPaths, *, fields) -> dict[Field, tuple[str, ...]]:
-    """The CSV's columns, from its header only: the planner checks a plan before any data is read."""
-    return {(c,): () for c in pd.read_csv(source.path, nrows=0).columns}
+def _columns(g: zarr.Group) -> list[str]:
+    return cast("list[str]", g.attrs["column-order"])
 
 
-@step("example:read_csv", default="pandas", outputs={"frame": (pd.DataFrame, ["fields"])}, stored=_columns)
-def read_csv(source: InputPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
-    """``fields`` of a CSV file."""
+class FramePaths(InputPaths):
+    """A frame's zarr store."""
 
 
-@implementation(read_csv, name="pandas", accepts={}, produces={})
-def _read_csv(source, *, fields):
-    frame = pd.read_csv(source.path)
-    return frame if ALL_FIELDS in fields else frame[[f[0] for f in fields]]
+class FramePathsFieldHandler:
+    """A store's columns, from its metadata: the planner checks a plan before any data is read."""
+
+    parse = FrameFieldHandler.parse
+
+    def fields(self, paths: FramePaths) -> dict[Field, Any]:
+        g = zarr.open_group(paths.path, mode="r")
+        return {(c,): g[c] for c in _columns(g)}
+
+    def select(self, paths: FramePaths, fields: Iterable[Field]) -> FramePaths:
+        return paths
+
+    def put(self, paths: FramePaths, f: Field, column) -> None:
+        raise TypeError("a store is not changed in place")
+
+
+register_type(FramePaths, name="example:frame-paths", handler=FramePathsFieldHandler())
+
+
+@step(
+    "example:read_frame",
+    default="anndata",
+    reads={"source": ["fields"]},
+    outputs={"frame": (pd.DataFrame, same_fields_as("source"))},
+)
+def read_frame(source: FramePaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+    """``fields`` of a stored frame."""
+
+
+@implementation(read_frame, name="anndata", accepts={}, produces={})
+def _read_frame(source, *, fields):
+    g = zarr.open_group(source.path, mode="r")
+    columns = [c for c in _columns(g) if ALL_FIELDS in fields or (c,) in fields]
+    return pd.DataFrame({c: ad.io.read_elem(g[c]) for c in columns}, index=ad.io.read_elem(g[g.attrs["_index"]]))
 
 
 @step("example:add_ratio", default="pandas", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
@@ -61,11 +92,11 @@ def _add_ratio(frame, *, num, den, out):
     frame[out[0]] = frame[num[0]] / frame[den[0]]
 
 
-@step("example:write_csv", default="pandas", reads={"frame": ["fields"]})
-def write_csv(frame: pd.DataFrame, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
-    """``fields`` of ``frame`` as a CSV file."""
+@step("example:write_frame", default="anndata", reads={"frame": ["fields"]})
+def write_frame(frame: pd.DataFrame, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+    """``fields`` of ``frame`` as a zarr store."""
 
 
-@implementation(write_csv, name="pandas", accepts={}, produces={})
-def _write_csv(frame, *, target, fields):
-    frame.to_csv(target.path, index=False)
+@implementation(write_frame, name="anndata", accepts={}, produces={})
+def _write_frame(frame, *, target, fields):
+    ad.io.write_elem(zarr.open_group(target.path, mode="w"), "/", frame)

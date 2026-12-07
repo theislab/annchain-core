@@ -24,7 +24,7 @@ from annchain._run import call, input_problems
 from annchain._step import BoundStep, Step, _path, _plain, bind, get_step
 from annchain._types import InputPaths, OutputPath, RegisteredType, coerce_paths, forms_of, is_paths, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
-from annchain.fields.utils import field_is_under, field_is_under_any, fields_not_provided, format_field
+from annchain.fields.utils import field_is_under, field_is_under_any
 
 Known = dict[Field, tuple[str, ...]]
 """What the planner knows of an object: its fields and their possible forms (``()``: unknown)."""
@@ -115,11 +115,6 @@ class _Obj:
 def _in_memory(t: RegisteredType, value: Any) -> _Obj:
     fields = t.handler.fields(value) if t.handler is not None else {ALL_FIELDS: value}
     return _Obj(t, {f: forms_of(el) for f, el in fields.items()}, value=value)
-
-
-def _has(fields: Known, f: Field) -> bool:
-    """Whether ``f`` is among ``fields``, or may be: ``ALL_FIELDS`` among them means the fields are unknown."""
-    return f == ALL_FIELDS or ALL_FIELDS in fields or not fields_not_provided([f], fields)
 
 
 def _forms(f: Field, produced: Mapping[Field, tuple[str, ...]]) -> tuple[str, ...]:
@@ -214,10 +209,8 @@ class Plan:
         objs: dict[str, _Obj] = {}
         for name, src in self.inputs.items():
             if isinstance(src, InputPaths):
-                if fields_not_provided := [str(p) for p in src.paths if not p.exists() and p not in pending]:
-                    errors.append(
-                        f"input {name!r}: {fields_not_provided} do not exist, and no earlier plan writes them"
-                    )
+                if missing := [str(p) for p in src.paths if not p.exists() and p not in pending]:
+                    errors.append(f"input {name!r}: {missing} do not exist, and no earlier plan writes them")
                 objs[name] = _Obj(type_of(type(src)), {ALL_FIELDS: ()}, src)
             else:
                 objs[name] = _in_memory(type_of(type(src)), src)
@@ -285,7 +278,7 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
         obj, want = objs[name], type_of(annotation)
         if obj.ref is not None and want.holds(ref := coerce_paths(want, obj.ref)):
             try:
-                obj = _Obj(want, _listed(want, ref, pending), ref)
+                obj = _Obj(want, _listed(want, ref, decl.reads[inp], pending), ref)
             except Exception as e:  # noqa: BLE001  # the type's handler may raise anything: report it with the rest
                 errors.append(f"input {inp!r}: {name!r}: {e}")
                 continue
@@ -313,13 +306,6 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
             decl = decl.with_input_forms(forms)
         except Exception as e:  # noqa: BLE001  # the implementation's own code: report it with the rest
             errors.append(str(e))
-
-    stored: Known | None = None
-    if st.stored is not None and len(bound) == len(st.inputs):
-        try:
-            stored = _stored(decl, [bound[i] for i in st.inputs], pending)
-        except Exception as e:  # noqa: BLE001  # the step's own hook: report it with the rest
-            errors.append(str(e))
     for o, (cls, fields) in decl.new.items():
         t, produced = type_of(cls), decl.produces.get(o, {})
         if t.handler is None:
@@ -330,10 +316,6 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
                 if fields.name in bound
                 else {ALL_FIELDS: ()}
             )
-        elif stored is not None:
-            if absent := [format_field(f) for f in fields if not _has(stored, f)]:
-                errors.append(f"output {o!r}: {absent} are not stored")
-            have = {h: forms for h, forms in stored.items() if field_is_under_any(h, fields)}
         else:
             have = {f: _forms(f, produced) for f in fields}
         objs[s.outputs.get(o, o)] = _Obj(t, have)
@@ -360,12 +342,19 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
     return errors
 
 
-def _listed(t: RegisteredType, ref: InputPaths, pending: Mapping[Path, Known]) -> Known:
-    """The fields of files of type ``t``: of those that exist from its handler, of the rest from the plans writing them."""
+def _listed(t: RegisteredType, ref: InputPaths, reads: tuple[Field, ...], pending: Mapping[Path, Known]) -> Known:
+    """The fields of files of type ``t``: of those that exist from its handler, of the rest from the plans writing them.
+
+    The handler also selects ``reads`` of the files that exist, which reads no data, so it refuses a read they cannot
+    give before anything runs.
+    """
     if t.handler is None:
         return {ALL_FIELDS: ()}
     existing = tuple(p for p in ref.paths if p.exists())
-    out = {f: forms_of(el) for f, el in t.handler.fields(t.cls(existing)).items()} if existing else {}
+    out: Known = {}
+    if existing:
+        t.handler.select(files := t.cls(existing), reads)
+        out = {f: forms_of(el) for f, el in t.handler.fields(files).items()}
     for p in ref.paths:
         out |= {} if p in existing else pending.get(p, {ALL_FIELDS: ()})  # a missing path is reported already
     return out
@@ -375,22 +364,6 @@ def _expand(reads: tuple[Field, ...], obj: _Obj) -> list[Field]:
     """The fields of ``obj`` that ``reads`` take; of an object whose fields are unknown, also ``reads`` themselves."""
     known = [h for h in obj.fields if field_is_under_any(h, reads)]
     return known + [r for r in reads if r not in known] if ALL_FIELDS in obj.fields else known
-
-
-def _stored(decl: BoundStep, inputs: list[_Obj], pending: Mapping[Path, Known]) -> Known | None:
-    """The fields a load's output will have: from ``stored`` on existing paths, and from earlier plans' targets."""
-    if any(obj.ref is None for obj in inputs):
-        return None
-    out: Known = {}
-    refs = []
-    for obj in inputs:
-        existing = tuple(p for p in obj.ref.paths if p.exists())  # type: ignore[union-attr]
-        refs.append(InputPaths(existing))
-        for p in obj.ref.paths:  # type: ignore[union-attr]
-            out |= pending.get(p, {}) if p not in existing else {}
-    if any(r.paths for r in refs):
-        out = decl.step.stored(*refs, **decl.params) | out  # type: ignore[misc]
-    return out
 
 
 def _read_yaml(path: str | Path) -> dict:

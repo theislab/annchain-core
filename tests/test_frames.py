@@ -1,28 +1,36 @@
+import anndata as ad
 import pandas as pd
 import pytest
+import zarr
 from frames import add_ratio
 
 from annchain import Chain, InputPaths, Plan, PlanError
 
 
-@pytest.fixture
-def counts(tmp_path):
-    pd.DataFrame({"sample": ["s0", "s1"], "hits": [3, 8], "total": [6, 10]}).to_csv(
-        path := tmp_path / "counts.csv", index=False
-    )
+def write(frame, path):
+    ad.io.write_elem(zarr.open_group(path, mode="w"), "/", frame)
     return path
 
 
-def read(source="counts", fields=(("hits",), ("total",))):
-    return {"step": "example:read_csv", "inputs": {"source": source}, "fields": [list(f) for f in fields]}
+def read(path):
+    return ad.io.read_elem(zarr.open_group(path, mode="r")).to_dict("list")
+
+
+@pytest.fixture
+def counts(tmp_path):
+    return write(pd.DataFrame({"sample": ["s0", "s1"], "hits": [3, 8], "total": [6, 10]}), tmp_path / "counts.zarr")
+
+
+def read_step(source="counts", fields=(("hits",), ("total",))):
+    return {"step": "example:read_frame", "inputs": {"source": source}, "fields": [list(f) for f in fields]}
 
 
 def ratio(out="ratio"):
     return {"step": "example:add_ratio", "inputs": {"frame": "frame"}, "num": ["hits"], "den": ["total"], "out": [out]}
 
 
-def write(target, fields):
-    return {"step": "example:write_csv", "inputs": {"frame": "frame"}, "target": str(target), "fields": fields}
+def write_step(target, fields):
+    return {"step": "example:write_frame", "inputs": {"frame": "frame"}, "target": str(target), "fields": fields}
 
 
 def test_a_step_adds_only_its_column_in_python():
@@ -33,28 +41,29 @@ def test_a_step_adds_only_its_column_in_python():
 
 
 def test_a_plan_reads_adds_and_writes(counts, tmp_path):
-    Plan({"counts": InputPaths(counts)}, [read(), ratio(), write(out := tmp_path / "ratio.csv", [["ratio"]])]).run()
-    assert pd.read_csv(out).to_dict("list") == {"ratio": [0.5, 0.8]}
+    steps = [read_step(), ratio(), write_step(out := tmp_path / "ratio.zarr", [["ratio"]])]
+    Plan({"counts": InputPaths(counts)}, steps).run()
+    assert read(out) == {"ratio": [0.5, 0.8]}
 
 
 def test_a_missing_column_is_refused_before_anything_runs(counts):
-    with pytest.raises(PlanError, match=r"\[hit\].*are not stored"):
-        Plan({"counts": InputPaths(counts)}, [read(fields=[("hit",), ("total",)])]).check()
+    with pytest.raises(PlanError, match=r"reads \['\[hit\]'\] of 'counts'"):
+        Plan({"counts": InputPaths(counts)}, [read_step(fields=[("hit",), ("total",)])]).check()
     with pytest.raises(PlanError, match=r"reads \['\[total\]'\] of 'frame'"):  # this load leaves total out
-        Plan({"counts": InputPaths(counts)}, [read(fields=[("hits",)]), ratio()]).check()
+        Plan({"counts": InputPaths(counts)}, [read_step(fields=[("hits",)]), ratio()]).check()
 
 
 def test_a_later_plan_reads_what_an_earlier_one_writes(counts, tmp_path):
-    out = tmp_path / "ratio.csv"
+    out = tmp_path / "ratio.zarr"
     chain = Chain(
         {
-            "ratio": {"inputs": {"counts": str(counts)}, "steps": [read(), ratio(), write(out, [["ratio"]])]},
+            "ratio": {"inputs": {"counts": str(counts)}, "steps": [read_step(), ratio(), write_step(out, [["ratio"]])]},
             "again": {
                 "inputs": {"ratios": str(out)},
-                "steps": [read("ratios", [("ratio",)]), write(tmp_path / "again.csv", [["ratio"]])],
+                "steps": [read_step("ratios", [("ratio",)]), write_step(tmp_path / "again.zarr", [["ratio"]])],
             },
         }
     )
-    chain.check()  # ratio.csv does not exist yet: its columns come from the first plan
+    chain.check()  # ratio.zarr does not exist yet: its columns come from the first plan
     chain.run()
-    assert pd.read_csv(tmp_path / "again.csv").to_dict("list") == {"ratio": [0.5, 0.8]}
+    assert read(tmp_path / "again.zarr") == {"ratio": [0.5, 0.8]}

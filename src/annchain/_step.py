@@ -80,7 +80,6 @@ class Step:
     outputs: dict[str, tuple[Any, Any]]
     default: str
     check: Callable[[dict[str, Any]], None] | None = None
-    stored: Callable[..., dict[Field, tuple[str, ...]]] | None = None
     implementations: dict[str, Implementation] = field(default_factory=dict)
 
     @functools.cached_property
@@ -181,7 +180,6 @@ def step(
     writes: Mapping[str, Any] | None = None,
     outputs: Mapping[str, Any] | None = None,
     check: Callable[[dict[str, Any]], None] | None = None,
-    stored: Callable[..., dict[Field, tuple[str, ...]]] | None = None,
 ) -> Callable[[Callable], Step]:
     """Declare and register a step; see the module docs.
 
@@ -189,9 +187,7 @@ def step(
     changes no existing plan.
 
     ``check`` gets the bound parameters and raises on a bad combination, so the planner reports it before any data is
-    read. ``stored``, for a step reading paths (a load), gets the step's inputs as input paths and its parameters,
-    and returns the fields of its new output and their forms from metadata alone: the planner calls it on the paths
-    that exist, so an input whose paths an earlier plan has yet to write gets none.
+    read.
     """
     if ":" not in name:
         raise ValueError(f"step {name!r}: use a namespaced name, such as 'annchain:select'")
@@ -220,12 +216,10 @@ def step(
                     raise TypeError(f"step {name!r}: output {o!r} is same_fields_as({e.name!r}), which is not an input")
             elif e is not None:
                 _check_entries(e, f"step {name!r}: output {o!r}")
-        if stored is not None and len(outs) != 1:
-            raise TypeError(f"step {name!r}: stored= describes the one new output of a step")
         if name in STEPS:  # a name is a key: running its definition again is refused too
             old = STEPS[name].fn
             raise ValueError(f"step {name!r} is already registered by {old.__module__}.{old.__qualname__}")
-        s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, default, check, stored)
+        s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, default, check)
         functools.update_wrapper(s, fn)  # type: ignore[arg-type]
         STEPS[name] = s
         return s
