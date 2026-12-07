@@ -250,12 +250,12 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
     st, errors = decl.step, []
     if extra := set(s.inputs) - set(st.inputs):
         errors.append(f"has no inputs {sorted(extra)}; its inputs are {list(st.inputs)}")
-    if extra := set(s.outputs) - set(decl.new):
-        errors.append(f"has no new outputs {sorted(extra)}; they are {list(decl.new)}")
+    if extra := set(s.outputs) - set(decl.outputs):
+        errors.append(f"has no new outputs {sorted(extra)}; they are {list(decl.outputs)}")
     names = [s.inputs[i] for i in st.inputs if i in s.inputs]
     if len(set(names)) != len(names):
         errors.append("binds one object to two of its inputs")
-    outs = [s.outputs.get(o, o) for o in decl.new]
+    outs = [s.outputs.get(o, o) for o in decl.outputs]
     if len(set(outs)) != len(outs):
         errors.append("binds two outputs to one object")
     if clash := sorted(set(outs) & set(objs)):
@@ -301,7 +301,7 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
             decl = decl.with_input_forms(forms)
         except Exception as e:  # noqa: BLE001  # the implementation's own code: report it with the rest
             errors.append(str(e))
-    for o, (cls, fields) in decl.new.items():
+    for o, (cls, fields) in decl.outputs.items():
         t, produced = type_of(cls), decl.produces.get(o, {})
         if t.handler is None:
             have = _forms([ALL_FIELDS], produced)

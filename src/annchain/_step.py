@@ -268,7 +268,7 @@ class BoundStep:
     """A step bound to its parameters and an implementation.
 
     ``params`` are filled in, field parameters parsed and targets as paths; ``reads`` / ``writes`` per input the fields
-    it reads and adds; ``new`` per new output its class and fields (``None`` for an opaque one, or a
+    it reads and adds; ``outputs`` per new output its class and fields (``None`` for an opaque one, or a
     :class:`~annchain.fields.same_fields_as`); ``accepts`` / ``produces`` the implementation's forms per field.
     """
 
@@ -277,7 +277,7 @@ class BoundStep:
     params: dict[str, Any]
     reads: dict[str, tuple[Field, ...]]
     writes: dict[str, tuple[Field, ...]]
-    new: dict[str, tuple[Any, Any]]
+    outputs: dict[str, tuple[Any, Any]]
     accepts: dict[str, dict[Field, tuple[str, ...]]]
     produces: dict[str, dict[Field, tuple[str, ...]]]
     """Empty while the implementation's ``produces`` waits for the inputs' forms: see :meth:`with_input_forms`."""
@@ -313,7 +313,7 @@ class BoundStep:
             "params": {k: _plain(v) for k, v in self.params.items()},
             "reads": {k: _plain(v) for k, v in self.reads.items()},
             "writes": {k: _plain(v) for k, v in self.writes.items()},
-            "new": {k: {"type": type_of(cls).name, "fields": fields(fs)} for k, (cls, fs) in self.new.items()},
+            "outputs": {k: {"type": type_of(cls).name, "fields": fields(fs)} for k, (cls, fs) in self.outputs.items()},
         }
 
 

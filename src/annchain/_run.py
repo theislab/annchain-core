@@ -101,13 +101,13 @@ def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outpu
         added[n] = {f: now[f] for f in now.keys() - old.keys()}
         problems += _form_problems(n, forms_by_field(added[n]), decl.produces.get(n, {}))
 
-    names = list(decl.new)
+    names = list(decl.outputs)
     if not names and result is not None:
         raise ValueError(f"{decl.label} returned a {type(result).__name__}; it declares no new outputs")
     new = {} if not names else {names[0]: result} if len(names) == 1 else dict(result or {})
     if set(new) != set(names):
         raise ValueError(f"{decl.label} returned the outputs {sorted(new)}; it declares {names}")
-    for o, (cls, fields) in decl.new.items():
+    for o, (cls, fields) in decl.outputs.items():
         value, t = new[o], type_of(cls)
         if not t.holds(value):
             raise TypeError(f"{decl.label}: output {o!r} is declared {t.name}, got {type(value).__name__}")
