@@ -10,6 +10,7 @@ produces for a field, checked on the value without loading it.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from importlib.metadata import entry_points
@@ -43,7 +44,13 @@ class RegisteredType:
 
 
 TYPES: dict[type, RegisteredType] = {}
-_loaded = False
+
+
+@functools.cache
+def load_entry_points(group: str) -> None:
+    """Load every entry point of ``group``, once."""
+    for ep in entry_points(group=group):
+        ep.load()
 
 
 def register_type(cls: Any, *, name: str, handler: FieldHandler | None = None) -> Any:
@@ -63,12 +70,9 @@ def register_type(cls: Any, *, name: str, handler: FieldHandler | None = None) -
 
 def type_of(annotation: Any) -> RegisteredType:
     """The registered type of a class (loading the ``annchain.types`` entry points once); else opaque."""
-    global _loaded
     annotation = object if annotation is Any else annotation
-    if annotation not in TYPES and not _loaded:
-        _loaded = True
-        for ep in entry_points(group="annchain.types"):
-            ep.load()
+    if annotation not in TYPES:
+        load_entry_points("annchain.types")
     if annotation in TYPES:
         return TYPES[annotation]
     for c in annotation.__mro__ if isinstance(annotation, type) else ():

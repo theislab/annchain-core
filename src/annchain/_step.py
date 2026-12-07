@@ -37,7 +37,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any
 
-from annchain._types import FORMS, OutputPath, RegisteredType, is_paths, type_of
+from annchain._types import FORMS, OutputPath, RegisteredType, is_paths, load_entry_points, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
 from annchain.fields.utils import EVERY_MEMBER, field_is_under, field_is_under_any, fields_under, format_field
 
@@ -159,7 +159,7 @@ class Step:
     def implementation(self, name: str | None = None) -> Implementation:
         """Implementation ``name``; with none, the step's default."""
         if (name or self.default) not in self.implementations:
-            _load_plugins()
+            load_entry_points("annchain.steps")
         if name is None:
             if self.default not in self.implementations:
                 raise ValueError(
@@ -467,16 +467,9 @@ def get_step(name_or_step: str | Step) -> Step:
     return STEPS[name_or_step]
 
 
-@functools.cache
-def _load_plugins() -> None:
-    """Load every ``annchain.steps`` entry point: plugins also add implementations to other packages' steps."""
-    for ep in entry_points(group="annchain.steps"):
-        ep.load()
-
-
 def installed() -> list[str]:
     """The names of every registered step, the ``annchain.steps`` entry points loaded."""
-    _load_plugins()
+    load_entry_points("annchain.steps")
     return sorted(STEPS)
 
 
