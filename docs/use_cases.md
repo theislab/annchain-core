@@ -7,9 +7,9 @@ passes between its steps in memory, and leaves through write steps, as stores la
 
 ## 1. Plates, a split, a PCA fitted on the training cells
 
-Data like Tahoe-100M, a public drug-perturbation atlas of about 100 million cells: one store per plate, the same genes
-in each, `obs` with `drug`, `cell_line` and `plate`. The split
-must hold out the same drugs on every plate, and the PCA must see only training cells, from all plates.
+Data like Tahoe-100M, a public drug-perturbation atlas of about 100 million cells: one zarr file (a base) per plate, the
+same genes in each, `obs` with `drug`, `cell_line` and `plate`. The split must hold out the same drugs on every plate,
+and the PCA must see only training cells, from all plates.
 
 The split is shared by naming the held-out groups: `preprocess.py` reads every plate’s `obs["drug"]` (metadata only),
 picks the test and validation drugs once and writes them into each plate’s `add_split_labels`. The same list gives the
@@ -88,7 +88,7 @@ pcs = load(InputPaths("prep/pca.zarr"), fields=[["obsm", "pca"], ["obs", "plate"
 ## 2. Spatial graphs for a GNN
 
 A model of cell interactions in spatial transcriptomics, as in interscale, a graph neural network (GNN) project. Spatial
-samples are in one store with `obs["sample"]`. Training reads cells, a kNN graph in expression space, a spatial
+samples are in one zarr file with `obs["sample"]`. Training reads cells, a kNN graph in expression space, a spatial
 graph within each sample, and holds out whole samples:
 
 ```yaml

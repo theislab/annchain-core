@@ -29,12 +29,12 @@ In scope: data to data, through registered types (AnnData and its steps are the 
   params, and in Python as a list or tuple. Strings like `"obsm.pca"` and `anndata.acc` references are refused.
 - **A form** is a namespaced ID with a predicate on a value: `annchain:scipy-csr`, `annchain:dask-numpy`,
   `anndata:csr-dataset`. Implementations declare the forms they accept and produce per field; the planner checks every
-  handoff and the engine checks the values.
+  handoff (a field one step makes and a later step reads) and the engine checks the values.
 - **Collections are registered explicitly**: `register_type(dict[str, ad.AnnData], name="anndata:dict",
   handler=CollectionHandler(dict, ad.AnnData))`. A field of a collection is the member then the member's field; a field
   declared on the collection (`[obsm, pca]`) is that field of every member, and a missing one names the member. A step
-  on one AnnData does not take a collection: running a step per member is a scatter, the workflow's job. Unregistered
-  generics are opaque.
+  on one AnnData does not take a collection: running a step once per member (a scatter) is the workflow's job.
+  Unregistered generics are opaque.
 - **DataFrame is opaque** for now: no column fields, no writer.
 
 ## 3. Data on disk: load and write steps
@@ -125,18 +125,18 @@ into its model folder.
 
 The `annchain-extra` package registers them:
 
-  | step                                     | does                                                                                                                                                                                                                                                                                              |
-  | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `load`, `write`                          | §3                                                                                                                                                                                                                                                                                                |
-  | `add_split_labels`                       | train / val / test / all / none per row into an obs column; whole groups (`group_by`, explicit `test`/`val` lists or fractions), random rows without `group_by`; rows matching `shared` get `all`. Fractions draw from one store’s groups: for a split shared by several stores, name the groups. |
-  | `add_mask`                               | a boolean obs or var field from a column and a list of values                                                                                                                                                                                                                                     |
-  | `add_normalized`                         | total-count normalisation and optional log1p (`target_sum`, `log1p`)                                                                                                                                                                                                                              |
-  | `add_pca`, `add_zscore`, `add_whitening` | fitted on `mask_obs`, see §4                                                                                                                                                                                                                                                                      |
-  | `add_materialized`                       | a lazy or backed field read into memory as a new field, for readers that need one                                                                                                                                                                                                                 |
-  | `select`                                 | a new AnnData with the rows or columns a boolean `mask` or a `names` list picks; `names` also sets the order, so inputs selected with one list align; optional `rename` (applied after selecting; keys must be selected, new names unique)                                                        |
-  | `sort`                                   | a new AnnData ordered by obs (or var) columns, ties in input order                                                                                                                                                                                                                                |
-  | `concat`                                 | a new AnnData stacking a dict of AnnData along obs (`anndata.concat`), with a label column naming each row’s member                                                                                                                                                                               |
-  | `materialize`                            | the whole object in memory, lazy and backed fields read                                                                                                                                                                                                                                           |
+  | step                                     | does                                                                                                                                                                                                                                                                                     |
+  | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `load`, `write`                          | §3                                                                                                                                                                                                                                                                                       |
+  | `add_split_labels`                       | train / val / test / all per row into an obs column; whole groups (`group_by`, explicit `test`/`val` lists or fractions), random rows without `group_by`; rows matching `shared` get `all`. Fractions draw from one base’s groups: for a split shared by several bases, name the groups. |
+  | `add_mask`                               | a boolean obs or var field from a column and a list of values                                                                                                                                                                                                                            |
+  | `add_normalized`                         | total-count normalisation and optional log1p (`target_sum`, `log1p`)                                                                                                                                                                                                                     |
+  | `add_pca`, `add_zscore`, `add_whitening` | fitted on `mask_obs`, see §4                                                                                                                                                                                                                                                             |
+  | `add_materialized`                       | a lazy or backed field read into memory as a new field, for readers that need one                                                                                                                                                                                                        |
+  | `select`                                 | a new AnnData with the rows or columns a boolean `mask` or a `names` list picks; `names` also sets the order, so inputs selected with one list align; optional `rename` (applied after selecting; keys must be selected, new names unique)                                               |
+  | `sort`                                   | a new AnnData ordered by obs (or var) columns, ties in input order                                                                                                                                                                                                                       |
+  | `concat`                                 | a new AnnData stacking a dict of AnnData along obs (`anndata.concat`), with a label column naming each row’s member                                                                                                                                                                      |
+  | `materialize`                            | the whole object in memory, lazy and backed fields read                                                                                                                                                                                                                                  |
 
 Which vars to select, in what order and under what names (common genes, renamed markers, orthologs, curated panels) is
 the project’s choice, computed from var names in its own code and passed to `select`. There is no “common genes” step.
@@ -257,7 +257,7 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
 - **Checks**: whole-chain in the driver (needs the chain as data); each task re-checks its plan on the staged files
   before running it.
 - **Caching**: bases and stores are written once and never modified, so Nextflow's default cache keys are safe; no content hashing of
-  large zarr stores.
+  large zarr files.
 - **Environments**: the core depends only on fast-array-utils, numpy, pyyaml and session-info2, so it installs in
   every model's environment. AnnData support (its type, load and write, and the analysis steps) is the `annchain-extra`
   package, which adds anndata, pandas, dask, zarr, h5py, scanpy and scikit-learn. A plan whose steps need another
@@ -290,8 +290,8 @@ with the project’s marker list and renames (`CD41a → CD41`, `EPCR → CD201`
 ### Perturbation models
 
 cf-train trains models of how cells respond to perturbations (drug9 is one of its datasets) and finetunes them.
-Project steps, replacing scripts that write into stores or produce `.npz` files (a dataframe result is an opaque value, written by
-a project write step):
+Project steps, replacing scripts that write into data files or produce `.npz` files (a dataframe result is an opaque
+value, written by a project write step):
 
 - `add_condition_codes(adata; line, pert, is_control, lines, perts, out)`: `[obsm, out]` = `[line code, pert code,
   is_control]` per cell, `[uns, out]` = the vocabularies. Replaces `write_pbcond.py` and `[obsm, _pbcond]`. The
@@ -305,7 +305,7 @@ a project write step):
   group measures it. Replaces the `recon_hvg_idx` `.npz` (`idx`, `names`, `measured`).
 - `score_conditions(pred, truth; ...)`: a dataframe of metrics per condition, for `score`, `heldout` and `bench`.
 - Reconstruction targets are the built-in `add_normalized` (`target_sum: 10000`, `log1p: true`), replacing the
-  in-store obsm key and `_check_targets`.
+  obsm key written into the data file and `_check_targets`.
 
 Finetuning (the `X_state` head, scConcept) and decoder training stay training commands that write model folders.
 Embedding cells with a trained encoder returns to annchain as `add_embedding` (§10).
@@ -321,7 +321,7 @@ Embedding cells with a trained encoder returns to annchain as `add_embedding` (�
   and loads model folders) to write `[obsm, out]`.
 - **Resource and environment labels** per plan (`gpu`, `env=concept`) for Nextflow.
 - **Value checks before running**: e.g. `add_mask` values among a column's categories; needs the categories, read
-  from the store.
+  from the file.
 - **Writers for opaque values** (a DataFrame, a model): undecided; today a project writes one with its own write step.
 - **Loading a collection** from several stores in one step: collections come from Python or from steps today.
 - **Column-level reads** (`["layers", null, null, "CD3"]`): nothing uses them yet.
@@ -334,7 +334,7 @@ Embedding cells with a trained encoder returns to annchain as `add_embedding` (�
   separate split format.
 - anndata-virtual-steps' `anndata-fields`: this is its engine, with declarations moved from Nextflow `meta.yml` onto the
   Python function.
-- In-place writes into data stores (the `write_obs_column` / `write_preprocessing` of flowrun, a Nextflow pipeline,
-  cf-train's `write_pbcond.py` and in-store PCA): stores written next to the base instead.
+- In-place writes into data files (the `write_obs_column` / `write_preprocessing` of flowrun, a Nextflow pipeline,
+  cf-train's `write_pbcond.py` and PCA written into the data file): stores written next to the base instead.
 - A generic `fit()` inside model libraries: libraries keep building blocks (the trainer helpers of sckitflow, a
   flow-matching toolbox for single-cell data); each project's training command composes them and loads what it needs.

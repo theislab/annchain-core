@@ -140,7 +140,7 @@ from annchain import InputPaths, OutputPath, implementation, step
 
 @step("example:open_array", outputs={"array": zarr.Array})
 def open_array(source: InputPaths, *, path: str):
-    """The array at ``path`` in the zarr store ``source``, read-only."""
+    """The array at ``path`` in the zarr file ``source``, read-only."""
 
 
 @implementation(open_array, name="zarr", accepts={}, produces={"array": "annchain:zarr-array"})

@@ -15,11 +15,14 @@ read and write with zarrs’ codec pipeline. Every step’s parameters and defau
 
 ## Load and write
 
+In these docs a **store** is always one written by `anndata:write`; any other AnnData file, zarr or `.h5ad`, is a
+**base**. A written store holds the obs and var names, so it can also be read as a base.
+
 - `anndata:load` reads a **base** (zarr or `.h5ad`) and the **stores** written for it, `[base, *stores]`, as one
   AnnData. `fields` (default: all) picks what is read. Each field is read into memory, or `lazy` (a dask array from
   `anndata.experimental.read_elem_lazy`), or `backed` (left on disk: a zarr array or a sparse dataset).
 
-- The form follows from the field's encoding in the store, so the planner checks it against each reader before
+- The form follows from the field's encoding in its file, so the planner checks it against each reader before
   anything runs:
 
   | encoding   | in memory            | `lazy`                    | `backed`              |
@@ -28,7 +31,7 @@ read and write with zarrs’ codec pipeline. Every step’s parameters and defau
   | csr_matrix | `annchain:scipy-csr` | `annchain:dask-scipy-csr` | `anndata:csr-dataset` |
   | csc_matrix | `annchain:scipy-csc` | `annchain:dask-scipy-csc` | `anndata:csc-dataset` |
 
-- Only arrays of zarr stores can be lazy or backed: not `obs`, `var` or `uns` fields, and nothing of an `.h5ad` file.
+- Only arrays in zarr files can be lazy or backed: not `obs`, `var` or `uns` fields, and nothing of an `.h5ad` file.
   A field in both `lazy` and `backed`, or in either but not in `fields`, is refused.
 
 - `anndata:write` writes the fields it reads, with the obs and var names, to a new zarr store. Its attrs record a hash

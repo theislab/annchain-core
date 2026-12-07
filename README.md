@@ -11,16 +11,20 @@
 Chained steps that declare the fields they read and write, checked as a whole before anything runs.
 
 - A step is a contract: its data inputs and their types, the fields it reads and adds, its new outputs. Its code is
-  one or more named implementations, each declaring the forms it takes and makes (in memory, dask, backed).
+  one or more named implementations, each declaring the **forms** it takes and makes. A form is how a field is held:
+  a SciPy CSR matrix in memory, a dask array, an array left on disk.
 - A step gets only the fields it reads, its arrays read-only, and may add only the fields it declares.
-- Data enters a plan through a load step and leaves through a write step; targets are published together once every
-  step has run, and never overwritten.
-- A chain is checked as a whole before anything runs: every read provided, every handoff's forms compatible,
-  nothing overwritten, no unknown parameter.
+- Data enters a **plan**, a list of steps over named objects, through a load step and leaves through a write step. The
+  paths write steps write to, the **targets**, are published together once every step has run, and never overwritten.
+- A plan, or a **chain** of plans linked by paths, is checked as a whole before anything runs: every read provided,
+  every **handoff** (a field one step makes and a later step reads) in a form the reader takes, nothing overwritten, no
+  unknown parameter.
 - The same step runs in Python (in memory, like scanpy), from the `annchain` command, or as a workflow task.
 
-Types and steps are registered by plugins: `annchain-extra` makes AnnData a type whose fields are JSON lists
-(`[obsm, pca]`, `[layers, null]` for X), with its load, write, select, sort, concat and analysis steps.
+Types and steps are registered by plugins: `annchain-extra` makes AnnData a type whose fields are named by JSON lists
+(`[obsm, pca]`, `[layers, null]` for X), with its load, write, select, sort, concat and analysis steps. `anndata:load`
+reads a **base**, any AnnData file, together with the **stores** `anndata:write` wrote for it. `anndata:write` writes a
+new store: every field of its input, or only those its `fields` lists.
 
 ```bash
 annchain chain --input cells=data/cells.zarr \
