@@ -65,9 +65,13 @@ class PlanStep:
     def to_dict(self, where: Callable[[Path], str] = str, folder: str | Path | None = None) -> dict:
         """The step as plain data; target paths, relative to ``folder``, are written by ``where``."""
         s = get_step(self.step)
-        if s.fn.__module__ == "__main__":
-            raise ValueError(f"step {self.name!r} is defined in __main__; a plan using it cannot rerun elsewhere")
-        params = bind(s, self.params, self.impl, folder=folder).params
+        decl = bind(s, self.params, self.impl, folder=folder)
+        for what, fn in (("step", s.fn), ("implementation", decl.impl.fn)):
+            if fn.__module__ == "__main__":
+                raise ValueError(
+                    f"{what} {decl.label!r} is defined in __main__; a plan using it cannot rerun elsewhere"
+                )
+        params = decl.params
         out: dict[str, Any] = {"step": self.name, "inputs": self.inputs}
         out |= {"outputs": self.outputs} if self.outputs else {}
         out |= {"impl": self.impl} if self.impl is not None else {}

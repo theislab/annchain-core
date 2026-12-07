@@ -518,3 +518,17 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
         "step 3 (tests:checked/x)",
     ]
     assert "n must be positive" in str(e.value) and "cannot read the header" in str(e.value)
+
+
+@pytest.mark.parametrize("what", ["step", "implementation"])
+def test_a_plan_file_refuses_code_defined_in_main(what, bag, tmp_path, monkeypatch):
+    @step("tests:main_only", reads={"bag": [["a"]]})
+    def main_only(bag: Bag): ...
+
+    def impl(bag): ...
+
+    implementation(main_only, name="x", accepts={}, produces={})(impl)
+    monkeypatch.setattr(main_only.fn if what == "step" else impl, "__module__", "__main__")
+    plan = Plan({"raw": InputPaths(tmp_path / "in.json")}, [{"step": main_only, "inputs": {"bag": "raw"}}])
+    with pytest.raises(ValueError, match=rf"{what} .* is defined in __main__"):
+        plan.to_yaml(tmp_path / "plan.yml")
