@@ -1,8 +1,9 @@
 """Types and forms.
 
 A *type* is a Python class. :func:`register_type` names one and, for a type made of fields, gives the
-:class:`~annchain.fields.FieldHandler` that lists, selects and adds them. Any other class is *opaque*: a step gets the
-value whole. Fields are in :mod:`annchain.fields`.
+:class:`~annchain.fields.FieldHandler` that lists, selects and adds them, or a
+:class:`~annchain.fields.ReadOnlyFieldHandler` that does not add them. Any other class is *opaque*: a step gets the value
+whole. Fields are in :mod:`annchain.fields`.
 
 A *form* is a namespaced ID with a predicate, such as ``annchain:scipy-csr``: what an implementation accepts and
 produces for a field, checked on the value without loading it.
@@ -22,7 +23,7 @@ import numpy as np
 from fast_array_utils import types as fau
 
 if TYPE_CHECKING:
-    from annchain.fields import FieldHandler
+    from annchain.fields import ReadOnlyFieldHandler
 
 
 @dataclass(frozen=True)
@@ -31,7 +32,7 @@ class RegisteredType:
 
     cls: Any
     name: str
-    handler: FieldHandler | None = None
+    handler: ReadOnlyFieldHandler | None = None
 
     def holds(self, value: Any) -> bool:
         """Whether ``value`` is of this type: checked by its fields if they can, else with ``isinstance``."""
@@ -53,7 +54,7 @@ def load_entry_points(group: str) -> None:
         ep.load()
 
 
-def register_type(cls: Any, *, name: str, handler: FieldHandler | None = None) -> Any:
+def register_type(cls: Any, *, name: str, handler: ReadOnlyFieldHandler | None = None) -> Any:
     """Register class ``cls``, or a generic such as ``list[ad.AnnData]``, as type ``name``.
 
     ``handler`` for a type made of fields.

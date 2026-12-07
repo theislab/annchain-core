@@ -73,9 +73,6 @@ class BagPathsFieldHandler:
     def select(self, paths, fields):
         return paths
 
-    def put(self, paths, field, element):
-        raise TypeError("files are not changed in place")
-
 
 register_type(BagPaths, name="tests:bag-paths", handler=BagPathsFieldHandler())
 

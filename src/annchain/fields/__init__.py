@@ -1,19 +1,20 @@
 """Fields: tuple paths into a value, such as ``("obsm", "pca")``.
 
 A prefix holds every field under it; :data:`ALL_FIELDS`, the empty path, is the whole value. A type made of fields is
-registered with a :class:`FieldHandler`, which parses, lists, selects and adds its fields.
+registered with a :class:`FieldHandler`, which parses, lists, selects and adds its fields, or with a
+:class:`ReadOnlyFieldHandler`, which does not add them.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from annchain._types import type_of
 from annchain.fields.utils import EVERY_MEMBER, fields_not_provided, format_field
 
-__all__ = ["ALL_FIELDS", "CollectionHandler", "Field", "FieldHandler", "same_fields_as"]
+__all__ = ["ALL_FIELDS", "CollectionHandler", "Field", "FieldHandler", "ReadOnlyFieldHandler", "same_fields_as"]
 
 Field = tuple
 ALL_FIELDS: Field = ()
@@ -30,8 +31,11 @@ class same_fields_as:
     name: str
 
 
-class FieldHandler(Protocol):
-    """What the engine needs of a type made of fields. No I/O: loading and writing are steps."""
+class ReadOnlyFieldHandler(Protocol):
+    """What the engine needs of a type made of fields that no step changes, such as files.
+
+    No I/O: loading and writing are steps.
+    """
 
     def parse(self, f: Any) -> Field:
         """A field from the type's notation, such as a JSON list."""
@@ -41,6 +45,10 @@ class FieldHandler(Protocol):
 
     def select(self, value: Any, fields: Iterable[Field]) -> Any:
         """A new value holding only ``fields`` (prefixes included), its arrays shared but read-only."""
+
+
+class FieldHandler(ReadOnlyFieldHandler, Protocol):
+    """A :class:`ReadOnlyFieldHandler` that also adds fields, for a type steps write to."""
 
     def put(self, value: Any, field: Field, element: Any) -> None:
         """Add ``element`` to ``value`` as ``field``."""
@@ -58,7 +66,7 @@ class CollectionHandler:
         self.container, self.member = container, member
 
     @property
-    def _handler(self) -> FieldHandler:
+    def _handler(self) -> ReadOnlyFieldHandler:
         if (handler := type_of(self.member).handler) is None:
             raise TypeError(f"{self.member.__qualname__} has no registered fields")
         return handler
@@ -92,4 +100,4 @@ class CollectionHandler:
 
     def put(self, value: Any, field: Field, element: Any) -> None:
         """Add ``element`` to the member ``field`` starts with."""
-        self._handler.put(value[field[0]], field[1:], element)
+        cast("FieldHandler", self._handler).put(value[field[0]], field[1:], element)

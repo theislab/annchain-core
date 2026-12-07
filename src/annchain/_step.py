@@ -37,8 +37,8 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any
 
-from annchain._types import FORMS, OutputPath, RegisteredType, is_paths, load_entry_points, type_of
-from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
+from annchain._types import FORMS, OutputPath, RegisteredType, load_entry_points, type_of
+from annchain.fields import ALL_FIELDS, Field, ReadOnlyFieldHandler, same_fields_as
 from annchain.fields.utils import EVERY_MEMBER, field_is_under, field_is_under_any, fields_under, format_field
 
 STEPS: dict[str, Step] = {}
@@ -105,9 +105,10 @@ class Step:
                         f"step {self.name!r}: {what} names {n!r}, but {type_of(out[n]).name} has no registered "
                         "fields; is the package that registers it installed?"
                     )
-        if paths := [n for n in self.writes if is_paths(out[n])]:
+        if read_only := [n for n in self.writes if not hasattr(type_of(out[n]).handler, "put")]:
             raise TypeError(
-                f"step {self.name!r}: writes names {paths}, which are paths; write files with an OutputPath"
+                f"step {self.name!r}: writes names {read_only}, whose types are read-only; files are written with an "
+                "OutputPath"
             )
         for o, (cls, e) in self.outputs.items():
             if isinstance(e, same_fields_as):
@@ -349,7 +350,7 @@ def bind(
     chosen = s.implementation(impl)
     label = f"{s.name}/{chosen.name}"
 
-    entries: list[tuple[Any, FieldHandler | None]] = [
+    entries: list[tuple[Any, ReadOnlyFieldHandler | None]] = [
         (e, type_of(s.inputs[n]).handler) for n, e in (*s.reads.items(), *s.writes.items())
     ]
     entries += [
@@ -358,7 +359,7 @@ def bind(
         if e is not None and not isinstance(e, same_fields_as)
     ]
     entries = [([e] if e == ALL_FIELDS or isinstance(e, str) else e, fs) for e, fs in entries]
-    parsers: dict[str, FieldHandler] = {}
+    parsers: dict[str, ReadOnlyFieldHandler] = {}
     for e, fs in ((e, fs) for es, fs in entries for e in es if isinstance(e, str) and fs is not None):
         if parsers.setdefault(e, fs) is not fs:
             raise TypeError(f"{s.name}: {e} names fields of two types; give each its own parameter")
@@ -401,7 +402,9 @@ def bind(
         for o, (cls, e) in s.outputs.items()
     }
 
-    def bind(spec: Any, ports: Mapping[str, tuple[FieldHandler | None, tuple[Field, ...] | None]], direction: str):
+    def bind(
+        spec: Any, ports: Mapping[str, tuple[ReadOnlyFieldHandler | None, tuple[Field, ...] | None]], direction: str
+    ):
         if not isinstance(spec, Mapping):
             raise TypeError(f"{label}: {direction} maps inputs to forms")
         if extra := set(spec) - set(ports):
@@ -441,7 +444,7 @@ def bind(
         {n: (t.handler, reads[n]) for n, t in types.items()},
         "accepts",
     )
-    outs: dict[str, tuple[FieldHandler | None, tuple[Field, ...] | None]] = {
+    outs: dict[str, tuple[ReadOnlyFieldHandler | None, tuple[Field, ...] | None]] = {
         n: (types[n].handler, w) for n, w in writes.items()
     }
     for o, (c, declared) in new.items():

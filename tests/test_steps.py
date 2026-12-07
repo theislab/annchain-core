@@ -200,6 +200,27 @@ def _takes_int(x: int): ...
 def _takes_files(source: BagPaths): ...
 
 
+class Sealed(dict):
+    """A bag no step may change: its handler has no ``put``."""
+
+
+class SealedFieldHandler:
+    def parse(self, f):
+        return tuple(f)
+
+    def fields(self, value):
+        return dict(value)
+
+    def select(self, value, fields):
+        return value
+
+
+register_type(Sealed, name="tests:sealed", handler=SealedFieldHandler())
+
+
+def _takes_sealed(sealed: Sealed): ...
+
+
 @pytest.mark.parametrize(
     ("declare_it", "message"),
     [
@@ -215,7 +236,11 @@ def _takes_files(source: BagPaths): ...
         ),
         (
             lambda: step("tests:to_files", default="y", writes={"source": [["a"]]})(_takes_files),
-            r"writes names \['source'\], which are paths",
+            r"writes names \['source'\], whose types are read-only",
+        ),
+        (
+            lambda: step("tests:to_sealed", default="y", writes={"sealed": [["a"]]})(_takes_sealed),
+            r"writes names \['sealed'\], whose types are read-only",
         ),
         (lambda: step("tests:no_fields", default="y", outputs={"out": Bag})(_takes_bag), r"give \(class, fields\)"),
         (

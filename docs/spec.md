@@ -66,11 +66,13 @@ Three things describe what a step gets, at two levels:
   (`anndata:anndata`); a class MUST NOT be registered under two names, nor a name for two classes (§5.1). `cls` may
   be a generic alias such as `list[ad.AnnData]`. A subclass of a registered class is of that type.
 
-- `handler` is an object with the `FieldHandler` protocol (from `annchain.fields`), the only one a type implements:
+- `handler` is an object with the `FieldHandler` protocol (from `annchain.fields`):
   - `parse(f)`: a field from the type's notation, such as a JSON list; it raises on anything else;
   - `fields(value)`: every field of `value` and its element, without loading data;
   - `select(value, fields)`: a new value holding only `fields` (prefixes included), its arrays shared but read-only;
   - `put(value, field, element)`: add `element` to `value` as `field`.
+
+  A `ReadOnlyFieldHandler` has all but `put`. A step MUST NOT write to a type registered with one, such as a path type.
 
   It MAY also define `holds(value)`, whether a value is of the type, for classes `isinstance` cannot check. The
   protocol does no I/O: loading and writing are steps.

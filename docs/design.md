@@ -20,9 +20,10 @@ In scope: data to data, through registered types (AnnData and its steps are the 
 - **A type is a Python class.** `register_type(ad.AnnData, name="anndata:anndata", handler=AnnDataFieldHandler())` names one
   and gives the `FieldHandler` that makes it a type of fields. Any other class is **opaque**: checked with `isinstance` and
   passed whole. Plugins register types through the `annchain.types` entry points.
-- **`FieldHandler` is the only type protocol, and has no I/O**: `parse` (a field from the type's notation), `fields` (every
+- **`FieldHandler` is the type protocol, and has no I/O**: `parse` (a field from the type's notation), `fields` (every
   field of a value and its element), `select` (a new value holding only some fields, arrays shared but read-only),
-  `put` (add one). Loading and writing are steps (§3).
+  `put` (add one). A `ReadOnlyFieldHandler` has all but `put`: no step writes to its type, such as a path type.
+  Loading and writing are steps (§3).
 - **A field is a tuple path**: `("obsm", "pca")`, `("layers", None)` for X. A prefix holds every field under it
   (`("obsm",)`), and `ALL_FIELDS`, the empty path, is the whole value. Each type parses its own notation; AnnData's is
   a JSON list, in decorators, `chain.yml`, the command line (`--set out='[obsm, pca]'`) and Nextflow

@@ -42,6 +42,7 @@
     ALL_FIELDS
     same_fields_as
     FieldHandler
+    ReadOnlyFieldHandler
     CollectionHandler
 ```
 

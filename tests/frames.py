@@ -58,9 +58,6 @@ class FramePathsFieldHandler:
     def select(self, paths: FramePaths, fields: Iterable[Field]) -> FramePaths:
         return paths
 
-    def put(self, paths: FramePaths, f: Field, column) -> None:
-        raise TypeError("a store is not changed in place")
-
 
 register_type(FramePaths, name="example:frame-paths", handler=FramePathsFieldHandler())
 
