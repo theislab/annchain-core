@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -116,11 +116,10 @@ def _in_memory(t: RegisteredType, value: Any) -> _Obj:
     return _Obj(t, forms_by_field(fields_of(t, value)), value=value)
 
 
-def _forms(f: Field, produced: Mapping[Field, tuple[str, ...]]) -> tuple[str, ...]:
-    forms = next(
-        (ids for sel, ids in sorted(produced.items(), key=lambda kv: -len(kv[0])) if field_is_under(f, sel)), ()
-    )
-    return forms
+def _forms(fields: Iterable[Field], produced: Mapping[Field, tuple[str, ...]]) -> Known:
+    """Each field with the forms produced for its longest prefix; ``()`` for none."""
+    deepest = sorted(produced.items(), key=lambda kv: -len(kv[0]))
+    return {f: next((ids for sel, ids in deepest if field_is_under(f, sel)), ()) for f in fields}
 
 
 def _may_be(cls: Any, annotation: Any) -> bool:
@@ -305,19 +304,19 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
     for o, (cls, fields) in decl.new.items():
         t, produced = type_of(cls), decl.produces.get(o, {})
         if t.handler is None:
-            have = {ALL_FIELDS: _forms(ALL_FIELDS, produced)}
+            have = _forms([ALL_FIELDS], produced)
         elif isinstance(fields, same_fields_as):
             have = (
-                {f: _forms(f, produced) for f in _expand(decl.reads[fields.name], bound[fields.name])}
+                _forms(_expand(decl.reads[fields.name], bound[fields.name]), produced)
                 if fields.name in bound
                 else {ALL_FIELDS: ()}
             )
         else:
-            have = {f: _forms(f, produced) for f in fields}
+            have = _forms(fields, produced)
         objs[s.outputs.get(o, o)] = _Obj(t, have)
     for inp, ws in decl.writes.items():
         if inp in bound:
-            bound[inp].fields |= {w: _forms(w, decl.produces.get(inp, {})) for w in ws}
+            bound[inp].fields |= _forms(ws, decl.produces.get(inp, {}))
 
     for k, path in decl.targets.items():
         if _taken(path):
