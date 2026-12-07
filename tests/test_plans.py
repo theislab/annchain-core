@@ -447,3 +447,14 @@ def test_an_empty_plan_file_is_refused(tmp_path):
     for load in (Plan.load, Chain.load):
         with pytest.raises(ValueError, match="holds no plan"):
             load(f)
+
+
+def test_a_field_written_in_unknown_forms_is_checked_when_its_reader_runs(bag):
+    @step("tests:unsaid", reads={"bag": [["a"]]}, writes={"bag": [["b"]]})
+    def unsaid(bag: Bag): ...
+
+    @implementation(unsaid, name="x", accepts={}, produces={})  # the forms of [b] are left out
+    def _(bag):
+        bag["b",] = bag["a",] * 2
+
+    Plan({"bag": bag}, [{"step": unsaid, "inputs": {"bag": "bag"}}, double_step(["b"], ["c"])]).check()

@@ -273,11 +273,10 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
             errors.append(f"input {inp!r}: {name!r} is of type {obj.type.name}; the step takes {want.name}{hint}")
             continue
         bound[inp] = obj
-        known = obj.value is not None  # else () is forms not known yet
         if want.handler is None and obj.type.handler is not None:  # a fielded value taken whole
-            seen = {ALL_FIELDS: forms_of(obj.value) if known else None}
-        else:
-            seen = {f: forms if known or forms else None for f, forms in obj.fields.items()}
+            seen = {ALL_FIELDS: forms_of(obj.value) if obj.value is not None else None}
+        else:  # () is forms not known yet: a value's own fields always have one
+            seen = {f: forms or None for f, forms in obj.fields.items()}
         errors += input_problems(decl, inp, name, seen)
 
     stored: Known | None = None
