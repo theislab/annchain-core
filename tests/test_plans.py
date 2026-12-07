@@ -44,12 +44,12 @@ def read(path):
 
 
 def test_load_steps_and_save_a_target(stored, tmp_path):
-    state = Plan(
+    returned = Plan(
         {"raw": InputPaths(stored)},
         [load_step(fields=[["a"]]), double_step(["a"], ["b"]), save_step(out := tmp_path / "out.json", [["b"]])],
-    ).run(keep=["bag"])
+    ).run()
     assert read(out) == {"b": [2.0, 4.0, 6.0]}
-    assert set(state["bag"]) == {("a",), ("b",)}
+    assert returned == {}  # the save makes no new object
 
 
 def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
@@ -570,7 +570,7 @@ def test_a_written_plan_names_every_implementation_and_parameter(stored, tmp_pat
         odd.to_dict()
 
 
-def test_a_plan_keeps_what_is_asked_and_frees_each_object_after_its_last_reader():
+def test_a_plan_returns_what_its_last_step_makes_and_frees_each_object_after_its_last_reader():
     made = []
 
     @step("tests:make_bag", default="x", outputs={"bag": (Bag, [ALL_FIELDS])})
@@ -591,7 +591,3 @@ def test_a_plan_keeps_what_is_asked_and_frees_each_object_after_its_last_reader(
         {"step": alive, "inputs": {"copy": "copy"}},
     ]
     assert Plan({}, steps).run() == {"n": 0}  # the last step's outputs; bag is gone once copied
-    kept = Plan({}, steps).run(keep=["bag", "n"])
-    assert set(kept) == {"bag", "n"} and kept["n"] == 1
-    with pytest.raises(ValueError, match=r"keeps \['nope'\], which the plan does not have"):
-        Plan({}, steps).run(keep=["nope"])

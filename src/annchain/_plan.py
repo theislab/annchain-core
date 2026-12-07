@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -226,29 +226,26 @@ class Plan:
             errors += [f"step {i} ({decl.label}): {e}" for e in _check_step(s, decl, objs, pending, written)]
         return decls, errors, written
 
-    def run(self, keep: Iterable[str] | None = None) -> dict[str, Any]:
+    def run(self) -> dict[str, Any]:
         """Check, then run every step in memory and publish the targets.
 
-        Returns the objects named in ``keep``, by default those the last step makes. Every other object is dropped
-        after the last step that reads it, so what nothing else holds is freed as the plan runs. In-memory inputs get
+        Returns the new outputs of the last step. Every other object is dropped after the last step that reads it, so
+        what nothing else holds is freed as the plan runs. In-memory inputs get
         the fields steps add, as a step called directly adds them; pass copies to keep the originals.
         """
         decls = self.check()
-        made = [[s.outputs.get(o, o) for o in decl.new] for s, decl in zip(self.steps, decls, strict=True)]
-        keep = set(made[-1] if keep is None and made else keep or ())
-        if unknown := sorted(keep - set(self.inputs) - {n for names in made for n in names}):
-            raise ValueError(f"run keeps {unknown}, which the plan does not have")
         last = {name: i for i, s in enumerate(self.steps) for name in s.inputs.values()}
-        state = dict(self.inputs)
+        state, new = dict(self.inputs), {}
         with _staging() as stage:
             for i, (s, decl) in enumerate(zip(self.steps, decls, strict=True)):
                 targets = {k: OutputPath(stage(p)) for k, p in decl.targets.items()}
                 values = {inp: state[s.inputs[inp]] for inp in decl.step.inputs}
-                state.update({s.outputs.get(o, o): v for o, v in call(decl, values, targets).items()})
+                new = {s.outputs.get(o, o): v for o, v in call(decl, values, targets).items()}
+                state.update(new)
                 del values
-                for name in [n for n in state if n not in keep and last.get(n, -1) <= i]:
+                for name in [n for n in state if last.get(n, -1) <= i]:
                     del state[name]
-        return state
+        return new
 
 
 def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, written) -> list[str]:
@@ -475,5 +472,5 @@ class Chain:
         self.check(only)
         ran = [name for name in self.plans if only in (None, name)]
         for name in ran:
-            self.plans[name].run(keep=())
+            self.plans[name].run()
         return ran

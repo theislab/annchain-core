@@ -312,8 +312,8 @@ A load step’s (§2) input is a path type (§3.1), and its new output `same_fie
 ### 6.4 Lifetime and memory
 
 - An object loaded or made in a plan stays in memory until the last step that reads it, then the engine drops it,
-  unless the run keeps it. `Plan.run(keep=...)` returns the objects named, by default those the last step makes; a
-  chain keeps none. The engine holds nothing after a plan ends, so what nothing else holds is freed as the plan runs.
+  unless the last step makes it: `Plan.run()` returns the last step's new outputs. The engine holds nothing else
+  after a plan ends, so what nothing else holds is freed as the plan runs.
 - A plan's peak memory is about what it loads, plus what its steps add, plus the largest step's working memory. The
   engine does not bound it; the chain's author bounds it by placing plan boundaries and by loading fields lazily or
   backed for implementations that accept those forms.

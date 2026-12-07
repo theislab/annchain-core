@@ -196,8 +196,7 @@ plan = Plan(
     ],
 )
 bound = plan.check()  # one bound step per step; raises PlanError listing every problem
-objects = plan.run(keep=["adata"])  # checks again, runs, publishes the targets; returns the objects kept
-labelled = objects["adata"]
+plan.run()  # checks again, runs, publishes the targets; returns what the last step makes, here nothing
 plan.to_yaml("split.yml")  # the plan as a file, its paths relative to the file
 ```
 
