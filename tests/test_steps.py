@@ -32,51 +32,9 @@ def _union(bag: Bag | int): ...
 def _later(bag: "NotImportedYet"): ...  # type: ignore[name-defined]  # noqa: F821
 
 
-@pytest.mark.parametrize(
-    ("fn", "reads", "message"),
-    [
-        (_unannotated, None, "positional parameter with a type"),
-        (_union, {"bag": [["a"]]}, "Bag | int has no registered fields"),
-        (_later, None, "cannot evaluate its annotations"),
-    ],
-)
-def test_inputs_have_an_evaluable_type_checked_when_the_step_is_used(fn, reads, message):
-    s = step(f"tests:{fn.__name__}", default="x", reads=reads)(fn)
-    implementation(s, name="x", accepts={}, produces={})(lambda bag: None)
-    with pytest.raises(TypeError, match=message):
-        bind(s, {})
-
-
 def test_step_names_are_namespaced():
     with pytest.raises(ValueError, match="namespaced"):
         step("double", default="x")
-
-
-def test_reading_fields_of_an_opaque_input_names_the_missing_registration():
-    @step("tests:opaque_reads", default="x", reads={"x": ["f"]})
-    def opaque(x: int, *, f): ...
-
-    implementation(opaque, name="x", accepts={}, produces={})(lambda x, *, f: None)
-    with pytest.raises(TypeError, match="int has no registered fields; is the package that registers it installed"):
-        bind(opaque, {"f": ["a"]})
-
-
-def test_a_step_adds_no_fields_to_files():
-    @step("tests:to_files", default="x", writes={"source": [["a"]]})
-    def to_files(source: BagPaths): ...
-
-    implementation(to_files, name="x", accepts={}, produces={})(lambda source: None)
-    with pytest.raises(TypeError, match=r"writes names \['source'\], which are paths"):
-        bind(to_files, {})
-
-
-def test_a_new_output_of_a_fielded_type_lists_its_fields():
-    @step("tests:no_fields", default="x", outputs={"out": Bag})
-    def no_fields(bag: Bag): ...
-
-    implementation(no_fields, name="x", accepts={}, produces={})(lambda bag: None)
-    with pytest.raises(TypeError, match=r"give \(class, fields\)"):
-        bind(no_fields, {})
 
 
 def test_an_implementation_takes_the_step_parameters_without_defaults():
@@ -89,21 +47,7 @@ def test_an_implementation_takes_the_step_parameters_without_defaults():
         implementation(defaults, name="x", accepts={}, produces={})(lambda bag, *, k=1: None)
 
 
-def test_an_implementation_is_chosen_by_name(bag):
-    @step("tests:two_ways", default="ones", writes={"bag": [["n"]]})
-    def two_ways(bag: Bag): ...
-
-    implementation(two_ways, name="ones", accepts={}, produces={})(lambda bag: bag.__setitem__(("n",), np.ones(1)))
-    implementation(two_ways, name="zeros", accepts={}, produces={})(lambda bag: bag.__setitem__(("n",), np.zeros(1)))
-    two_ways(b := Bag(), impl="zeros")
-    assert b["n",][0] == 0
-    two_ways(b := Bag(), impl="ones")
-    assert b["n",][0] == 1
-    with pytest.raises(ValueError, match="unknown implementation 'gpu'"):
-        two_ways(Bag(), impl="gpu")
-
-
-def test_without_impl_the_step_default_runs_whatever_else_is_registered():
+def test_an_implementation_is_chosen_by_name_else_the_step_default():
     @step("tests:undecided", default="b", writes={"bag": [["n"]]})
     def undecided(bag: Bag): ...
 
@@ -114,6 +58,10 @@ def test_without_impl_the_step_default_runs_whatever_else_is_registered():
         implementation(undecided, name=name, accepts={}, produces={})(fill(value))
     undecided(b := Bag())
     assert b["n",][0] == 1
+    undecided(b := Bag(), impl="c")
+    assert b["n",][0] == 2
+    with pytest.raises(ValueError, match="unknown implementation 'gpu'"):
+        undecided(Bag(), impl="gpu")
     with pytest.raises(TypeError, match="default"):
 
         @step("tests:no_default")
@@ -245,9 +193,30 @@ def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
 def _takes_bag(bag: Bag): ...
 
 
+def _takes_int(x: int): ...
+
+
+def _takes_files(source: BagPaths): ...
+
+
 @pytest.mark.parametrize(
     ("declare_it", "message"),
     [
+        (lambda: step("tests:unannotated", default="y")(_unannotated), "positional parameter with a type"),
+        (
+            lambda: step("tests:union", default="y", reads={"bag": [["a"]]})(_union),
+            "Bag | int has no registered fields",
+        ),
+        (lambda: step("tests:later", default="y")(_later), "cannot evaluate its annotations"),
+        (
+            lambda: step("tests:opaque_reads", default="y", reads={"x": [["f"]]})(_takes_int),
+            "int has no registered fields; is the package that registers it installed",
+        ),
+        (
+            lambda: step("tests:to_files", default="y", writes={"source": [["a"]]})(_takes_files),
+            r"writes names \['source'\], which are paths",
+        ),
+        (lambda: step("tests:no_fields", default="y", outputs={"out": Bag})(_takes_bag), r"give \(class, fields\)"),
         (
             lambda: step("tests:opaque_fields", default="y", outputs={"n": (int, [["k"]])})(_takes_bag),
             "int, which has no fields",
@@ -280,11 +249,6 @@ def test_forms_are_checked_only_on_the_fields_read():
     assert bag["s",] == 1
 
 
-def test_a_form_is_not_redefined_by_another_function():
-    with pytest.raises(ValueError, match="form 'annchain:numpy' is already registered"):
-        register_form("annchain:numpy", lambda value: True)
-
-
 def test_a_step_with_no_implementation_says_so():
     @step("tests:unimplemented", default="x")
     def unimplemented(bag: Bag): ...
@@ -312,27 +276,6 @@ def test_a_name_is_registered_once_even_by_the_same_definition():
         register()
         with pytest.raises(ValueError, match="already registered"):
             register()
-
-
-def test_a_second_function_of_the_same_name_does_not_replace_the_first():
-    @step("tests:twice", default="x")
-    def twice(bag: Bag): ...
-
-    @implementation(twice, name="x", accepts={}, produces={})
-    def _(bag): ...
-
-    with pytest.raises(ValueError, match="implementation 'x' is already registered"):
-
-        @implementation(twice, name="x", accepts={}, produces={})
-        def _(bag): ...
-
-    register_form("tests:twice", lambda value: True)
-    with pytest.raises(ValueError, match="form 'tests:twice' is already registered"):
-        register_form("tests:twice", lambda value: False)
-    with pytest.raises(ValueError, match="step 'tests:twice' is already registered"):
-
-        @step("tests:twice", default="py")
-        def twice(bag: Bag): ...
 
 
 def test_a_type_name_names_one_class():
