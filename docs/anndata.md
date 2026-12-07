@@ -1,7 +1,7 @@
 # AnnData
 
 The [annchain-extra](https://github.com/theislab/annchain-extra) package registers AnnData as the `anndata:anndata`
-type (and `anndata:list`, `anndata:dict` for collections). A field is a JSON list: `[obsm, pca]`, `[layers, null]` for
+type (and `anndata:list`, `anndata:dict` for collections). A field is named by a JSON list: `[obsm, pca]`, `[layers, null]` for
 X, `[obsm]` for every obsm field. It adds the steps that load, write and reshape AnnData:
 
 - `anndata:load` and `anndata:write`, below;
@@ -10,7 +10,8 @@ X, `[obsm]` for every obsm field. It adds the steps that load, write and reshape
 - `anndata:concat`: a dict of AnnData stacked along obs, a label column naming each row's member.
 
 and analysis steps (`anndata:add_pca`, `anndata:add_split_labels` and others). `anndata:load` and `anndata:write`
-read and write with zarrs’ codec pipeline.
+read and write with zarrs’ codec pipeline. Every step’s parameters and defaults are listed in the
+[annchain-extra README](https://github.com/theislab/annchain-extra#steps).
 
 ## Load and write
 
