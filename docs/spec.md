@@ -175,7 +175,7 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 
 - `default` names the implementation a plan step without `impl` runs (§5.2). It is required.
 
-- `check`, optional, gets the bound parameters before templates are formatted and raises on a bad combination; the
+- `validate_params`, optional, gets the bound parameters before templates are formatted and raises on a bad combination; the
   planner reports whatever it raises as a problem of that step, before any data is read.
 
 - Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step, an
@@ -341,7 +341,7 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - The planner MUST refuse a plan in which, at least:
   - an input path does not exist and no earlier plan writes it (a path inside an earlier target counts as not
     existing);
-  - a parameter is unknown or missing, or fails the step's `check`, or a path type's handler or a `produces`
+  - a parameter is unknown or missing, or fails the step's `validate_params`, or a path type's handler or a `produces`
     callable raises;
   - the named implementation, or with none the step's default, is not registered;
   - a step input is unbound, bound to no object, or bound to an object of another type (such as a path bound to an
@@ -355,7 +355,7 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
   step that cannot be bound is skipped, so later steps MAY report problems that follow from it, such as a missing
   object.
 - Checking raises `PlanError`, a `ValueError`. Parameters other than field parameters and targets are checked only by
-  the step's `check`.
+  the step's `validate_params`.
 
 ### 8.3 Names
 

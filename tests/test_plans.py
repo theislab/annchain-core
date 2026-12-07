@@ -487,7 +487,7 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
 
     register_type(BrokenPaths, name="tests:broken-paths", handler=BrokenFieldHandler())
 
-    @step("tests:checked", default="x", reads={"bag": [["a"]]}, check=positive)
+    @step("tests:checked", default="x", reads={"bag": [["a"]]}, validate_params=positive)
     def checked(bag: Bag, *, n: int): ...
 
     @step(

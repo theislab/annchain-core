@@ -183,7 +183,7 @@ def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
         if len(p["keys"]) == 0:
             raise ValueError("keys is empty")
 
-    @step("tests:formatted", default="x", reads={"bag": [["{keys[0]}"]]}, check=nonempty)
+    @step("tests:formatted", default="x", reads={"bag": [["{keys[0]}"]]}, validate_params=nonempty)
     def formatted(bag: Bag, *, keys: tuple[str, ...]): ...
 
     implementation(formatted, name="x", accepts={}, produces={})(lambda bag, *, keys: None)

@@ -56,7 +56,7 @@ In scope: data to data, through registered types (AnnData and its steps are the 
     default="scanpy",
     reads={"adata": ["use", "mask_var", "mask_obs"]},
     writes={"adata": ["out", ["varm", "{out[1]}"], ["uns", "{out[1]}"]]},
-    check=_check_masks,
+    validate_params=_check_masks,
 )
 def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mask_var=None, mask_obs=None):
     """Fit PCA on selected rows and project all rows."""
@@ -79,7 +79,7 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs): ...
   a parameter annotated `list[Field]`), a template list formatted with the parameters (`["varm", "{out[1]}"]`), or
   `ALL_FIELDS`; never a callable, so every field a step touches follows from its parameters as written.
 - **Parameters**: defaults come from the signature, unknown names are refused, field-valued ones are parsed by the
-  input's type before formatting. `check` gets them and raises on a bad combination (a mask of the wrong axis) before
+  input's type before formatting. `validate_params` gets them and raises on a bad combination (a mask of the wrong axis) before
   any data is read.
 - **Implementations** do the work: `@implementation(step, name=..., accepts=..., produces=...)`, the step's parameters
   without their defaults. `accepts` and `produces` are required, per input and field or for the whole value (`{}` for
@@ -171,7 +171,7 @@ value, and files are given explicitly as `InputPaths(...)`. Fields the plan adds
 - every read is provided by a load or an earlier step, on the right input, and of a type the step takes;
 - every handoff's forms agree: what a load or a step produces against what each reader's implementation accepts;
 - no field is added twice or overwrites one that is there;
-- unknown parameters and the step's own `check` (a mask of the wrong axis);
+- unknown parameters and the step's own `validate_params` (a mask of the wrong axis);
 - a step's new output takes a name no object has yet;
 - targets: none exists, none is written twice.
 

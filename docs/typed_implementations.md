@@ -186,7 +186,7 @@ run, and refuses to run if it exists.
 
 A step in a package of your own, `mysteps`, with a **field parameter**: `out` names the obs column the step adds.
 `writes={"adata": ["out"]}` declares that the step adds the field `out` names, so a plan can choose it. The planner
-parses `out` as a field (in Python, the tuple `("obs", "n_detected")`) and passes it to `check` and to the
+parses `out` as a field (in Python, the tuple `("obs", "n_detected")`) and passes it to `validate_params` and to the
 implementation:
 
 ```python
@@ -205,7 +205,7 @@ def _check(params):
         raise ValueError(f"out is an obs column, got {list(params['out'])}")
 
 
-@step("mysteps:add_detected", default="numpy", reads={"adata": [X]}, writes={"adata": ["out"]}, check=_check)
+@step("mysteps:add_detected", default="numpy", reads={"adata": [X]}, writes={"adata": ["out"]}, validate_params=_check)
 def add_detected(adata: ad.AnnData, *, out: Field, min_count: float = 1):
     """The number of genes with at least ``min_count`` counts in X, per cell, as the obs column ``out``."""
 

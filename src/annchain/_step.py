@@ -79,7 +79,7 @@ class Step:
     writes: dict[str, Any]
     outputs: dict[str, tuple[Any, Any]]
     default: str
-    check: Callable[[dict[str, Any]], None] | None = None
+    validate_params: Callable[[dict[str, Any]], None] | None = None
     implementations: dict[str, Implementation] = field(default_factory=dict)
 
     @functools.cached_property
@@ -179,15 +179,15 @@ def step(
     reads: Mapping[str, Any] | None = None,
     writes: Mapping[str, Any] | None = None,
     outputs: Mapping[str, Any] | None = None,
-    check: Callable[[dict[str, Any]], None] | None = None,
+    validate_params: Callable[[dict[str, Any]], None] | None = None,
 ) -> Callable[[Callable], Step]:
     """Declare and register a step; see the module docs.
 
     ``default`` names the implementation a plan step without ``impl`` runs, so a package adding an implementation
     changes no existing plan.
 
-    ``check`` gets the bound parameters and raises on a bad combination, so the planner reports it before any data is
-    read.
+    ``validate_params`` gets the bound parameters and raises on a bad combination, so the planner reports it before any
+    data is read.
     """
     if ":" not in name:
         raise ValueError(f"step {name!r}: use a namespaced name, such as 'annchain:select'")
@@ -219,7 +219,7 @@ def step(
         if name in STEPS:  # a name is a key: running its definition again is refused too
             old = STEPS[name].fn
             raise ValueError(f"step {name!r} is already registered by {old.__module__}.{old.__qualname__}")
-        s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, default, check)
+        s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, default, validate_params)
         functools.update_wrapper(s, fn)  # type: ignore[arg-type]
         STEPS[name] = s
         return s
@@ -374,8 +374,8 @@ def bind(
     for k in s.targets:
         if params[k] is not None:
             params[k] = _path(params[k], folder)
-    if s.check is not None:  # before fields are formatted with the parameters
-        s.check(params)
+    if s.validate_params is not None:  # before fields are formatted with the parameters
+        s.validate_params(params)
 
     def resolve(entries: Any, fs: Any) -> tuple[Field, ...]:
         out: list[Field] = []
