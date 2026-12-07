@@ -19,7 +19,6 @@ design.md
 
 typed_implementations.md
 new_type.md
-notebooks/example
 ```
 
 ```{toctree}
