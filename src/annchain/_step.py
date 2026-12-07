@@ -39,7 +39,7 @@ from typing import Any
 
 from annchain._types import FORMS, OutputPath, RegisteredType, is_paths, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
-from annchain.fields.utils import EVERY_MEMBER, field_is_under, field_is_under_any, format_field
+from annchain.fields.utils import EVERY_MEMBER, field_is_under, field_is_under_any, fields_under, format_field
 
 STEPS: dict[str, Step] = {}
 
@@ -286,11 +286,9 @@ class BoundStep:
         """The step with what it produces for inputs of these forms (input -> field -> forms, ``None`` unknown)."""
         if not callable(self.impl.produces):
             return self
-        read = {
-            n: {f: forms for f, forms in have.items() if field_is_under_any(f, self.reads[n])}
-            for n, have in inputs.items()
-        }
-        return replace(self, produces=self._produce(read))
+        return replace(
+            self, produces=self._produce({n: fields_under(have, self.reads[n]) for n, have in inputs.items()})
+        )
 
     @property
     def name(self) -> str:

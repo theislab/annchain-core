@@ -6,12 +6,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from annchain._step import BoundStep
-from annchain._types import OutputPath, coerce_paths, forms_of, is_paths, type_of
+from annchain._types import OutputPath, RegisteredType, coerce_paths, forms_of, is_paths, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import (
     field_is_under,
-    field_is_under_any,
     fields_not_provided,
+    fields_under,
     fields_under_none,
     format_field,
 )
@@ -47,11 +47,15 @@ def input_problems(decl: BoundStep, inp: str, name: str, have: Forms) -> list[st
         format_field(w) for w in writes if any(field_is_under(h, w) or (h and field_is_under(w, h)) for h in have)
     ]:
         out.append(f"would overwrite {clash} of {name!r}")
-    read = {f: forms for f, forms in have.items() if field_is_under_any(f, reads)}
-    return out + _form_problems(f"input {inp!r}: {name!r}", read, decl.accepts.get(inp, {}))
+    return out + _form_problems(f"input {inp!r}: {name!r}", fields_under(have, reads), decl.accepts.get(inp, {}))
 
 
-def _forms_of(fields: Mapping[Field, Any]) -> dict[Field, tuple[str, ...]]:
+def fields_of(t: RegisteredType, value: Any) -> dict[Field, Any]:
+    """``value``'s fields by its type ``t``; an opaque value is one field, the whole of it."""
+    return t.handler.fields(value) if t.handler is not None else {ALL_FIELDS: value}
+
+
+def forms_by_field(fields: Mapping[Field, Any]) -> dict[Field, tuple[str, ...]]:
     return {f: forms_of(el) for f, el in fields.items()}
 
 
@@ -67,7 +71,7 @@ def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outpu
         value, t = values[n], type_of(annotation)
         if not t.holds(value):
             raise TypeError(f"{decl.label}: input {n!r} takes {t.name}, got {type(value).__name__}")
-        forms[n] = _forms_of(t.handler.fields(value) if t.handler else {ALL_FIELDS: value})
+        forms[n] = forms_by_field(fields_of(t, value))
         problems += input_problems(decl, n, n, forms[n])
     if problems:
         raise ValueError(f"{decl.label}: {'; '.join(problems)}")
@@ -76,7 +80,7 @@ def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outpu
         value, handler = values[n], type_of(annotation).handler
         given[n] = value if handler is None else handler.select(value, decl.reads[n])
         if handler is not None:  # of files, their fields: a path type's select keeps every path
-            before[n] = {f: el for f, el in handler.fields(given[n]).items() if field_is_under_any(f, decl.reads[n])}
+            before[n] = fields_under(handler.fields(given[n]), decl.reads[n])
 
     result = decl.impl.fn(*given.values(), **(decl.params | dict(targets)))
 
@@ -95,7 +99,7 @@ def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outpu
         if replaced := sorted(format_field(f) for f in old if not _same(now[f], old[f])):
             raise ValueError(f"{decl.label} replaced {replaced} of {n!r}, which it read; a step only adds fields")
         added[n] = {f: now[f] for f in now.keys() - old.keys()}
-        problems += _form_problems(n, _forms_of(added[n]), decl.produces.get(n, {}))
+        problems += _form_problems(n, forms_by_field(added[n]), decl.produces.get(n, {}))
 
     names = list(decl.new)
     if not names and result is not None:
@@ -107,23 +111,21 @@ def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outpu
         value, t = new[o], type_of(cls)
         if not t.holds(value):
             raise TypeError(f"{decl.label}: output {o!r} is declared {t.name}, got {type(value).__name__}")
-        if t.handler is None:
-            problems += _form_problems(o, _forms_of({ALL_FIELDS: value}), decl.produces.get(o, {}))
-            continue
-        have = t.handler.fields(value)
-        if isinstance(fields, same_fields_as):
-            want = before[fields.name].keys()
-            undeclared, lacking = have.keys() - want, want - have.keys()
-        elif ALL_FIELDS in fields:
-            undeclared, lacking = set(), set()
-        else:
-            undeclared, lacking = set(fields_under_none(have, fields)), set(fields_not_provided(fields, have))
-        if undeclared or lacking:
-            raise ValueError(
-                f"{decl.label}: output {o!r} has {sorted(map(format_field, undeclared))} undeclared, "
-                f"lacks {sorted(map(format_field, lacking))}"
-            )
-        problems += _form_problems(o, _forms_of(have), decl.produces.get(o, {}))
+        have = fields_of(t, value)
+        if t.handler is not None:
+            if isinstance(fields, same_fields_as):
+                want = before[fields.name].keys()
+                undeclared, lacking = have.keys() - want, want - have.keys()
+            elif ALL_FIELDS in fields:
+                undeclared, lacking = set(), set()
+            else:
+                undeclared, lacking = set(fields_under_none(have, fields)), set(fields_not_provided(fields, have))
+            if undeclared or lacking:
+                raise ValueError(
+                    f"{decl.label}: output {o!r} has {sorted(map(format_field, undeclared))} undeclared, "
+                    f"lacks {sorted(map(format_field, lacking))}"
+                )
+        problems += _form_problems(o, forms_by_field(have), decl.produces.get(o, {}))
     if problems:
         raise TypeError(f"{decl.label}: {'; '.join(problems)}")
     for n, fields in added.items():

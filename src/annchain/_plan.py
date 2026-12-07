@@ -20,7 +20,7 @@ from typing import Any
 
 import yaml
 
-from annchain._run import call, input_problems
+from annchain._run import call, fields_of, forms_by_field, input_problems
 from annchain._step import BoundStep, Step, _path, _plain, bind, get_step
 from annchain._types import InputPaths, OutputPath, RegisteredType, coerce_paths, forms_of, is_paths, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
@@ -113,8 +113,7 @@ class _Obj:
 
 
 def _in_memory(t: RegisteredType, value: Any) -> _Obj:
-    fields = t.handler.fields(value) if t.handler is not None else {ALL_FIELDS: value}
-    return _Obj(t, {f: forms_of(el) for f, el in fields.items()}, value=value)
+    return _Obj(t, forms_by_field(fields_of(t, value)), value=value)
 
 
 def _forms(f: Field, produced: Mapping[Field, tuple[str, ...]]) -> tuple[str, ...]:
@@ -351,7 +350,7 @@ def _listed(t: RegisteredType, ref: InputPaths, reads: tuple[Field, ...], pendin
     out: Known = {}
     if existing:
         t.handler.select(files := t.cls(existing), reads)
-        out = {f: forms_of(el) for f, el in t.handler.fields(files).items()}
+        out = forms_by_field(t.handler.fields(files))
     for p in ref.paths:
         out |= {} if p in existing else pending.get(p, {ALL_FIELDS: ()})  # a missing path is reported already
     return out
