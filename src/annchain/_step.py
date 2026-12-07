@@ -131,12 +131,11 @@ class Step:
 
     @functools.cached_property
     def typed_as_fields(self) -> tuple[str, ...]:
-        """Parameters annotated ``Field``, ``Field | None`` or ``list[Field]``: parsed as fields of the fielded input."""
+        """Parameters annotated ``list[Field]``: parsed as fields of the fielded input, read or written or not."""
         return tuple(
             p.name
             for p in self._params
-            if (a := self._annotation(p.name)) is tuple
-            or (typing.get_origin(a) is list and typing.get_args(a) == (tuple,))
+            if typing.get_origin(a := self._annotation(p.name)) is list and typing.get_args(a) == (tuple,)
         )
 
     @functools.cached_property

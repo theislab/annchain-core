@@ -34,11 +34,11 @@ def _later(bag: "NotImportedYet"): ...  # type: ignore[name-defined]  # noqa: F8
 
 def test_a_parameter_typed_as_fields_is_parsed_without_being_read():
     @step("tests:typed_fields", default="x", reads={"bag": ["src"]})
-    def typed(bag: Bag, *, src: Field, also: list[Field], keys: tuple[str, ...] = ()): ...
+    def typed(bag: Bag, *, src: Field, also: list[Field], one: Field | None = None, keys: tuple[str, ...] = ()): ...
 
-    implementation(typed, name="x", accepts={}, produces={})(lambda bag, *, src, also, keys: None)
-    bound = bind(typed, {"src": ["a"], "also": [["m", "x"]], "keys": ["k"]})
-    assert (bound.params["also"], bound.params["keys"]) == ((("m", "x"),), ["k"])
+    implementation(typed, name="x", accepts={}, produces={})(lambda bag, *, src, also, one, keys: None)
+    bound = bind(typed, {"src": ["a"], "also": [["m", "x"]], "one": ["a"], "keys": ["k"]})
+    assert [bound.params[k] for k in ("also", "one", "keys")] == [(("m", "x"),), ["a"], ["k"]]  # one field: in reads
     assert bound.reads == {"bag": (("a",),)}
 
     @step("tests:two_types", default="x")
