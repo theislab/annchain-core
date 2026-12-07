@@ -170,8 +170,9 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   - a template list formatted with the bound parameters (`["varm", "{out[1]}"]`);
   - or `ALL_FIELDS`.
 
-  Any other entry, a callable included, MUST be refused: every field a step touches follows from a field parameter
-  or a template. Naming an opaque input in `reads` or `writes` MUST be refused.
+  Any other entry, a callable or a name that is no parameter included, MUST be refused when the step is declared:
+  every field a step touches follows from a field parameter or a template. Naming an opaque input in `reads` or
+  `writes` MUST be refused.
 
 - A parameter annotated `list[Field]` (`X | None` counts as `X`) is a field parameter too, read or written or not,
   such as a load's `lazy`: its value is parsed by the handler of the

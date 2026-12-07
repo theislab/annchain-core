@@ -212,13 +212,14 @@ def step(
             raise TypeError(f"step {name!r}: a step is a contract, its body a docstring; add code with @implementation")
         params = _signature(fn).parameters.values()
         names = tuple(p.name for p in params if p.kind is not p.KEYWORD_ONLY)
+        keywords = {p.name for p in params if p.kind is p.KEYWORD_ONLY}
         if reserved := sorted({p.name for p in params} & {"step", "inputs", "outputs", "impl"}):
             raise TypeError(f"step {name!r}: {reserved} name what a plan step binds; call the parameters otherwise")
         for what, given in (("reads", reads), ("writes", writes)):
             if extra := set(given or {}) - set(names):
                 raise TypeError(f"step {name!r}: {what} names {sorted(extra)}, which are not inputs")
             for entries in (given or {}).values():
-                _check_entries(entries, f"step {name!r}: {what}")
+                _check_entries(entries, keywords, f"step {name!r}: {what}")
         outs = {}
         for o, d in (outputs or {}).items():
             if o in names:
@@ -228,7 +229,7 @@ def step(
                 if e.name not in names:
                     raise TypeError(f"step {name!r}: output {o!r} is same_fields_as({e.name!r}), which is not an input")
             elif e is not None:
-                _check_entries(e, f"step {name!r}: output {o!r}")
+                _check_entries(e, keywords, f"step {name!r}: output {o!r}")
         if name in STEPS:  # a name is a key: running its definition again is refused too
             old = STEPS[name].fn
             raise ValueError(f"step {name!r} is already registered by {old.__module__}.{old.__qualname__}")
@@ -240,10 +241,12 @@ def step(
     return register
 
 
-def _check_entries(entries: Any, where: str) -> None:
+def _check_entries(entries: Any, keywords: set[str], where: str) -> None:
     for e in [entries] if entries == ALL_FIELDS or isinstance(entries, str) else entries:
         if not isinstance(e, str | list | tuple):
             raise TypeError(f"{where} names fields by parameter names, template lists or ALL_FIELDS, not {e!r}")
+        if isinstance(e, str) and e not in keywords:
+            raise TypeError(f"{where} names {e!r}, which is not a parameter")
 
 
 def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) -> Callable[[Callable], Callable]:
@@ -385,8 +388,6 @@ def bind(
         parsers[k] = fielded[0]
     by_param: dict[str, list[Field]] = {}
     for k, fs in parsers.items():
-        if k not in params:
-            raise TypeError(f"{s.name} declares {k!r}, which is not one of its parameters")
         v = params[k]
         if k in s.lists and v is not None and not isinstance(v, list | tuple):
             raise TypeError(f"{s.name}: {k} is a list of fields, got {v!r}")
