@@ -152,12 +152,14 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 
 - A step's body MUST be only a docstring (or `...`, `pass`); `@step` refuses any other code.
 
+- `step`, `inputs`, `outputs` and `impl` are reserved, since a plan step or a call uses them; a contract with a
+  parameter or data input of these names MUST be refused.
+
 - Its positional parameters are its **data inputs**. Each MUST be annotated with a type; a union is an unregistered
   type, so a step takes it whole. Annotations are evaluated when the step is first checked, so they may name classes
   imported later.
 
-- Its keyword-only parameters are its **parameters**. `step`, `inputs`, `outputs` and `impl` are reserved, since a
-  plan step uses them, and MUST be refused. Each parameter annotated `OutputPath` or `OutputPath | None` is a
+- Its keyword-only parameters are its **parameters**. Each parameter annotated `OutputPath` or `OutputPath | None` is a
   **target**, a path the step writes; a step MAY have several, and `None` writes nothing.
 
 - `reads` and `writes` give, per fielded input, the fields it reads and adds; a fielded input not named in `reads` is

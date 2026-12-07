@@ -212,9 +212,7 @@ def step(
             raise TypeError(f"step {name!r}: a step is a contract, its body a docstring; add code with @implementation")
         params = _signature(fn).parameters.values()
         names = tuple(p.name for p in params if p.kind is not p.KEYWORD_ONLY)
-        if reserved := sorted(
-            {p.name for p in params if p.kind is p.KEYWORD_ONLY} & {"step", "inputs", "outputs", "impl"}
-        ):
+        if reserved := sorted({p.name for p in params} & {"step", "inputs", "outputs", "impl"}):
             raise TypeError(f"step {name!r}: {reserved} name what a plan step binds; call the parameters otherwise")
         for what, given in (("reads", reads), ("writes", writes)):
             if extra := set(given or {}) - set(names):

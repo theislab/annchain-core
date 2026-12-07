@@ -277,6 +277,10 @@ def _takes_sealed(sealed: Sealed): ...
             lambda: step("tests:reserved", default="y")(lambda bag, *, impl: None),
             r"\['impl'\] name what a plan step binds",
         ),
+        (
+            lambda: step("tests:reserved_input", default="y")(lambda impl, *, n: None),
+            r"reserved_input.: \[.impl.\] name what a plan step binds",
+        ),
         (lambda: implementation(double, name="y", accepts={}, produces={})(lambda b: None), r"\(bag, \*, src, out\)"),
         (
             lambda: step("tests:computed", default="y", reads={"bag": [lambda p: [["a"]]]})(_takes_bag),
