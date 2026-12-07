@@ -1,6 +1,6 @@
 # annchain specification
 
-Version 0.4, draft, December 2026.
+Version 0.5, draft, December 2026.
 
 This document states what annchain guarantees and what it requires of the steps it runs: how types, fields and forms
 are declared, where data passes as files and where in memory, in which form a step receives it, who converts it, and
@@ -16,7 +16,8 @@ fast-array-utils and dask. Where this document leaves something to those librari
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Section 9.2 is not normative.
 Appendix A lists the choices this draft makes.
 
-What this document says about AnnData is the `annchain-extra` package’s.
+What this document says about AnnData binds the `annchain-extra` package, not annchain; annchain itself knows no
+AnnData.
 
 ## 2. Terms
 
@@ -29,11 +30,17 @@ What this document says about AnnData is the `annchain-extra` package’s.
 - **Step**: a registered contract: its data inputs and their types, the fields it reads and adds, its new outputs and
   its parameters (§5.1). **Implementation**: a named function that does the step's work, with the forms it accepts
   and produces (§5.2).
-- **Load step**: a step that takes paths (`InputPaths` inputs) and returns a new object. **Write step**: a step
+- **Load step**: a step whose data inputs are all `InputPaths` and that makes one new output. **Write step**: a step
   with an `OutputPath` parameter, a path it writes.
+- **Field parameter**: a parameter whose value names fields (§5.1). **Bound parameters**: a step's parameters with
+  defaults filled in, field parameters parsed to fields and target paths made absolute. A step is **bound** when a
+  plan step's parameters and implementation are resolved this way; that is where declarations are checked.
 - **Plan**: inputs and steps, run in memory in one process. **Chain**: plans in order, linked by paths: a later plan
   loads what an earlier plan writes. **Target**: a path a write step writes, its `OutputPath` parameter.
   **Intermediate**: a field or object a plan makes that no write step writes.
+- **In-memory input**: a plan input given as a Python value rather than as paths (§8.1).
+- **Staged path**: where a write step writes a target while its plan runs, next to the target's path. **Publishing**:
+  moving every staged target to its path once the plan's last step has succeeded (§4, §8.6).
 - **Engine**: the code that runs steps: a plan run, or a direct call of a step (a plan of that one step). **Planner**:
   the code that checks a plan or chain before anything runs.
 
@@ -42,7 +49,8 @@ What this document says about AnnData is the `annchain-extra` package’s.
 Three things describe what a step gets, at two levels:
 
 - A **type** is what kind of object a data input is, by its Python class (`ad.AnnData`), named in the step's
-  annotation. A type may have **fields**, its parts (`[layers, null]` for X), which a step's `reads` and `writes`
+  annotation. A type may have **fields**, its parts (X, written `[layers, null]` for AnnData, §3.2), which a step's
+  `reads` and `writes`
   name. The step, the contract every implementation shares, is written in types and fields.
 - A **form** is how one field's element, or a whole value without fields, is held when the step gets it: a CSR
   matrix in memory (`annchain:scipy-csr`), a dask array of CSR blocks (`annchain:dask-scipy-csr`), a handle on disk.
@@ -54,8 +62,9 @@ Three things describe what a step gets, at two levels:
 ### 3.1 Types
 
 - A type is registered with `register_type(cls, name=..., handler=...)`. `name` MUST be namespaced
-  (`anndata:anndata`); a class MUST NOT be registered under two names. `cls` may be a generic alias such as
-  `list[ad.AnnData]`. A subclass of a registered class is of that type.
+  (`anndata:anndata`); a class MUST NOT be registered under two names, nor a name for two classes. Registering a
+  class again under its name replaces its handler. `cls` may be a generic alias such as `list[ad.AnnData]`. A subclass
+  of a registered class is of that type.
 
 - `handler` is an object with the `FieldHandler` protocol (from `annchain.fields`), the only one a type implements:
   - `parse(f)`: a field from the type's notation, such as a JSON list; it raises on anything else;
@@ -67,24 +76,25 @@ Three things describe what a step gets, at two levels:
   protocol does no I/O: loading and writing are steps.
 
 - A class registered without `handler`, or not registered, is opaque: a step gets the value whole, and forms apply to
-  the whole value. `pandas.DataFrame` is opaque.
+  the whole value. `pandas.DataFrame`, for example, is opaque unless a package registers it with a handler.
 
 - When an annotation is not registered, the `annchain.types` entry points are loaded once, so a package can register
   its types on import.
 
 ### 3.2 Fields
 
-- A field is a tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field. `ALL_FIELDS`, the
-  empty tuple, is the whole value. `Field`, `ALL_FIELDS`, `FieldHandler` and `CollectionHandler` are in
+- A field is a tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field, and MUST be
+  refused when there is none. `ALL_FIELDS`, the empty tuple, is the whole value. `Field`, `ALL_FIELDS`, `FieldHandler` and `CollectionHandler` are in
   `annchain.fields`.
 - **Collections** are registered explicitly:
   `register_type(list[ad.AnnData], name="anndata:list", handler=CollectionHandler(list, ad.AnnData))`, and the same
-  for a `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member. A step on a
-  collection gets the whole collection; the engine never runs a step once per member, and a step taking the member type refuses a
-  collection. An error about a missing field names the member.
+  for a `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member; a single
+  member cannot be addressed, and a write adds the field to every member. A field read of an empty collection MUST be
+  refused. A step on a collection gets the whole collection; the engine never runs a step once per member, and a step
+  taking the member type refuses a collection. An error about a missing field names the member.
 - **AnnData** (`annchain-extra`): a field is a JSON list `[slot, key]`, `slot` one of `obs`, `var`,
   `obsm`, `varm`, `obsp`, `varp`, `layers`, `uns`, and `key` a non-empty string, or `null` with `layers` only,
-  meaning X. `[slot]` is every field of that slot. A field MUST be a list (a tuple in Python too); a string such as
+  meaning X. `[slot]` is every field of that slot, and `[]` the whole AnnData. A field MUST be a list (a tuple in Python too); a string such as
   `"obsm.pca"` or an `anndata.acc` reference MUST be refused.
 - An **array element** is an AnnData element that is an array (numpy, scipy sparse, dask, zarr, a sparse dataset):
   X, a layer, or an `obsm`, `varm`, `obsp` or `varp` entry. Every other element (`obs` and `var` columns, `uns`
@@ -94,22 +104,24 @@ Three things describe what a step gets, at two levels:
 
 ### 3.3 Forms
 
-- A form is registered with `register_form(name, predicate)`; `name` MUST be namespaced. The predicate MUST NOT load
-  data. A value may match several forms.
+- A form is registered with `register_form(name, predicate)`; `name` MUST be namespaced, and registering it again
+  from another definition (§5.1) MUST be refused. The predicate MUST NOT load data; this is not
+  checked. A value may match several forms.
 - Forms are written as their IDs, in Python as in YAML: `accepts={"adata": {"use": ("annchain:numpy",
   "annchain:scipy-csr")}}`. An unknown ID MUST be refused when the step is bound.
 - Built-in forms: `annchain:numpy`, `annchain:scipy-csr`, `annchain:scipy-csc` (matrix or array) in memory;
   `annchain:dask-numpy`, `annchain:dask-scipy-csr`, `annchain:dask-scipy-csc`, dask arrays of numpy, CSR or CSC
   blocks; `annchain:zarr-array`. `annchain-extra` adds `anndata:csr-dataset` and `anndata:csc-dataset`, anndata's
   backed sparse datasets.
-- Forms are checked per field: an implementation's forms for a field apply to every element under it.
+- Forms are checked per field: an implementation's forms for a field apply to every element under it. Where forms
+  are given both for a field and for one under it, an element under both must match both.
 
 ## 4. Storage
 
 The engine knows no storage format: how a path is read or written is a step’s.
 
-- Data MUST enter a plan only through load steps and leave it only through write steps. The engine reads and writes no
-  data itself.
+- Data on disk MUST enter a plan only through load steps and leave it only through write steps; in Python a plan MAY
+  also take in-memory inputs (§8.1). The engine reads and writes no data itself.
 - A path reaches a step as an `InputPaths`: one path, or several read as one. The step opens it, so how it is
   opened is a step parameter.
 - A target MUST NOT exist when the plan is checked. Every target is written once and never changed. A plan MUST NOT
@@ -130,50 +142,77 @@ from annchain import step
 from annchain.fields import Field
 
 
-@step("example:add_pca", reads={"adata": ["use", "mask_obs"]}, writes={"adata": ["out", ["varm", "{out[1]}"]]})
+@step(
+    "example:add_pca",
+    default="scanpy",
+    reads={"adata": ["use", "mask_obs"]},
+    writes={"adata": ["out", ["varm", "{out[1]}"]]},
+)
 def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mask_obs: Field | None = None):
     """PCA of ``use`` fitted on the ``mask_obs`` rows: the projection into ``out``, the loadings into ``varm``."""
 ```
 
 - A step's body MUST be only a docstring (or `...`, `pass`); `@step` refuses any other code.
+
 - Its positional parameters are its **data inputs**. Each MUST be annotated with a type; a union is an unregistered
   type, so a step takes it whole. Annotations are evaluated when the step is first checked, so they may name classes
   imported later.
-- Its keyword-only parameters are its **parameters**. One annotated `OutputPath` is a path it writes; one annotated
-  `list[...]` or `tuple[...]` holds several fields.
-- `reads` and `writes` give, per fielded input, the fields it reads and adds. An entry is a parameter name (its value
-  is a field, `None` for none, or for a list parameter several), a template list formatted with the parameters
-  (`["varm", "{out[1]}"]`), a callable taking the parameters and returning fields, or `ALL_FIELDS`. Naming an opaque input
-  in `reads` or `writes` MUST be refused.
+
+- Its keyword-only parameters are its **parameters**. `step`, `inputs`, `outputs` and `impl` are reserved, since a
+  plan step uses them, and MUST be refused. Each parameter annotated `OutputPath` or `OutputPath | None` is a
+  **target**, a path the step writes; a step MAY have several, and `None` writes nothing.
+
+- `reads` and `writes` give, per fielded input, the fields it reads and adds; a fielded input not named in `reads` is
+  read whole. An entry is:
+  - a parameter name, making that parameter a **field parameter**: its value is parsed by the type's handler. A field
+    parameter annotated `list[...]` or `tuple[...]` (`X | None` counts as `X`) holds several fields and arrives as a
+    tuple of them; any other, bare `list` and unannotated included, holds one field. `None` names none;
+  - a template list formatted with the bound parameters (`["varm", "{out[1]}"]`);
+  - a callable taking the bound parameters and returning fields in the type's notation, which are then parsed;
+  - or `ALL_FIELDS`.
+
+  A parameter that names fields only through a callable, such as a list of column names, is not a field parameter
+  and arrives as given. Naming an opaque input in `reads` or `writes` MUST be refused.
+
 - `outputs` are **new outputs**, by name: an opaque class; `(class, fields)` for a fielded class, its fields given as in
   `reads`; or `same_fields_as(input)`, a new object with exactly the fields the step reads of that input. A new output
   MUST NOT be named like an input; a step adds fields to an input with `writes`.
-- `check` gets the bound parameters and raises on a bad combination, so the planner reports it before any data is
-  read. `stored`, for a load step with one new
-  output, gets the step's inputs as input paths and its parameters, and returns the fields of the new output and
-  their forms from metadata alone.
-- Step names MUST be namespaced (`anndata:add_pca`). Registering a name twice from different functions MUST be
-  refused. A package exposes its steps through the `annchain.steps` entry point group, each entry point named like
-  its step.
+
+- `default` names the implementation a plan step without `impl` runs (§5.2). It is required.
+
+- `check`, optional, gets the bound parameters before templates are formatted and raises on a bad combination; the
+  planner reports whatever it raises as a problem of that step, before any data is read.
+
+- `stored`, optional, for a load step (§6.2), gets the step's inputs as `InputPaths` and its bound parameters, and
+  returns the fields of the new output and their forms from metadata alone; `()` as a field's forms means unknown.
+
+- Step names MUST be namespaced (`anndata:add_pca`). Registering a name twice from different definitions MUST be
+  refused. A definition is its function's module, qualified name and first line: running the same definition again
+  (a notebook cell, a reload) replaces the step and keeps its implementations. The same holds for implementations and
+  forms. A package exposes its steps through the `annchain.steps` entry point group, each entry point named like its
+  step.
 
 ### 5.2 Implementations
 
 - `@implementation(step, name=..., accepts=..., produces=...)` registers an implementation. Its parameters MUST be
   the step's, without defaults.
 - `accepts` and `produces` are both required. Each maps inputs (for `produces`, inputs written to and
-  new outputs) to forms: per field (`{"adata": {"use": "annchain:scipy-csr"}}`, the key a field or a field parameter's name), or
-  for the whole value (`{"runs": RUNS}`), as one form ID or a tuple of them. Either the whole mapping or one input's
-  entry MAY be a callable taking the parameters and returning it. A field outside the step's reads or writes, an
-  unknown form ID, or two forms for one field MUST be refused when the step is bound.
+  new outputs) to forms: per field (`{"adata": {"use": "annchain:scipy-csr"}}`), or for the whole value
+  (`{"runs": RUNS}`), as one form ID or a tuple of them. A string key is a field parameter's name, any other key a
+  field in the type's notation. Either the whole mapping or one input's entry MAY be a callable taking the bound
+  parameters and returning it. When the step is bound, these MUST be refused: an unknown input or output; a field
+  outside the step's reads, writes or new output's fields (a `same_fields_as` output has the fields read of its
+  input); an unknown form ID; two entries for one field with different forms; and entries for a field and one under
+  it whose forms share none.
 - An input, output or field left out of `accepts` or `produces` takes or makes any form; `accepts={}` checks nothing.
-- The implementation that runs is the one the plan names (`impl:`). Only a step with a single implementation MAY be
-  used without `impl`.
+- The implementation that runs is the one the plan step names (`impl`), else the step's `default`. A package adding
+  an implementation to a step therefore changes no plan.
 
 ### 5.3 Calling convention
 
 An implementation is called as `fn(*inputs, **params)`: the inputs positionally, in the step’s order, then the
 parameters, defaults filled in, field parameters parsed to fields and each `OutputPath` parameter as an `OutputPath`
-whose `path` is the staged path.
+whose `path` is the staged path. A field parameter holding several fields arrives as a tuple.
 
 - A fielded input is a new value holding only the input's declared reads (§5.4). An AnnData input holds the input's
   obs and var names and exactly those fields. The implementation adds each declared write by assigning into it:
@@ -182,12 +221,13 @@ whose `path` is the staged path.
 - New outputs are returned: nothing (`None`) when there are none, the object when there is one, a dict from output
   name to object when there are several.
 
-### 5.4 What the engine guarantees
+### 5.4 What a step is given
 
 Before the call, the engine MUST check that each input is of its declared type, that every declared read exists, that
 no declared write exists yet, and that every element under a field with accepted forms has one of them.
 
-What a step is given is shared where that is safe and copied where it is not (AnnData):
+What a step is given is shared where that is safe and copied where it is not; the type’s handler decides (`select`,
+§3.1). For AnnData:
 
 - NumPy arrays and the buffers of in-memory sparse matrices are shared as read-only views.
 - DataFrames, Series, dicts and lists are deep copies: a change in place is lost rather than refused.
@@ -212,22 +252,25 @@ An implementation:
 Scanpy functions that add fields of their own are called on arrays or scratch objects.
 
 After each call the engine MUST check 1, 2 (removed or replaced elements) and 4 on every input and output, and refuse a
-violation with an error naming the step, before adding anything to the plan’s objects. It then adds the new fields to
-the input objects. 3 is refused where the element is a read-only view, and has no effect where it is a copy. Changed
-obs or var names have no effect: only the new fields are added back. 5 cannot be checked.
+violation with an error naming the step, before adding anything to the plan’s objects; a declared write the step did
+not add is a violation of 1. It then adds the new fields to the input objects. 3 is refused where the element is a
+read-only view and has no effect where it is a copy; a change in place to an opaque input, or to a dask or zarr array,
+cannot be checked and persists, for later steps and the caller alike. Changed obs or var names have no effect: only
+the new fields are added back. 5 cannot be checked.
 
 ## 6. Data passing
 
 ### 6.1 Files and memory
 
-  | between                | data passes                                                  | decided by |
-  | ---------------------- | ------------------------------------------------------------ | ---------- |
-  | two plans              | as files: an earlier plan’s targets, loaded by a later plan  | the chain  |
-  | two steps of one plan  | in memory: the plan’s objects, given to each step as in §5.4 | the engine |
-  | a load and its readers | in memory, in the forms the load reports (§6.2)              | the plan   |
+  | between                | data passes                                                  | decided by            |
+  | ---------------------- | ------------------------------------------------------------ | --------------------- |
+  | two plans              | as files: an earlier plan’s targets, loaded by a later plan  | the chain             |
+  | two steps of one plan  | in memory: the plan’s objects, given to each step as in §5.4 | the engine            |
+  | a load and its readers | in memory, in the forms the load reports (§6.2)              | the load’s parameters |
 
 - A plan MUST write nothing but its targets, and those only after its last step has succeeded. Intermediates are not
-  written.
+  written. While it runs, a plan creates staging folders next to its targets (`.<name>.partial-*`) and the missing
+  parent folders of its targets; on failure it removes both.
 - A later plan reads an earlier plan's results only through the earlier plan's targets. Where data passes as a file is
   therefore decided by where the chain's plans begin and end.
 - A field passed across a plan boundary comes back as anndata's reader returns it, which may differ in type from what
@@ -235,11 +278,12 @@ obs or var names have no effect: only the new fields are added back. 5 cannot be
 
 ### 6.2 Loading
 
-A load is any step that reads `InputPaths` inputs and makes one new output. Its `stored` hook gets the paths
-and the step’s parameters, and returns the fields of that output and their forms, from metadata alone.
+A load step (§2) MAY have a `stored` hook (§5.1).
 
-- When the plan is checked, the planner calls `stored` on the paths that exist and checks the result: a field the load
-  declares that is not stored MUST be refused, and each field's forms are checked against later readers (§6.3).
+- When the plan is checked, the planner calls `stored` on the paths that exist (an input whose paths an earlier plan
+  has yet to write gets none) and checks the result: a field the load declares that is not stored MUST be refused,
+  and each field's forms are checked against later readers (§6.3). Without `stored`, the load's fields are unknown
+  until it runs, and its readers are checked then.
 - The load's parameters decide the forms; the planner checks them and chooses nothing for the readers. A lazy reader
   MAY read its source more than once.
 - `anndata:load` reads each field into memory, lazily as a dask array, or left on disk, per its `lazy` and
@@ -256,12 +300,13 @@ and the step’s parameters, and returns the fields of that output and their for
 - An implementation that declares several forms for a field MUST handle each, and give the same result for each,
   within the tolerance it documents (for example by using the same solver: scanpy's PCA picks another default solver
   for dask input than for numpy).
-- Rechunking is the implementation's responsibility (§7). See [typed implementations](typed_implementations.md).
+- Rechunking, like any conversion, is the implementation's (§7). See [typed implementations](typed_implementations.md).
 
 ### 6.4 Lifetime and memory
 
 - An object loaded or made in a plan stays in memory until the plan ends. The engine MUST NOT keep a plan's objects
-  after it ends, so each plan boundary of a chain frees what nothing else holds.
+  after it ends: `Plan.run` returns them to its caller, and a chain drops each plan's objects before the next, so each
+  plan boundary frees what nothing else holds.
 - A plan's peak memory is about what it loads, plus what its steps add, plus the largest step's working memory. The
   engine does not bound it; the chain's author bounds it by placing plan boundaries and by loading fields lazily or
   backed for implementations that accept those forms.
@@ -278,7 +323,7 @@ and the step’s parameters, and returns the fields of that output and their for
 
 ## 7. Conversions
 
-The engine converts no value. Conversion belongs to a step: an implementation MAY convert its own input, or a plan MAY
+The engine converts no value, and changes no chunking. Conversion belongs to a step: an implementation MAY convert its own input, or a plan MAY
 use a separate step, such as `anndata:add_materialized`, to read a lazy or backed field into memory once for several
 readers. A step that converts SHOULD document the cost, such as loading a whole field or changing its sparse layout.
 
@@ -286,31 +331,39 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 
 ### 8.1 Plans
 
-- A plan is `inputs` and `steps`. In YAML and on the command line an input is a path, or a list of paths read as
-  one `InputPaths`. In Python an input is a value as given: a file MUST be given as `InputPaths(...)`, and a string
-  is a string. Relative paths, of inputs and targets, are relative to the plan file (in Python, to
-  the plan's `folder`, by default the working directory when the plan is made).
+- A plan is `inputs` and `steps`. In YAML, on the command line, and in a plan given as a dict (`Plan.from_dict`, a
+  `Chain` of dicts), every input is a path, or a list of paths read as one `InputPaths`. `Plan(...)` in Python takes
+  each input as given: a file MUST be given as `InputPaths(...)`, and a string is a string.
+- Relative paths of inputs and targets are relative to the plan file; in Python, to the plan's `folder`, by default the
+  working directory when the plan is made. No other parameter is resolved as a path.
 - A plan step names its `step`, binds each data input to an object (`inputs`), MAY rename new outputs (`outputs`, by
   default their own names), MAY name its implementation (`impl`), and gives its parameters.
-- A plan written to YAML MUST refuse in-memory inputs and steps defined in `__main__`, since it could not run
-  elsewhere.
+- A plan written to YAML names every step's implementation and every parameter, defaults included, so it runs the same
+  after another default appears. Writing MUST refuse in-memory inputs, and steps or implementations defined in
+  `__main__`, since the file could not run elsewhere; a default that YAML cannot hold is refused too.
 
 ### 8.2 Checking
 
 - A plan MUST be checked in full before any of its steps runs, and a chain before any of its plans runs, from
   declarations and store metadata; no element is read.
-- The planner MUST refuse a plan in which:
-  - an input path does not exist and no earlier plan writes it;
-  - a parameter is unknown or missing, or fails the step's `check`;
-  - an implementation is unknown, or several exist and none is named;
+- The planner MUST refuse a plan in which, at least:
+  - an input path does not exist and no earlier plan writes it (a path inside an earlier target counts as not
+    existing);
+  - a parameter is unknown or missing, or fails the step's `check`, or a `stored` hook raises;
+  - the named implementation, or with none the step's default, is not registered;
   - a step input is unbound, bound to no object, or bound to an object of another type (such as a path bound to an
     AnnData input), or one object is bound to two inputs of a step;
   - a step reads a field no input or earlier step provides, or writes one that exists;
   - a known form is not accepted (§6.3);
-  - a new output takes a name in use;
+  - a new output takes a name in use, or two of a step's outputs take one name;
   - a load lists a field that is not stored;
-  - a target exists, or is written twice in the chain.
-- The planner SHOULD report every problem at once; it MAY stop at the first problem within one step's parameters.
+  - a target exists, is written twice in the chain, lies inside another target, or lies inside one of the plan's
+    inputs.
+- The planner SHOULD report every problem at once; it MAY stop at the first problem within one step's parameters. A
+  step that cannot be bound is skipped, so later steps MAY report problems that follow from it, such as a missing
+  object.
+- Checking raises `PlanError`, a `ValueError`. Parameters other than field parameters and targets are checked only by
+  the step's `check`.
 
 ### 8.3 Names
 
@@ -320,10 +373,16 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 ### 8.4 Chains
 
 - A chain is plans in order. When the chain is checked as a whole, a plan's input may be a path an earlier plan's
-  target will hold; a load of it sees the fields that target's write step takes, plus what its `stored` hook reports
-  for the paths that exist. A read of anything else MUST be refused.
+  target will hold. A load of that path sees the fields the target's write step reads; a read of anything else MUST be
+  refused.
+- A load of several inputs, some existing and some written by an earlier plan, sees both: the pending fields as above,
+  and what its `stored` hook reports for the paths that exist.
+- When a write step has several targets or several fielded inputs, each of its targets is taken to hold every field
+  the step reads. A later plan reading a field its target lacks then passes the chain's check, and is refused by its
+  own check, which every plan runs on the real files before its first step.
 - A single plan of a chain (`annchain chain --plan`) is checked alone, so its inputs MUST exist. A workflow engine
-  that stages files elsewhere replaces a plan's inputs (`--input`) and targets (`--target`).
+  that stages files elsewhere replaces a plan's inputs (`--input name=path`) and targets (`--target old=new`); the
+  new paths are relative to the working directory, and `old` must be one of the plan's targets.
 
 ### 8.5 Reruns
 
@@ -332,6 +391,8 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - Whether a plan needs to run again is the workflow's to decide, not the engine's: run each plan as one workflow task
   (`annchain chain --plan`) and let the workflow skip tasks whose inputs and parameters did not change (Nextflow's
   `-resume`).
+- A chain is not rerun whole after one of its plans fails: the earlier plans' targets exist, so the check refuses
+  it. Run the remaining plans one by one (`--plan`).
 - Settings that do not change results (chunk sizes, thread counts) belong in dask's or anndata's configuration, not in
   step parameters, where a workflow would see a different task.
 
@@ -347,10 +408,9 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 
 - Every implementation of a step shares its contract (inputs, reads, writes, new outputs, parameters and defaults);
   only the forms differ.
-- A plan step without `impl` runs the step's only implementation; once another package adds one, the plan must name
-  it. When a named implementation is
-  not registered, every `annchain.steps` entry point is loaded, so a package can add implementations to another
-  package's step.
+- A plan step without `impl` runs the step's default implementation, whatever else is installed. When the named or
+  default implementation is not registered, every `annchain.steps` entry point is loaded, once per process, so a
+  package can add implementations to another package's step.
 - The planner MUST refuse an unknown implementation and check forms where they are known (§6.3); the engine MUST check
   the forms it finds when each step runs. [Typed implementations](typed_implementations.md) shows the forms and checks.
 - Given the same inputs in the same form, an implementation MUST return, for every array element it writes, the
@@ -375,5 +435,5 @@ Each could reasonably go the other way.
 
 - Data enters and leaves only through steps, so how a path is read or written is a checked parameter.
 - The engine never changes dtype, sparse layout or chunking (§7).
-- The implementation is named in the plan, not chosen by what is installed or by the forms
-  a load gives (§9.1), so a chain gives the same result on every machine.
+- The implementation is the plan step's or the step's default, never chosen by what is installed or by the forms a
+  load gives (§9.1), and a written plan names it, so a chain gives the same result on every machine.
