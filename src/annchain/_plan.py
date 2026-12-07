@@ -296,7 +296,10 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
             seen = dict(obj.fields)
         errors += input_problems(bound, inp, name, seen)
         forms[inp] = seen
-    if len(forms) == len(st.inputs):
+    unlisted = any(
+        type_of(st.inputs[i]).handler is not None and f.get(ALL_FIELDS, ()) is None for i, f in forms.items()
+    )
+    if len(forms) == len(st.inputs) and not unlisted:  # else its outputs' forms are checked when it runs
         try:
             bound = bound.with_input_forms(forms)
         except Exception as e:  # noqa: BLE001  # the implementation's own code: report it with the rest

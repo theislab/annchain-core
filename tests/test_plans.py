@@ -382,6 +382,17 @@ def test_what_the_planner_cannot_see_is_checked_when_the_step_runs(stored):
         plan.run()
 
 
+def test_a_produces_callable_is_not_called_while_its_input_fields_are_unknown(stored, tmp_path):
+    by_key = lambda p, inputs: {"bag": {(f[0],): "annchain:numpy" for f in inputs["source"]}}
+    implementation(toy.load, name="by_key", accepts={}, produces=by_key)(toy._load)
+    first = Plan(
+        {"raw": InputPaths(stored)},
+        [{"step": load_unseen, "inputs": {"source": "raw"}}, save_step(out := tmp_path / "out.json", [ALL_FIELDS])],
+    )
+    later = Plan({"saved": InputPaths(out)}, [load_step("saved", impl="by_key")])
+    Chain({"first": first, "later": later}).check()  # the fields of out.json are known once first has run
+
+
 def test_an_output_path_inside_an_input_or_another_output_is_refused(bag, tmp_path):
     (store := tmp_path / "store").mkdir()
     with pytest.raises(PlanError, match=r"is inside input 'store'"):
