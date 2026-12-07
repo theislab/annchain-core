@@ -273,6 +273,7 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
     if clash := sorted(set(outs) & set(objs)):
         errors.append(f"new objects {clash} would reuse names in use")
     bound: dict[str, _Obj] = {}
+    forms: dict[str, dict[Field, tuple[str, ...] | None]] = {}
     for inp, annotation in st.inputs.items():
         name = s.inputs.get(inp)
         if name is None:
@@ -304,8 +305,14 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
         if want.handler is None and obj.type.handler is not None:  # a fielded value taken whole
             seen = {ALL_FIELDS: forms_of(obj.value) if obj.value is not None else None}
         else:  # () is forms not known yet: a value's own fields always have one
-            seen = {f: forms or None for f, forms in obj.fields.items()}
+            seen = {f: ids or None for f, ids in obj.fields.items()}
         errors += input_problems(decl, inp, name, seen)
+        forms[inp] = seen
+    if len(forms) == len(st.inputs):
+        try:
+            decl = decl.with_input_forms(forms)
+        except Exception as e:  # noqa: BLE001  # the implementation's own code: report it with the rest
+            errors.append(str(e))
 
     stored: Known | None = None
     if st.stored is not None and len(bound) == len(st.inputs):

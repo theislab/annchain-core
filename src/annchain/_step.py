@@ -31,7 +31,7 @@ import inspect
 import sys
 import typing
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib.metadata import entry_points
 from pathlib import Path
 from types import NoneType, UnionType
@@ -246,6 +246,9 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
     to forms, per field (``{"adata": {"use": "annchain:scipy-csr"}}``, a key being a field or a field parameter) or for the whole
     value (``{"runs": RUNS}``), or to a callable taking the parameters and returning either. An input, output or field
     left out takes or makes any form: ``accepts={}`` checks nothing.
+
+    ``produces`` may be a callable taking the parameters and the inputs' forms, ``{input: {field read: forms}}`` (forms
+    ``None`` while unknown), and returning the mapping: what an implementation makes may follow what it is given.
     """
     s = get_step(step)
 
@@ -282,6 +285,18 @@ class BoundStep:
     new: dict[str, tuple[Any, Any]]
     accepts: dict[str, dict[Field, tuple[str, ...]]]
     produces: dict[str, dict[Field, tuple[str, ...]]]
+    """Empty while the implementation's ``produces`` waits for the inputs' forms: see :meth:`with_input_forms`."""
+    _produce: Callable[[Mapping[str, Any]], dict[str, dict[Field, tuple[str, ...]]]] = field(repr=False, compare=False)
+
+    def with_input_forms(self, inputs: Mapping[str, Mapping[Field, tuple[str, ...] | None]]) -> BoundStep:
+        """The step with what it produces for inputs of these forms (input -> field -> forms, ``None`` unknown)."""
+        if not callable(self.impl.produces):
+            return self
+        read = {
+            n: {f: forms for f, forms in have.items() if field_is_under_any(f, self.reads[n])}
+            for n, have in inputs.items()
+        }
+        return replace(self, produces=self._produce(read))
 
     @property
     def name(self) -> str:
@@ -394,8 +409,6 @@ def bind(
     }
 
     def bind(spec: Any, ports: Mapping[str, tuple[FieldHandler | None, tuple[Field, ...] | None]], direction: str):
-        if callable(spec):
-            spec = spec(params)
         if not isinstance(spec, Mapping):
             raise TypeError(f"{label}: {direction} maps inputs to forms")
         if extra := set(spec) - set(ports):
@@ -430,15 +443,22 @@ def bind(
                     raise ValueError(f"{label}: {direction} no form for {port!r}.{format_field(k)}; its keys disagree")
         return out
 
-    accepts = bind(chosen.accepts, {n: (t.handler, reads[n]) for n, t in types.items()}, "accepts")
+    accepts = bind(
+        chosen.accepts(params) if callable(chosen.accepts) else chosen.accepts,
+        {n: (t.handler, reads[n]) for n, t in types.items()},
+        "accepts",
+    )
     outs: dict[str, tuple[FieldHandler | None, tuple[Field, ...] | None]] = {
         n: (types[n].handler, w) for n, w in writes.items()
     }
     for o, (c, declared) in new.items():
         has = reads[declared.name] if isinstance(declared, same_fields_as) else declared  # a copy: the fields read
         outs[o] = (type_of(c).handler, None if has is None or ALL_FIELDS in has else has)
-    produces = bind(chosen.produces, outs, "produces")
-    return BoundStep(s, chosen, params, reads, writes, new, accepts, produces)
+    produce = lambda inputs: bind(
+        chosen.produces(params, inputs) if callable(chosen.produces) else chosen.produces, outs, "produces"
+    )
+    produces = {} if callable(chosen.produces) else produce({})
+    return BoundStep(s, chosen, params, reads, writes, new, accepts, produces, produce)
 
 
 def get_step(name_or_step: str | Step) -> Step:

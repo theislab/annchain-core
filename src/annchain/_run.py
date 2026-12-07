@@ -62,13 +62,16 @@ def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outpu
     given: dict[str, Any] = {}
     before: dict[str, dict[Field, Any]] = {}
     problems: list[str] = []
+    forms: dict[str, Forms] = {}
     for n, annotation in s.inputs.items():
         value, t = values[n], type_of(annotation)
         if not t.holds(value):
             raise TypeError(f"{decl.label}: input {n!r} takes {t.name}, got {type(value).__name__}")
-        problems += input_problems(decl, n, n, _forms_of(t.handler.fields(value) if t.handler else {ALL_FIELDS: value}))
+        forms[n] = _forms_of(t.handler.fields(value) if t.handler else {ALL_FIELDS: value})
+        problems += input_problems(decl, n, n, forms[n])
     if problems:
         raise ValueError(f"{decl.label}: {'; '.join(problems)}")
+    decl = decl.with_input_forms(forms)
     for n, annotation in s.inputs.items():
         value, handler = values[n], type_of(annotation).handler
         given[n] = value if handler is None else handler.select(value, decl.reads[n])

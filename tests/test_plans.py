@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import scipy.sparse as sp
 import toy
 from toy import Bag
 
@@ -80,13 +81,30 @@ def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
     assert not (tmp_path / "twice.json").exists()
 
 
-def test_the_load_hook_gives_forms_checked_against_readers(stored):
+def test_a_load_gives_forms_checked_against_readers(stored):
     @step("tests:wants_csr", default="x", reads={"bag": [["a"]]})
     def wants_csr(bag: Bag): ...
 
     implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
     with pytest.raises(PlanError, match=r"'bag'\[a\] is annchain:numpy, expected \('annchain:scipy-csr',\)"):
         Plan({"raw": InputPaths(stored)}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]).check()
+
+
+def test_an_implementation_may_produce_the_forms_it_is_given(bag):
+    @step("tests:copy_a", default="x", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
+    def copy_a(bag: Bag): ...
+
+    @step("tests:wants_csr", default="x", reads={"bag": [["a"]]})
+    def wants_csr(bag: Bag): ...
+
+    as_given = lambda p, inputs: {"copy": {f: forms for f, forms in inputs["bag"].items() if forms is not None}}
+    implementation(copy_a, name="x", accepts={}, produces=as_given)(lambda bag: Bag({("a",): sp.csr_matrix(bag["a",])}))
+    implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
+    copy, read = {"step": copy_a, "inputs": {"bag": "bag"}}, {"step": wants_csr, "inputs": {"bag": "copy"}}
+    with pytest.raises(PlanError, match=r"'copy'\[a\] is annchain:numpy, expected \('annchain:scipy-csr',\)"):
+        Plan({"bag": bag}, [copy, read]).check()
+    with pytest.raises(TypeError, match=r"copy\[a\] is annchain:scipy-csr, expected \('annchain:numpy',\)"):
+        copy_a(bag)  # given numpy, it makes a csr
 
 
 def test_a_failing_step_publishes_no_target(stored, tmp_path):
