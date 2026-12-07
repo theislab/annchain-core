@@ -39,7 +39,7 @@ from typing import Any
 
 from annchain._types import FORMS, OutputPath, RegisteredType, _origin, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
-from annchain.fields.utils import EVERY_MEMBER, field_is_under_any, format_field
+from annchain.fields.utils import EVERY_MEMBER, field_is_under, field_is_under_any, format_field
 
 STEPS: dict[str, Step] = {}
 
@@ -410,6 +410,9 @@ def bind(
                         )
                     if bound.setdefault(k, ids) != ids:
                         raise ValueError(f"{label}: conflicting forms for {port!r}.{format_field(k)}")
+            for k, ids in bound.items():  # forms for a field hold for every element under it
+                if any(o != k and field_is_under(k, o) and not set(ids) & set(up) for o, up in bound.items()):
+                    raise ValueError(f"{label}: {direction} no form for {port!r}.{format_field(k)}; its keys disagree")
         return out
 
     accepts = bind(chosen.accepts, {n: (t.handler, reads[n]) for n, t in types.items()}, "accepts")

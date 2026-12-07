@@ -112,6 +112,7 @@ def test_a_step_with_several_implementations_needs_impl():
         ({"bag": {"src": "tests:unknown"}}, "unknown form IDs"),
         ({"bag": {("z",): "annchain:numpy"}}, "outside the step contract"),
         ({"bag": {"src": "annchain:numpy", ("a",): "annchain:scipy-csr"}}, "conflicting forms"),
+        ({"bag": {"src": "annchain:numpy", ("a", "x"): "annchain:scipy-csr"}}, r"no form for 'bag'\.\[a, x\]"),
         (["annchain:numpy"], "maps inputs to forms"),
     ],
 )
