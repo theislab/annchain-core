@@ -210,7 +210,7 @@ plans:
 - **Reruns are the workflow's.** annchain writes each target once and refuses a plan whose target exists; it does not
   decide whether a plan needs to run again. Run each plan as one workflow task (`annchain chain --plan`) and let the
   workflow skip unchanged tasks (Nextflow's `-resume` hashes a task's input files and script). Provenance is the
-  workflow's too: annchain records nothing beyond the base hash a store needs. Why:
+  workflow's too: annchain records nothing of its own in what it writes. Why:
   - deciding what to rerun is what a workflow manager is for; annchain's job is that one run is correct and leaves
     complete targets or none;
   - a skip can only be per plan, never per step: steps pass results in memory, so a skipped step would leave later

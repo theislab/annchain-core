@@ -16,9 +16,9 @@ writes with those values. The parameters of every AnnData step are listed in the
 annchain never changes a file it reads. Results go to new zarr stores next to the data:
 
 - A **base** is any AnnData file (zarr or `.h5ad`) with obs and var names. It is read as it is.
-- A **store** is what `anndata:write` writes for one base: some fields, with the obs and var names, and a hash of those
-  names in its attrs. A load reads `[base, *stores]` as one AnnData, and refuses a store whose hash does not match the
-  base's names.
+- A **store** is what `anndata:write` writes for one base: some fields, with the obs and var names. A load reads
+  `[base, *stores]` as one AnnData, and refuses a store of another shape than its base; with `check_names`, also one
+  whose names are not the base's.
 
 A written store holds the obs and var names, so it can also be a base on its own. The `data/cells.zarr` below is one.
 
