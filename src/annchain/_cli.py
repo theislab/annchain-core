@@ -49,15 +49,8 @@ def _inline(tokens: list[str]) -> list[PlanStep]:
         name, *kv = segment
         inputs = set(get_step(name).inputs)
         pairs = {k: yaml.safe_load(v) for k, v in _pairs(kv, name).items()}
-        steps.append(
-            PlanStep(
-                name,
-                inputs={k: v for k, v in pairs.items() if k in inputs},
-                outputs=pairs.pop("outputs", None),
-                impl=pairs.pop("impl", None),
-                **{k: v for k, v in pairs.items() if k not in inputs},
-            )
-        )
+        bound = {k: v for k, v in pairs.items() if k in inputs}
+        steps.append(PlanStep(name, inputs=bound, **{k: v for k, v in pairs.items() if k not in inputs}))
         segment = []
     return steps
 
@@ -116,9 +109,9 @@ def main(argv: list[str] | None = None) -> None:
             name = a.plan or (next(iter(chain.plans)) if len(chain.plans) == 1 else None)
             if (inputs or a.target) and name is None:
                 raise SystemExit("--input and --target replace one plan's; name it with --plan")
-            if name is not None and name not in chain.plans:
-                raise SystemExit(f"no plan {name!r}; the plans are {list(chain.plans)}")
             if name is not None:
+                if name not in chain.plans:
+                    raise SystemExit(f"no plan {name!r}; the plans are {list(chain.plans)}")
                 plan: Plan = chain.plans[name]
                 if unknown := sorted(set(inputs) - set(plan.inputs)):
                     raise SystemExit(f"plan {name!r} has no inputs {unknown}; they are {list(plan.inputs)}")
