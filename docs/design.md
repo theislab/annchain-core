@@ -158,7 +158,7 @@ steps:
 
 In YAML an input is a path or a list of paths, read by a load step as one `InputPaths`. In Python an input is a
 value, and files are given explicitly as `InputPaths(...)`. Fields the plan adds that no write step takes are
-**intermediates**: used in memory, never written (`obs/is_fit` above).
+**intermediates**: used in memory, never written (`[obs, is_fit]` above).
 
 **The planner** checks a plan before anything runs, from metadata and declarations only (no data is read):
 
@@ -294,7 +294,7 @@ Project steps, replacing scripts that write into stores or produce `.npz` files 
 a project write step):
 
 - `add_condition_codes(adata; line, pert, is_control, lines, perts, out)`: `[obsm, out]` = `[line code, pert code,
-  is_control]` per cell, `[uns, out]` = the vocabularies. Replaces `write_pbcond.py` and `obsm/_pbcond`. The
+  is_control]` per cell, `[uns, out]` = the vocabularies. Replaces `write_pbcond.py` and `[obsm, _pbcond]`. The
   vocabularies are parameters computed by `preprocess.py`, so every store and the targets share one coding; this
   replaces the vocabulary-hash check.
 - `pseudobulk_deltas(adata; use, line, pert, is_control, mask_obs)`: a new AnnData, one row per (line, perturbation): X
