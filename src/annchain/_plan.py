@@ -21,7 +21,7 @@ from typing import Any
 import yaml
 
 from annchain._run import call, fields_of, forms_by_field, input_problems
-from annchain._step import BoundStep, Step, _path, _plain, bind, get_step
+from annchain._step import BoundStep, Step, _path, _plain, bind
 from annchain._types import InputPaths, OutputPath, RegisteredType, coerce_paths, forms_of, is_paths, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import field_is_under, field_is_under_any
@@ -68,8 +68,8 @@ class PlanStep:
         The file then runs the same once other implementations or defaults appear. Target paths, relative to
         ``folder``, are written by ``where``.
         """
-        s = get_step(self.step)
-        decl = bind(s, self.params, self.impl, folder=folder)
+        decl = bind(self.step, self.params, self.impl, folder=folder)
+        s = decl.step
         for what, fn in (("step", s.fn), ("implementation", decl.impl.fn)):
             if fn.__module__ == "__main__":
                 raise ValueError(
@@ -79,8 +79,8 @@ class PlanStep:
         out |= {"outputs": self.outputs} if self.outputs else {}
         out["impl"] = decl.impl.name
         for p in s._params:
-            if p.name in s.targets and decl.params[p.name] is not None:
-                out[p.name] = where(decl.params[p.name])
+            if p.name in decl.targets:
+                out[p.name] = where(decl.targets[p.name])
             elif p.name in self.params:
                 out[p.name] = _plain(self.params[p.name])
             else:
