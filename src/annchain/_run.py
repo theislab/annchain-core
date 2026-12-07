@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from annchain._step import BoundStep
@@ -10,6 +10,7 @@ from annchain._types import OutputPath, RegisteredType, coerce_paths, forms_of, 
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import (
     field_is_under,
+    field_is_under_any,
     fields_not_provided,
     fields_under,
     fields_under_none,
@@ -34,14 +35,20 @@ def _form_problems(port: str, have: Forms, expected: Mapping[Field, tuple[str, .
     ]
 
 
-def input_problems(bound: BoundStep, inp: str, name: str, have: Forms) -> list[str]:
+def input_problems(bound: BoundStep, inp: str, name: str, have: Forms, unlisted: Iterable[Field] = ()) -> list[str]:
     """What stops ``bound`` from taking ``have`` as its input ``inp``; the planner and the run both check this.
 
-    ``[]`` among ``have`` means its fields are not known yet.
+    The planner passes ``unlisted``, prefixes whose fields are not known yet: a read under one, or above one, is checked
+    when the step runs.
     """
     reads, writes = bound.reads[inp], bound.writes.get(inp, ())
+    unlisted = list(unlisted)
     out = []
-    if lacking := [] if ALL_FIELDS in have else fields_not_provided([f for f in reads if f != ALL_FIELDS], have):
+    if lacking := [
+        f
+        for f in fields_not_provided([f for f in reads if f != ALL_FIELDS], have)
+        if not field_is_under_any(f, unlisted) and not any(field_is_under(u, f) for u in unlisted)
+    ]:
         out.append(f"reads {list(map(format_field, lacking))} of {name!r}, which no input or earlier step provides")
     if clash := [
         format_field(w) for w in writes if any(field_is_under(h, w) or (h and field_is_under(w, h)) for h in have)

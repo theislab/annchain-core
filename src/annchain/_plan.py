@@ -24,10 +24,32 @@ from annchain._run import call, fields_of, forms_by_field, input_problems
 from annchain._step import BoundStep, Step, _path, _plain, bind
 from annchain._types import InputPaths, OutputPath, RegisteredType, coerce_paths, forms_of, is_paths, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
-from annchain.fields.utils import field_is_under, field_is_under_any
+from annchain.fields.utils import field_is_under, field_is_under_any, fields_under
 
-Known = dict[Field, tuple[str, ...] | None]
-"""What the planner knows of an object: its fields and their possible forms (``None``: unknown)."""
+
+@dataclass(frozen=True)
+class Known:
+    """What the planner knows of an object's fields.
+
+    ``fields`` are those listed, with their possible forms (``None``: unknown); ``unlisted`` are prefixes whose fields
+    are not known until the plan runs, such as what a write takes of an object seen only once it is read. ``{()}``: no
+    field is known.
+    """
+
+    fields: dict[Field, tuple[str, ...] | None]
+    unlisted: frozenset[Field] = frozenset()
+
+    def taken(self, reads: Iterable[Field]) -> Known:
+        """What ``reads`` take of the object."""
+        reads = list(reads)
+        unlisted = {r for r in reads if field_is_under_any(r, self.unlisted)}
+        return Known(
+            fields_under(self.fields, reads),
+            frozenset(unlisted | {u for u in self.unlisted if field_is_under_any(u, reads)}),
+        )
+
+
+UNKNOWN = Known({}, frozenset({ALL_FIELDS}))
 
 
 class PlanError(ValueError):
@@ -106,17 +128,17 @@ def _source(v: Any, folder: str | Path | None = None) -> Any:
 @dataclass
 class _Obj:
     type: RegisteredType
-    fields: Known
+    known: Known
     ref: InputPaths | None = None
     value: Any = None
     """An in-memory input, typed by what reads it: a list may be a ``list[ad.AnnData]``."""
 
 
 def _in_memory(t: RegisteredType, value: Any) -> _Obj:
-    return _Obj(t, forms_by_field(fields_of(t, value)), value=value)
+    return _Obj(t, Known(forms_by_field(fields_of(t, value))), value=value)
 
 
-def _forms(fields: Iterable[Field], produced: Mapping[Field, tuple[str, ...]]) -> Known:
+def _forms(fields: Iterable[Field], produced: Mapping[Field, tuple[str, ...]]) -> dict[Field, tuple[str, ...] | None]:
     """Each field with the forms produced for its longest prefix; ``None`` for none."""
     deepest = sorted(produced.items(), key=lambda kv: -len(kv[0]))
     return {f: next((ids for sel, ids in deepest if field_is_under(f, sel)), None) for f in fields}
@@ -209,7 +231,7 @@ class Plan:
             if isinstance(src, InputPaths):
                 if missing := [str(p) for p in src.paths if not p.exists() and p not in pending]:
                     errors.append(f"input {name!r}: {missing} do not exist, and no earlier plan writes them")
-                objs[name] = _Obj(type_of(type(src)), {ALL_FIELDS: None}, src)
+                objs[name] = _Obj(type_of(type(src)), UNKNOWN, src)
             else:
                 objs[name] = _in_memory(type_of(type(src)), src)
         written: dict[Path, Known] = {}
@@ -293,13 +315,10 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
         if want.handler is None and obj.type.handler is not None:  # a fielded value taken whole
             seen = {ALL_FIELDS: forms_of(obj.value) if obj.value is not None else None}
         else:
-            seen = dict(obj.fields)
-        errors += input_problems(bound, inp, name, seen)
+            seen = dict(obj.known.fields)
+        errors += input_problems(bound, inp, name, seen, obj.known.unlisted if want.handler is not None else ())
         forms[inp] = seen
-    unlisted = any(
-        type_of(st.inputs[i]).handler is not None and f.get(ALL_FIELDS, ()) is None for i, f in forms.items()
-    )
-    if len(forms) == len(st.inputs) and not unlisted:  # else its outputs' forms are checked when it runs
+    if len(forms) == len(st.inputs):
         try:
             bound = bound.with_input_forms(forms)
         except Exception as e:  # noqa: BLE001  # the implementation's own code: report it with the rest
@@ -307,19 +326,23 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
     for o, (cls, fields) in bound.outputs.items():
         t, produced = type_of(cls), bound.produces.get(o, {})
         if t.handler is None:
-            have = _forms([ALL_FIELDS], produced)
+            have = Known(_forms([ALL_FIELDS], produced))
         elif isinstance(fields, same_fields_as):
-            have = (
-                _forms(_expand(bound.reads[fields.name], given[fields.name]), produced)
-                if fields.name in given
-                else {ALL_FIELDS: None}
+            if fields.name in given:
+                taken = given[fields.name].known.taken(bound.reads[fields.name])
+                have = Known(_forms(taken.fields, produced), taken.unlisted)
+            else:
+                have = UNKNOWN
+        else:  # [ALL_FIELDS]: fields known once the step runs
+            listed = [f for f in fields if f != ALL_FIELDS]
+            have = Known(
+                _forms(listed, produced), frozenset({ALL_FIELDS}) if len(listed) < len(fields) else frozenset()
             )
-        else:
-            have = _forms(fields, produced)
         objs[s.outputs.get(o, o)] = _Obj(t, have)
     for inp, ws in bound.writes.items():
         if inp in given:
-            given[inp].fields |= _forms(ws, bound.produces.get(inp, {}))
+            old = given[inp].known
+            given[inp].known = Known(old.fields | _forms(ws, bound.produces.get(inp, {})), old.unlisted)
 
     for k, path in bound.targets.items():
         if _taken(path):
@@ -330,13 +353,10 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
             errors.append(f"{k}: {path} and {nested[0]}, also written, are nested")
         elif inside := [n for n, o in objs.items() if o.ref and any(path.is_relative_to(p) for p in o.ref.paths)]:
             errors.append(f"{k}: {path} is inside input {inside[0]!r}; a plan does not write to its inputs")
-        fields = {
-            f: None
-            for i, obj in given.items()
-            if type_of(st.inputs[i]).handler is not None
-            for f in _expand(bound.reads[i], obj)
-        }
-        written[path] = fields or {ALL_FIELDS: None}
+        read = [obj.known.taken(bound.reads[i]) for i, obj in given.items() if type_of(st.inputs[i]).handler]
+        fields = {f: None for r in read for f in r.fields}  # forms on disk are the load's to say
+        unlisted = frozenset().union(*(r.unlisted for r in read))
+        written[path] = Known(fields, unlisted) if fields or unlisted else UNKNOWN
     return errors
 
 
@@ -347,21 +367,15 @@ def _listed(t: RegisteredType, ref: InputPaths, reads: tuple[Field, ...], pendin
     give before anything runs.
     """
     if t.handler is None:
-        return {ALL_FIELDS: None}
+        return Known({ALL_FIELDS: None})
     existing = tuple(p for p in ref.paths if p.exists())
-    out: Known = {}
+    out = Known({})
     if existing:
         t.handler.select(files := t.cls(existing), reads)
-        out = forms_by_field(t.handler.fields(files))
-    for p in ref.paths:
-        out |= {} if p in existing else pending.get(p, {ALL_FIELDS: None})  # a missing path is reported already
+        out = Known(forms_by_field(t.handler.fields(files)))
+    for k in (pending.get(p, UNKNOWN) for p in ref.paths if p not in existing):  # a missing path is reported already
+        out = Known(out.fields | k.fields, out.unlisted | k.unlisted)
     return out
-
-
-def _expand(reads: tuple[Field, ...], obj: _Obj) -> list[Field]:
-    """The fields of ``obj`` that ``reads`` take; of an object whose fields are unknown, also ``reads`` themselves."""
-    known = [h for h in obj.fields if field_is_under_any(h, reads)]
-    return known + [r for r in reads if r not in known] if ALL_FIELDS in obj.fields else known
 
 
 def _read_yaml(path: str | Path) -> dict:

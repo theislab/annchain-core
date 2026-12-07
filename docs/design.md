@@ -207,7 +207,7 @@ plans:
 - **Plans link by paths**: a later plan's input is what an earlier plan's write step writes.
 - **The whole chain is checked before any plan runs.** A path an earlier plan will write has the fields its write step
   takes (their forms are known once written), so a later plan reading a field the earlier one does not write fails the
-  check. `--plan NAME` checks and runs that plan alone; its inputs must exist.
+  check. Under a prefix whose fields are known only once the earlier plan runs, a read is checked when it runs. `--plan NAME` checks and runs that plan alone; its inputs must exist.
 - **Reruns are the workflow's.** annchain writes each target once and refuses a plan whose target exists; it does not
   decide whether a plan needs to run again. Run each plan as one workflow task (`annchain chain --plan`) and let the
   workflow skip unchanged tasks (Nextflow's `-resume` hashes a task's input files and script). Provenance is the

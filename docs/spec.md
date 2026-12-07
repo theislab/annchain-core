@@ -196,8 +196,8 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   field in the type's notation. The whole mapping, and not one input's entry, MAY be a callable taking the
   bound parameters and returning it. A whole `produces` callable also takes the inputs' forms, `{input: {field read:
   forms}}`, forms `None` where not known, so what an implementation makes MAY follow what it is given (a selection
-  holds its input's fields read into memory); the planner calls it once every input of the step is bound and its
-  fields are known, and the engine again on the values. When the step is bound, these MUST be refused: an unknown input or output; a field
+  holds its input's fields read into memory); the planner calls it once every input of the step is bound, with the
+  fields it lists, and the engine again on the values. When the step is bound, these MUST be refused: an unknown input or output; a field
   outside the step's reads, writes or new output's fields (a `same_fields_as` output has the fields read of its
   input); an unknown form ID; two entries for one field with different forms; and entries for a field and one under
   it whose forms share none.
@@ -369,7 +369,9 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 
 - A chain is plans in order. When the chain is checked as a whole, a plan's input may be a path an earlier plan's
   target will hold. A load of that path sees the fields the target's write step reads; a read of anything else MUST be
-  refused.
+  refused. Where the write reads an object whose fields under a prefix are known only once it runs (an object of a
+  load of plain `InputPaths`, or the output of an implementation that says so), a read under that prefix passes and is
+  checked when the later plan runs: a write of `[obsm]` of such an object lets a later load read `[obsm, pca]`.
 - A load of several paths, some existing and some written by an earlier plan, sees both: the pending fields as above,
   and what the path type's handler lists for the paths that exist.
 - When a write step has several targets or several fielded inputs, each of its targets is taken to hold every field

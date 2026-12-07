@@ -464,6 +464,19 @@ def test_a_field_written_in_unknown_forms_is_checked_when_its_reader_runs(bag):
     Plan({"bag": bag}, [{"step": unsaid, "inputs": {"bag": "bag"}}, double_step(["b"], ["c"])]).check()
 
 
+def test_a_field_under_a_prefix_written_of_an_object_seen_only_when_read_may_be_read(stored, tmp_path):
+    first = Plan(
+        {"raw": InputPaths(stored)},
+        [{"step": load_unseen, "inputs": {"source": "raw"}}, save_step(tmp_path / "m.json", [["m"]])],
+    )
+    later = Plan(
+        {"m": InputPaths(tmp_path / "m.json")}, [load_step("m", fields=[["m", "x"]]), double_step(["m", "x"], ["c"])]
+    )
+    Chain({"first": first, "later": later}).check()  # what is under [m] is known once first has run
+    with pytest.raises(PlanError, match=r"plan 'later': step 2 .*reads \['\[m, y\]'\]"):  # the load reads [m, x] only
+        Chain({"first": first, "later": Plan(later.inputs, [*later.steps[:1], double_step(["m", "y"], ["c"])])}).check()
+
+
 def test_a_target_holds_only_the_fields_written_even_of_an_object_seen_only_when_read(stored, tmp_path):
     first = Plan(
         {"raw": InputPaths(stored)},
