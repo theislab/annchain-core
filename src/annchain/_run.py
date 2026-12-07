@@ -55,7 +55,7 @@ def fields_of(t: RegisteredType, value: Any) -> dict[Field, Any]:
     return t.handler.fields(value) if t.handler is not None else {ALL_FIELDS: value}
 
 
-def forms_by_field(fields: Mapping[Field, Any]) -> dict[Field, tuple[str, ...]]:
+def forms_by_field(fields: Mapping[Field, Any]) -> dict[Field, tuple[str, ...] | None]:
     return {f: forms_of(el) for f, el in fields.items()}
 
 

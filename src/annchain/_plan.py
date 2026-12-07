@@ -26,8 +26,8 @@ from annchain._types import InputPaths, OutputPath, RegisteredType, coerce_paths
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import field_is_under, field_is_under_any
 
-Known = dict[Field, tuple[str, ...]]
-"""What the planner knows of an object: its fields and their possible forms (``()``: unknown)."""
+Known = dict[Field, tuple[str, ...] | None]
+"""What the planner knows of an object: its fields and their possible forms (``None``: unknown)."""
 
 
 class PlanError(ValueError):
@@ -117,9 +117,9 @@ def _in_memory(t: RegisteredType, value: Any) -> _Obj:
 
 
 def _forms(fields: Iterable[Field], produced: Mapping[Field, tuple[str, ...]]) -> Known:
-    """Each field with the forms produced for its longest prefix; ``()`` for none."""
+    """Each field with the forms produced for its longest prefix; ``None`` for none."""
     deepest = sorted(produced.items(), key=lambda kv: -len(kv[0]))
-    return {f: next((ids for sel, ids in deepest if field_is_under(f, sel)), ()) for f in fields}
+    return {f: next((ids for sel, ids in deepest if field_is_under(f, sel)), None) for f in fields}
 
 
 def _may_be(cls: Any, annotation: Any) -> bool:
@@ -209,7 +209,7 @@ class Plan:
             if isinstance(src, InputPaths):
                 if missing := [str(p) for p in src.paths if not p.exists() and p not in pending]:
                     errors.append(f"input {name!r}: {missing} do not exist, and no earlier plan writes them")
-                objs[name] = _Obj(type_of(type(src)), {ALL_FIELDS: ()}, src)
+                objs[name] = _Obj(type_of(type(src)), {ALL_FIELDS: None}, src)
             else:
                 objs[name] = _in_memory(type_of(type(src)), src)
         written: dict[Path, Known] = {}
@@ -292,8 +292,8 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
         bound[inp] = obj
         if want.handler is None and obj.type.handler is not None:  # a fielded value taken whole
             seen = {ALL_FIELDS: forms_of(obj.value) if obj.value is not None else None}
-        else:  # () is forms not known yet: a value's own fields always have one
-            seen = {f: ids or None for f, ids in obj.fields.items()}
+        else:
+            seen = dict(obj.fields)
         errors += input_problems(decl, inp, name, seen)
         forms[inp] = seen
     if len(forms) == len(st.inputs):
@@ -309,7 +309,7 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
             have = (
                 _forms(_expand(decl.reads[fields.name], bound[fields.name]), produced)
                 if fields.name in bound
-                else {ALL_FIELDS: ()}
+                else {ALL_FIELDS: None}
             )
         else:
             have = _forms(fields, produced)
@@ -328,12 +328,12 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
         elif inside := [n for n, o in objs.items() if o.ref and any(path.is_relative_to(p) for p in o.ref.paths)]:
             errors.append(f"{k}: {path} is inside input {inside[0]!r}; a plan does not write to its inputs")
         fields = {
-            f: ()
+            f: None
             for i, obj in bound.items()
             if type_of(st.inputs[i]).handler is not None
             for f in _expand(decl.reads[i], obj)
         }
-        written[path] = fields or {ALL_FIELDS: ()}
+        written[path] = fields or {ALL_FIELDS: None}
     return errors
 
 
@@ -344,14 +344,14 @@ def _listed(t: RegisteredType, ref: InputPaths, reads: tuple[Field, ...], pendin
     give before anything runs.
     """
     if t.handler is None:
-        return {ALL_FIELDS: ()}
+        return {ALL_FIELDS: None}
     existing = tuple(p for p in ref.paths if p.exists())
     out: Known = {}
     if existing:
         t.handler.select(files := t.cls(existing), reads)
         out = forms_by_field(t.handler.fields(files))
     for p in ref.paths:
-        out |= {} if p in existing else pending.get(p, {ALL_FIELDS: ()})  # a missing path is reported already
+        out |= {} if p in existing else pending.get(p, {ALL_FIELDS: None})  # a missing path is reported already
     return out
 
 
