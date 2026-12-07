@@ -3,7 +3,7 @@ from typing import Any
 import numpy as np
 import pytest
 import scipy.sparse as sp
-from toy import Bag, double
+from toy import Bag, BagPaths, double
 
 from annchain import PlanError, get_step, implementation, register_form, register_type, step
 from annchain._step import bind
@@ -59,6 +59,15 @@ def test_reading_fields_of_an_opaque_input_names_the_missing_registration():
     implementation(opaque, name="x", accepts={}, produces={})(lambda x, *, f: None)
     with pytest.raises(TypeError, match="int has no registered fields; is the package that registers it installed"):
         bind(opaque, {"f": ["a"]})
+
+
+def test_a_step_adds_no_fields_to_files():
+    @step("tests:to_files", default="x", writes={"source": [["a"]]})
+    def to_files(source: BagPaths): ...
+
+    implementation(to_files, name="x", accepts={}, produces={})(lambda source: None)
+    with pytest.raises(TypeError, match=r"writes names \['source'\], which are paths"):
+        bind(to_files, {})
 
 
 def test_a_new_output_of_a_fielded_type_lists_its_fields():

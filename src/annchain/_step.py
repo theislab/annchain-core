@@ -18,7 +18,7 @@
 A step's positional parameters are its data inputs, typed by their annotations; its keyword-only parameters are its
 parameters, and one annotated :class:`~annchain.OutputPath` is a path it writes. ``reads`` and ``writes`` list per input
 the fields it reads and adds; ``outputs`` are new objects: a class, ``(class, fields)``, or
-:class:`~annchain.fields.same_fields_as` an input. A field list holds parameter names (the value is a field, ``None``
+:class:`~annchain.fields.same_fields_as` an input, alone or after a class. A field list holds parameter names (the value is a field, ``None``
 for none, or for a parameter annotated ``list[Field]`` several), literal fields formatted with the parameters
 (``["varm", "{out[1]}"]``), or ``ALL_FIELDS``.
 """
@@ -37,7 +37,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any
 
-from annchain._types import FORMS, OutputPath, RegisteredType, type_of
+from annchain._types import FORMS, OutputPath, RegisteredType, is_paths, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
 from annchain.fields.utils import EVERY_MEMBER, field_is_under, field_is_under_any, format_field
 
@@ -106,6 +106,10 @@ class Step:
                         f"step {self.name!r}: {what} names {n!r}, but {type_of(out[n]).name} has no registered "
                         "fields; is the package that registers it installed?"
                     )
+        if paths := [n for n in self.writes if is_paths(out[n])]:
+            raise TypeError(
+                f"step {self.name!r}: writes names {paths}, which are paths; write files with an OutputPath"
+            )
         for o, (cls, e) in self.outputs.items():
             if isinstance(e, same_fields_as):
                 continue
@@ -210,11 +214,12 @@ def step(
         for o, d in (outputs or {}).items():
             if o in names:
                 raise TypeError(f"step {name!r}: output {o!r} is an input; add fields to an input with writes=")
-            if isinstance(d, same_fields_as) and d.name not in names:
-                raise TypeError(f"step {name!r}: output {o!r} is same_fields_as({d.name!r}), which is not an input")
-            outs[o] = (None, d) if isinstance(d, same_fields_as) else d if isinstance(d, tuple) else (d, None)
-            if outs[o][1] is not None and not isinstance(d, same_fields_as):
-                _check_entries(outs[o][1], f"step {name!r}: output {o!r}")
+            outs[o] = d if isinstance(d, tuple) else (None, d) if isinstance(d, same_fields_as) else (d, None)
+            if isinstance(e := outs[o][1], same_fields_as):
+                if e.name not in names:
+                    raise TypeError(f"step {name!r}: output {o!r} is same_fields_as({e.name!r}), which is not an input")
+            elif e is not None:
+                _check_entries(e, f"step {name!r}: output {o!r}")
         if stored is not None and len(outs) != 1:
             raise TypeError(f"step {name!r}: stored= describes the one new output of a step")
         if name in STEPS:  # a name is a key: running its definition again is refused too
@@ -382,7 +387,7 @@ def bind(
     }
     writes = {n: resolve(e, types[n].handler) for n, e in s.writes.items()}
     new = {
-        o: (s.inputs[e.name], e)
+        o: (s.inputs[e.name] if cls is None else cls, e)
         if isinstance(e, same_fields_as)
         else (cls, e if e is None else resolve(e, type_of(cls).handler))
         for o, (cls, e) in s.outputs.items()

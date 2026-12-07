@@ -104,7 +104,12 @@ def forms_of(value: Any) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class InputPaths:
-    """Paths bound to a step input; the step opens them. One path, or several read as one (a base and its stores)."""
+    """Paths bound to a step input; the step opens them. One path, or several read as one (a base and its stores).
+
+    A subclass registered with a field handler is a *path type*: its handler lists the fields the files hold from their
+    metadata, so the planner checks what a load reads as it checks an in-memory value. A step input annotated with it
+    takes plain ``InputPaths`` too, as a plan file gives them.
+    """
 
     paths: tuple[Path, ...]
 
@@ -118,6 +123,16 @@ class InputPaths:
         if len(self.paths) != 1:
             raise ValueError(f"{self} has several paths")
         return self.paths[0]
+
+
+def is_paths(cls: Any) -> bool:
+    """Whether ``cls`` is :class:`InputPaths` or a path type."""
+    return isinstance(cls, type) and issubclass(cls, InputPaths)
+
+
+def coerce_paths(t: RegisteredType, value: Any) -> Any:
+    """Plain :class:`InputPaths` given for path type ``t``, as ``t``; any other value as it is."""
+    return t.cls(value.paths) if type(value) is InputPaths and is_paths(t.cls) else value
 
 
 @dataclass(frozen=True)

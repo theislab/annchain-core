@@ -22,7 +22,7 @@ import yaml
 
 from annchain._run import call, input_problems
 from annchain._step import BoundStep, Step, _path, _plain, bind, get_step
-from annchain._types import InputPaths, OutputPath, RegisteredType, forms_of, type_of
+from annchain._types import InputPaths, OutputPath, RegisteredType, coerce_paths, forms_of, is_paths, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import field_is_under, field_is_under_any, fields_not_provided, format_field
 
@@ -159,8 +159,7 @@ class Plan:
     def __init__(self, inputs: Mapping[str, Any], steps, *, folder: str | Path | None = None) -> None:
         self.folder = Path.cwd() if folder is None else Path(folder).resolve()
         self.inputs = {
-            k: InputPaths(_path(p, folder) for p in v.paths) if isinstance(v, InputPaths) else v
-            for k, v in inputs.items()
+            k: type(v)(_path(p, folder) for p in v.paths) if isinstance(v, InputPaths) else v for k, v in inputs.items()
         }
         self.steps = [s if isinstance(s, PlanStep) else PlanStep.from_dict(s) for s in steps]
 
@@ -219,7 +218,7 @@ class Plan:
                     errors.append(
                         f"input {name!r}: {fields_not_provided} do not exist, and no earlier plan writes them"
                     )
-                objs[name] = _Obj(type_of(InputPaths), {ALL_FIELDS: ()}, src)
+                objs[name] = _Obj(type_of(type(src)), {ALL_FIELDS: ()}, src)
             else:
                 objs[name] = _in_memory(type_of(type(src)), src)
         written: dict[Path, Known] = {}
@@ -283,14 +282,20 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
             errors.append(f"input {inp!r}: no object {name!r} (have {sorted(objs)})")
             continue
         obj, want = objs[name], type_of(annotation)
-        if obj.value is not None and obj.type.handler is None and want.holds(obj.value):  # a list as list[Bag]
+        if obj.ref is not None and want.holds(ref := coerce_paths(want, obj.ref)):
+            try:
+                obj = _Obj(want, _listed(want, ref, pending), ref)
+            except Exception as e:  # noqa: BLE001  # the type's handler may raise anything: report it with the rest
+                errors.append(f"input {inp!r}: {name!r}: {e}")
+                continue
+        elif obj.value is not None and obj.type.handler is None and want.holds(obj.value):  # a list as list[Bag]
             obj = objs[name] = _in_memory(want, obj.value)
         if not (want.holds(obj.value) if obj.value is not None else _may_be(obj.type.cls, annotation)):
             hint = (
                 "; read it with a load step"
                 if obj.ref is not None
                 else "; give a path as InputPaths(...)"
-                if want.cls is InputPaths
+                if is_paths(want.cls)
                 else ""
             )
             errors.append(f"input {inp!r}: {name!r} is of type {obj.type.name}; the step takes {want.name}{hint}")
@@ -346,6 +351,17 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
         }
         written[path] = fields or {ALL_FIELDS: ()}
     return errors
+
+
+def _listed(t: RegisteredType, ref: InputPaths, pending: Mapping[Path, Known]) -> Known:
+    """The fields of files of type ``t``: of those that exist from its handler, of the rest from the plans writing them."""
+    if t.handler is None:
+        return {ALL_FIELDS: ()}
+    existing = tuple(p for p in ref.paths if p.exists())
+    out = {f: forms_of(el) for f, el in t.handler.fields(t.cls(existing)).items()} if existing else {}
+    for p in ref.paths:
+        out |= {} if p in existing else pending.get(p, {ALL_FIELDS: ()})  # a missing path is reported already
+    return out
 
 
 def _expand(reads: tuple[Field, ...], obj: _Obj) -> list[Field]:

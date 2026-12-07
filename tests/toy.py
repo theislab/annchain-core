@@ -11,7 +11,7 @@ from annchain import (
     register_type,
     step,
 )
-from annchain.fields import ALL_FIELDS, CollectionHandler, Field
+from annchain.fields import ALL_FIELDS, CollectionHandler, Field, same_fields_as
 from annchain.fields.utils import field_is_under_any
 
 
@@ -58,17 +58,39 @@ def _double(bag, *, src, out):
     bag[out] = bag[src] * 2
 
 
-def _stored(source, *, fields):
-    """A bag file's fields from its keys; each is read as numpy."""
-    return {tuple(k.split("/")): ("annchain:numpy",) for p in source.paths for k in json.loads(p.read_text())}
+class BagPaths(InputPaths):
+    """JSON files read as one bag."""
 
 
-@step("tests:load", default="json", outputs={"bag": (Bag, ["fields"])}, stored=_stored)
-def load(source: InputPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+class BagPathsFieldHandler:
+    """A bag file's fields, its keys; listing them reads the file, as the toy has no metadata."""
+
+    parse = BagFieldHandler.parse
+
+    def fields(self, paths):
+        return {tuple(k.split("/")): v for p in paths.paths for k, v in json.loads(p.read_text()).items()}
+
+    def select(self, paths, fields):
+        return paths
+
+    def put(self, paths, field, element):
+        raise TypeError("files are not changed in place")
+
+
+register_type(BagPaths, name="tests:bag-paths", handler=BagPathsFieldHandler())
+
+
+@step(
+    "tests:load",
+    default="json",
+    reads={"source": ["fields"]},
+    outputs={"bag": (Bag, same_fields_as("source"))},
+)
+def load(source: BagPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """A bag from JSON files, ``fields`` of them."""
 
 
-@implementation(load, name="json", accepts={}, produces={})
+@implementation(load, name="json", accepts={}, produces={"bag": {ALL_FIELDS: "annchain:numpy"}})
 def _load(source, *, fields):
     d = {tuple(k.split("/")): np.asarray(v) for p in source.paths for k, v in json.loads(p.read_text()).items()}
     return Bag({k: v for k, v in d.items() if field_is_under_any(k, fields)})

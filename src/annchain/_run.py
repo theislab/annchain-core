@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from annchain._step import BoundStep
-from annchain._types import OutputPath, forms_of, type_of
+from annchain._types import OutputPath, coerce_paths, forms_of, is_paths, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import (
     field_is_under,
@@ -58,6 +58,7 @@ def _forms_of(fields: Mapping[Field, Any]) -> dict[Field, tuple[str, ...]]:
 def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, OutputPath]) -> dict[str, Any]:
     """Run ``decl`` on ``values`` (input -> value), writing to ``targets``; returns the new outputs."""
     s = decl.step
+    values = {n: coerce_paths(type_of(a), values[n]) for n, a in s.inputs.items()}
     given: dict[str, Any] = {}
     before: dict[str, dict[Field, Any]] = {}
     problems: list[str] = []
@@ -71,13 +72,15 @@ def call(decl: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outpu
     for n, annotation in s.inputs.items():
         value, handler = values[n], type_of(annotation).handler
         given[n] = value if handler is None else handler.select(value, decl.reads[n])
-        if handler is not None:
-            before[n] = handler.fields(given[n])
+        if handler is not None:  # of files, their fields: a path type's select keeps every path
+            before[n] = {f: el for f, el in handler.fields(given[n]).items() if field_is_under_any(f, decl.reads[n])}
 
     result = decl.impl.fn(*given.values(), **(decl.params | dict(targets)))
 
     added: dict[str, dict[Field, Any]] = {}
     for n, old in before.items():
+        if is_paths(s.inputs[n]):  # files are not changed in place
+            continue
         now = type_of(s.inputs[n]).handler.fields(given[n])  # type: ignore[union-attr]
         writes = decl.writes.get(n, ())
         if removed := sorted(map(format_field, old.keys() - now.keys())):

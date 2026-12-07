@@ -19,6 +19,7 @@ from annchain import (
     PlanError,
     PlanStep,
     implementation,
+    register_type,
     step,
 )
 from annchain._cli import main
@@ -68,7 +69,7 @@ def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
         plan.check()
     lines = str(e.value).splitlines()
     assert lines[0].startswith("input 'gone':")
-    assert "output 'bag': ['[zz]'] are not stored" in lines[1]
+    assert "reads ['[zz]'] of 'raw', which no input or earlier step provides" in lines[1]
     assert "reads ['[q]'] of 'bag', which no input or earlier step provides" in lines[2]
     assert "would overwrite ['[a]'] of 'bag'" in lines[3]
     assert "'raw' is of type InputPaths; the step takes tests:bag; read it with a load step" in lines[4]
@@ -313,7 +314,7 @@ def _shout(word):
 def test_a_string_in_python_is_a_value_and_a_path_is_given_as_input_paths(stored):
     assert shout("world") == "WORLD"
     assert Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}]).run()["loud"] == "WORLD"
-    with pytest.raises(PlanError, match=r"is of type str; the step takes InputPaths; give a path as InputPaths"):
+    with pytest.raises(PlanError, match=r"is of type str; the step takes tests:bag-paths; give a path as InputPaths"):
         toy.load(str(stored))
     assert set(toy.load(InputPaths(stored))) == {("a",), ("m", "x")}
 
@@ -472,37 +473,37 @@ def test_a_target_holds_only_the_fields_written_even_of_an_object_seen_only_when
         Chain({"first": first, "later": later}).check()
 
 
-def _stored_pair(base, extra, *, fields):
-    return {k: forms for i in (base, extra) for k, forms in toy._stored(i, fields=fields).items()}
-
-
-@step("tests:load_pair", default="json", outputs={"bag": (Bag, ["fields"])}, stored=_stored_pair)
-def load_pair(base: InputPaths, extra: InputPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
-    """A bag from a base file and an extra one."""
-
-
-implementation(load_pair, name="json", accepts={}, produces={})(lambda base, extra, *, fields: Bag())
-
-
 def test_a_load_of_an_existing_and_a_pending_path_sees_both(stored, tmp_path):
-    first = Plan({"raw": InputPaths(stored)}, [load_step(), save_step(tmp_path / "a.json", [["a"]])])
-    pair = {"step": load_pair, "inputs": {"base": "base", "extra": "extra"}, "fields": [["m", "x"], ["a"]]}
-    later = Plan({"base": InputPaths(stored), "extra": InputPaths(tmp_path / "a.json")}, [pair])
-    Chain({"first": first, "later": later}).check()
+    first = Plan(
+        {"raw": InputPaths(stored)},
+        [load_step(), double_step(["a"], ["b"]), save_step(b := tmp_path / "b.json", [["b"]])],
+    )
+    both = {"both": InputPaths([stored, b])}
+    Chain({"first": first, "later": Plan(both, [load_step("both", fields=[["m", "x"], ["b"]])])}).check()
+    with pytest.raises(PlanError, match=r"plan 'later': step 1 .*reads \['\[c\]'\] of 'both'"):
+        Chain({"first": first, "later": Plan(both, [load_step("both", fields=[["c"]])])}).check()
 
 
 def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag, stored):
     def positive(p):
         assert p["n"] > 0, "n must be positive"
 
-    def broken(source, *, fields):
-        raise RuntimeError("cannot read the header")
+    class BrokenPaths(InputPaths):
+        pass
+
+    class BrokenFieldHandler(toy.BagPathsFieldHandler):
+        def fields(self, paths):
+            raise RuntimeError("cannot read the header")
+
+    register_type(BrokenPaths, name="tests:broken-paths", handler=BrokenFieldHandler())
 
     @step("tests:checked", default="x", reads={"bag": [["a"]]}, check=positive)
     def checked(bag: Bag, *, n: int): ...
 
-    @step("tests:load_broken", default="x", outputs={"bag": (Bag, ["fields"])}, stored=broken)
-    def load_broken(source: InputPaths, *, fields: list[Field] = [ALL_FIELDS]): ...  # noqa: B006
+    @step(
+        "tests:load_broken", default="x", reads={"source": ["fields"]}, outputs={"bag": (Bag, same_fields_as("source"))}
+    )
+    def load_broken(source: BrokenPaths, *, fields: list[Field] = [ALL_FIELDS]): ...  # noqa: B006
 
     implementation(checked, name="x", accepts={}, produces={})(lambda bag, *, n: None)
     implementation(load_broken, name="x", accepts={}, produces={})(lambda source, *, fields: Bag())
