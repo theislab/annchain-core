@@ -27,7 +27,6 @@ new_type.md
 :maxdepth: 1
 
 api.md
-anndata.md
 spec.md
 ```
 

@@ -16,8 +16,8 @@ fast-array-utils and dask. Where this document leaves something to those librari
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Section 9.2 is not normative.
 Appendix A lists the choices this draft makes.
 
-What this document says about AnnData binds the `annchain-extra` package, not annchain; annchain itself knows no
-AnnData.
+annchain knows no AnnData. AnnData appears here in examples; its fields, load and write are the `annchain-extra`
+package’s, documented in its README.
 
 ## 2. Terms
 
@@ -99,15 +99,6 @@ Three things describe what a step gets, at two levels:
   member cannot be addressed, and a write adds the field to every member. A field read of an empty collection MUST be
   refused. A step on a collection gets the whole collection; the engine never runs a step once per member, and a step
   taking the member type refuses a collection. An error about a missing field names the member.
-- **AnnData** (`annchain-extra`): a field is a JSON list `[slot, key]`, `slot` one of `obs`, `var`,
-  `obsm`, `varm`, `obsp`, `varp`, `layers`, `uns`, and `key` a non-empty string, or `null` with `layers` only,
-  meaning X. `[slot]` is every field of that slot, and `[]` the whole AnnData. A field MUST be a list (a tuple in Python too); a string such as
-  `"obsm.pca"` or an `anndata.acc` reference MUST be refused.
-- An **array element** is an AnnData element that is an array (numpy, scipy sparse, dask, zarr, a sparse dataset):
-  X, a layer, or an `obsm`, `varm`, `obsp` or `varp` entry. Every other element (`obs` and `var` columns, `uns`
-  entries, DataFrames under `obsm`) is a **metadata element**.
-- A mask is an `obs` or `var` field of numpy dtype `bool`. The implementation taking it MUST refuse anything else,
-  pandas' nullable `boolean` included (`annchain-extra`'s `mask` helper does). The planner does not check it.
 
 ### 3.3 Forms
 
@@ -118,8 +109,7 @@ Three things describe what a step gets, at two levels:
   "annchain:scipy-csr")}}`. An unknown ID MUST be refused when the step is bound.
 - Built-in forms: `annchain:numpy`, `annchain:scipy-csr`, `annchain:scipy-csc` (matrix or array) in memory;
   `annchain:dask-numpy`, `annchain:dask-scipy-csr`, `annchain:dask-scipy-csc`, dask arrays of numpy, CSR or CSC
-  blocks; `annchain:zarr-array`. `annchain-extra` adds `anndata:csr-dataset` and `anndata:csc-dataset`, anndata's
-  backed sparse datasets.
+  blocks; `annchain:zarr-array`. A package registering a type adds its own, such as `anndata:csr-dataset`.
 - Forms are checked per field: an implementation's forms for a field apply to every element under it. Where forms
   are given both for a field and for one under it, an element under both must match both.
 
@@ -135,8 +125,6 @@ The engine knows no storage format: how a path is read or written is a step’s.
   write to its inputs.
 - The engine MUST stage each target next to its path and publish it only once the plan's last step has succeeded
   (§8.6).
-
-How AnnData is stored, and what its load and write steps read and write: see the [AnnData page](anndata.md).
 
 ## 5. Steps
 
@@ -293,8 +281,6 @@ A load step’s (§2) input is a path type (§3.1), and its new output `same_fie
 - The load's parameters decide the forms: its implementation's `produces` maps how each field is stored to the form
   it is read in, and the planner checks those against later readers (§6.3), choosing nothing for them. A lazy reader
   MAY read its source more than once.
-- `anndata:load` reads each field into memory, lazily as a dask array, or left on disk, per its `lazy` and
-  `backed` parameters: see the [AnnData page](anndata.md).
 
 ### 6.3 Forms at handoff
 
@@ -326,7 +312,6 @@ A load step’s (§2) input is a path type (§3.1), and its new output `same_fie
   convert elements on the way.
 - Write steps run in plan order like any other step; a lazy field is computed when a write step writes it, so its
   sources MUST stay readable until then.
-- `anndata:write`: see the [AnnData page](anndata.md).
 
 ## 7. Conversions
 
@@ -420,7 +405,7 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
   package can add implementations to another package's step.
 - The planner MUST refuse an unknown implementation and check forms where they are known (§6.3); the engine MUST check
   the forms it finds when each step runs. [Typed implementations](typed_implementations.md) shows the forms and checks.
-- Given the same inputs in the same form, an implementation MUST return, for every array element it writes, the
+- Given the same inputs in the same form, an implementation MUST return, for every array it writes, the
   same element type (dense or sparse, its format) and dtype as the step's other implementations, and values within a tolerance the
   step documents per field (for PCA: each component equal up to sign, within a stated rtol and atol). A step with
   several implementations MUST have a test that runs every installed one on the same inputs and checks this.

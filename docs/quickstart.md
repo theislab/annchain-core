@@ -107,7 +107,7 @@ implementation, and the fields it reads and writes, per input.
 
 A load tells the planner, from metadata alone, which fields its output has and in which form, so each reader is checked
 before anything runs. For what `anndata:load` reads and how (`lazy: [[layers, null]]` for a PCA that streams X), see the
-[AnnData page](anndata.md).
+[annchain-extra](https://github.com/theislab/annchain-extra#bases-and-stores) README.
 
 ## Load a base and its stores
 

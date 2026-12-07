@@ -87,7 +87,7 @@ each field’s forms with what every later step accepts for it, before any data 
 
 `anndata:load` reads each field into memory unless its `lazy` list names it (a dask array) or its
 `backed` list does (left on disk); which fields can be read which way is in the
-[AnnData page](anndata.md). This plan loads X lazily, as a dask
+[annchain-extra](https://github.com/theislab/annchain-extra#bases-and-stores) README. This plan loads X lazily, as a dask
 array of CSR blocks, and runs the `dask` implementation:
 
 ```yaml
