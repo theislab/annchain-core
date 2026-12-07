@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import sys
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -44,7 +45,7 @@ def test_load_steps_and_save_a_target(stored, tmp_path):
     state = Plan(
         {"raw": InputPaths(stored)},
         [load_step(fields=[["a"]]), double_step(["a"], ["b"]), save_step(out := tmp_path / "out.json", [["b"]])],
-    ).run()
+    ).run(keep=["bag"])
     assert read(out) == {"b": [2.0, 4.0, 6.0]}
     assert set(state["bag"]) == {("a",), ("b",)}
 
@@ -548,3 +549,30 @@ def test_a_written_plan_names_every_implementation_and_parameter(stored, tmp_pat
     odd = Plan({"raw": InputPaths(stored)}, [load_step(), {"step": odd_default, "inputs": {"bag": "bag"}}])
     with pytest.raises(ValueError, match="tests:odd_default: the default of how, <object .*>, cannot be written"):
         odd.to_dict()
+
+
+def test_a_plan_keeps_what_is_asked_and_frees_each_object_after_its_last_reader():
+    made = []
+
+    @step("tests:make_bag", default="x", outputs={"bag": (Bag, [ALL_FIELDS])})
+    def make_bag(): ...
+
+    @step("tests:alive", default="x", outputs={"n": int})
+    def alive(copy: Bag): ...
+
+    def make():
+        made.append(weakref.ref(b := Bag({("a",): np.ones(2)})))
+        return b
+
+    implementation(make_bag, name="x", accepts={}, produces={})(make)
+    implementation(alive, name="x", accepts={}, produces={})(lambda copy: sum(r() is not None for r in made))
+    steps = [
+        {"step": make_bag},
+        {"step": copy_read, "inputs": {"bag": "bag"}},
+        {"step": alive, "inputs": {"copy": "copy"}},
+    ]
+    assert Plan({}, steps).run() == {"n": 0}  # the last step's outputs; bag is gone once copied
+    kept = Plan({}, steps).run(keep=["bag", "n"])
+    assert set(kept) == {"bag", "n"} and kept["n"] == 1
+    with pytest.raises(ValueError, match=r"keeps \['nope'\], which the plan does not have"):
+        Plan({}, steps).run(keep=["nope"])

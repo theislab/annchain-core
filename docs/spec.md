@@ -303,9 +303,9 @@ A load step (§2) MAY have a `stored` hook (§5.1).
 
 ### 6.4 Lifetime and memory
 
-- An object loaded or made in a plan stays in memory until the plan ends. The engine MUST NOT keep a plan's objects
-  after it ends: `Plan.run` returns them to its caller, and a chain drops each plan's objects before the next, so each
-  plan boundary frees what nothing else holds.
+- An object loaded or made in a plan stays in memory until the last step that reads it, then the engine drops it,
+  unless the run keeps it. `Plan.run(keep=...)` returns the objects named, by default those the last step makes; a
+  chain keeps none. The engine holds nothing after a plan ends, so what nothing else holds is freed as the plan runs.
 - A plan's peak memory is about what it loads, plus what its steps add, plus the largest step's working memory. The
   engine does not bound it; the chain's author bounds it by placing plan boundaries and by loading fields lazily or
   backed for implementations that accept those forms.
