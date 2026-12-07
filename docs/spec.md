@@ -78,10 +78,11 @@ Three things describe what a step gets, at two levels:
   protocol does no I/O: loading and writing are steps.
 
 - A **path type** is a subclass of `InputPaths` registered with a handler, such as `annchain-extra`'s `AnnDataPaths`.
-  Its `fields(paths)` lists the fields the files hold, each element telling by its forms how the field is stored,
-  from metadata only; it raises on files that cannot be read as one value (for AnnData, a store of another shape than
+  Its `fields(paths)` lists the fields the files hold, each element saying how the field is stored, from metadata
+  only; it raises on files that cannot be read as one value (for AnnData, a store of another shape than
   its base, or a field in two stores). Its `select(paths, fields)` returns the paths, and raises on a read the files
-  cannot give (a whole AnnData with `.raw`); its `put` MUST raise, and a step MUST NOT write fields to a path input. An
+  cannot give (a whole AnnData with `.raw`). Its handler is read-only, with no `put`. Files have no forms: an
+  `accepts` entry for a path input MUST be refused, and a `produces` callable is given the elements instead. An
   input annotated with a path type takes plain `InputPaths`, as a plan file gives them, as that type.
 
 - A class registered without `handler`, or not registered, is opaque: a step gets the value whole, and forms apply to
@@ -199,7 +200,7 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   (`{"runs": RUNS}`), as one form ID or a tuple of them. A string key is a field parameter's name, any other key a
   field in the type's notation. The whole mapping, and not one input's entry, MAY be a callable taking the
   bound parameters and returning it. A whole `produces` callable also takes the inputs' forms, `{input: {field read:
-  forms}}`, forms `None` where not known, so what an implementation makes MAY follow what it is given (a selection
+  forms}}` (of a path input, its elements), forms `None` where not known, so what an implementation makes MAY follow what it is given (a selection
   holds its input's fields read into memory); the planner calls it once every input of the step is bound, with the
   fields it lists, and the engine again on the values. When the step is bound, these MUST be refused: an unknown input or output; a field
   outside the step's reads, writes or new output's fields (a `same_fields_as` output has the fields read of its

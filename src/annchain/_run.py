@@ -73,13 +73,15 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
     given: dict[str, Any] = {}
     before: dict[str, dict[Field, Any]] = {}
     problems: list[str] = []
-    forms: dict[str, Forms] = {}
+    forms: dict[str, Mapping[Field, Any]] = {}  # of a path input, its elements
     for n, annotation in s.inputs.items():
         value, t = values[n], type_of(annotation)
         if not t.holds(value):
             raise TypeError(f"{bound.label}: input {n!r} takes {t.name}, got {type(value).__name__}")
-        forms[n] = forms_by_field(fields_of(t, value))
-        problems += input_problems(bound, n, n, forms[n])
+        fields = fields_of(t, value)
+        files = is_paths(t.cls)  # have no forms: the implementation is told how they hold each field
+        forms[n] = fields if files else forms_by_field(fields)
+        problems += input_problems(bound, n, n, dict.fromkeys(fields) if files else forms[n])
     if problems:
         raise ValueError(f"{bound.label}: {'; '.join(problems)}")
     bound = bound.with_input_forms(forms)

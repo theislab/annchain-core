@@ -283,7 +283,8 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
     if clash := sorted(set(outs) & set(objs)):
         errors.append(f"new objects {clash} would reuse names in use")
     given: dict[str, _Obj] = {}
-    forms: dict[str, dict[Field, tuple[str, ...] | None]] = {}
+    forms: dict[str, dict[Field, Any]] = {}  # of a path input, how its files hold each field
+    stored: dict[str, dict[Field, Any]] = {}
     for inp, annotation in st.inputs.items():
         name = s.inputs.get(inp)
         if name is None:
@@ -295,7 +296,8 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
         obj, want = objs[name], type_of(annotation)
         if obj.ref is not None and want.holds(ref := coerce_paths(want, obj.ref)):
             try:
-                obj = _Obj(want, _listed(want, ref, bound.reads[inp], pending), ref)
+                known, stored[inp] = _listed(want, ref, bound.reads[inp], pending)
+                obj = _Obj(want, known, ref)
             except Exception as e:  # noqa: BLE001  # the type's handler may raise anything: report it with the rest
                 errors.append(f"input {inp!r}: {name!r}: {e}")
                 continue
@@ -317,7 +319,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
         else:
             seen = dict(obj.known.fields)
         errors += input_problems(bound, inp, name, seen, obj.known.unlisted if want.handler is not None else ())
-        forms[inp] = seen
+        forms[inp] = seen | stored.get(inp, {})
     if len(forms) == len(st.inputs):
         try:
             bound = bound.with_input_forms(forms)
@@ -360,22 +362,25 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
     return errors
 
 
-def _listed(t: RegisteredType, ref: InputPaths, reads: tuple[Field, ...], pending: Mapping[Path, Known]) -> Known:
+def _listed(
+    t: RegisteredType, ref: InputPaths, reads: tuple[Field, ...], pending: Mapping[Path, Known]
+) -> tuple[Known, dict[Field, Any]]:
     """The fields of files of type ``t``: of those that exist from its handler, of the rest from the plans writing them.
 
-    The handler also selects ``reads`` of the files that exist, which reads no data, so it refuses a read they cannot
-    give before anything runs.
+    Also how the files that exist hold each field: the handler's elements. Files have no forms. The handler also
+    selects ``reads`` of them, which reads no data, so it refuses a read they cannot give before anything runs.
     """
     if t.handler is None:
-        return Known({ALL_FIELDS: None})
+        return Known({ALL_FIELDS: None}), {}
     existing = tuple(p for p in ref.paths if p.exists())
-    out = Known({})
+    out, elements = Known({}), {}
     if existing:
         t.handler.select(files := t.cls(existing), reads)
-        out = Known(forms_by_field(t.handler.fields(files)))
+        elements = t.handler.fields(files)
+        out = Known(dict.fromkeys(elements))
     for k in (pending.get(p, UNKNOWN) for p in ref.paths if p not in existing):  # a missing path is reported already
         out = Known(out.fields | k.fields, out.unlisted | k.unlisted)
-    return out
+    return out, elements
 
 
 def _read_yaml(path: str | Path) -> dict:

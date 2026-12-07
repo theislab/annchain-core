@@ -382,6 +382,18 @@ def test_what_the_planner_cannot_see_is_checked_when_the_step_runs(stored):
         plan.run()
 
 
+def test_a_load_is_told_how_its_files_hold_each_field_not_their_forms(stored):
+    told = []
+    implementation(toy.load, name="told", accepts={}, produces=lambda p, inputs: told.append(inputs["source"]) or {})(
+        toy._load
+    )
+    Plan({"raw": InputPaths(stored)}, [load_step(impl="told")]).run()
+    assert told == [{("a",): [1.0, 2.0, 3.0], ("m", "x"): [1.0, 1.0, 1.0]}] * 2  # the planner's, then the run's
+    implementation(toy.load, name="picky", accepts={"source": "annchain:numpy"}, produces={})(toy._load)
+    with pytest.raises(PlanError, match=r"accepts 'source', paths, which have no forms"):
+        Plan({"raw": InputPaths(stored)}, [load_step(impl="picky")]).check()
+
+
 def test_a_produces_callable_is_not_called_while_its_input_fields_are_unknown(stored, tmp_path):
     by_key = lambda p, inputs: {"bag": {(f[0],): "annchain:numpy" for f in inputs["source"]}}
     implementation(toy.load, name="by_key", accepts={}, produces=by_key)(toy._load)

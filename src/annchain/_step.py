@@ -37,7 +37,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any
 
-from annchain._types import FORMS, OutputPath, RegisteredType, load_entry_points, type_of
+from annchain._types import FORMS, OutputPath, RegisteredType, is_paths, load_entry_points, type_of
 from annchain.fields import ALL_FIELDS, Field, ReadOnlyFieldHandler, same_fields_as
 from annchain.fields.utils import EVERY_MEMBER, field_is_under, field_is_under_any, fields_under, format_field
 
@@ -299,8 +299,11 @@ class BoundStep:
     """Empty while the implementation's ``produces`` waits for the inputs' forms: see :meth:`with_input_forms`."""
     _produce: Callable[[Mapping[str, Any]], dict[str, dict[Field, tuple[str, ...]]]] = field(repr=False, compare=False)
 
-    def with_input_forms(self, inputs: Mapping[str, Mapping[Field, tuple[str, ...] | None]]) -> BoundStep:
-        """The step with what it produces for inputs of these forms (input -> field -> forms, ``None`` unknown)."""
+    def with_input_forms(self, inputs: Mapping[str, Mapping[Field, Any]]) -> BoundStep:
+        """The step with what it produces for inputs of these forms (input -> field -> forms, ``None`` unknown).
+
+        Of a path input, each field's element instead, such as how it is stored: files have no forms.
+        """
         if not callable(self.impl.produces):
             return self
         return replace(
@@ -459,8 +462,13 @@ def bind(
                     raise ValueError(f"{label}: {direction} no form for {port!r}.{format_field(k)}; its keys disagree")
         return out
 
+    accepted = chosen.accepts(params) if callable(chosen.accepts) else chosen.accepts
+    if paths := [n for n in accepted if n in types and is_paths(types[n].cls)] if isinstance(accepted, Mapping) else []:
+        raise TypeError(
+            f"{label}: accepts {paths[0]!r}, paths, which have no forms; produces is told how they hold fields"
+        )
     accepts = bind(
-        chosen.accepts(params) if callable(chosen.accepts) else chosen.accepts,
+        accepted,
         {n: (t.handler, reads[n]) for n, t in types.items()},
         "accepts",
     )
