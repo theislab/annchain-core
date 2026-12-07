@@ -99,7 +99,7 @@ steps:
 With `impl: scipy` instead, the plan is refused before anything is read:
 
 ```text
-step 2 (example:add_filtered/scipy): input 'adata': 'adata'[layers, null] is ('annchain:dask-scipy-csr',), expected ('annchain:scipy-csr',)
+step 2 (example:add_filtered/scipy): input 'adata': 'adata'[layers, null] is annchain:dask-scipy-csr, expected ('annchain:scipy-csr',)
 ```
 
 With `backed: [[layers, null]]` both implementations are refused, since neither accepts `anndata:csr-dataset`. A
