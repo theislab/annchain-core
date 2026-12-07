@@ -426,8 +426,8 @@ def test_a_same_fields_output_has_the_fields_read(bag):
         (["chain"], r"^give a chain file \(-f\) or inline steps after 'then'$"),
         (["chain", "--plan", "p", "then", "tests:load"], r"--plan and --target choose in a chain file"),
         (["chain", "--target", "a=b", "then", "tests:load"], r"--plan and --target choose in a chain file"),
-        (["decl", "nosuch:step"], r"no step 'nosuch:step'"),
-        (["decl", "tests:double", "--set", "src=[a]"], r"needs the parameters \['out'\]"),
+        (["bind", "nosuch:step"], r"no step 'nosuch:step'"),
+        (["bind", "tests:double", "--set", "src=[a]"], r"needs the parameters \['out'\]"),
     ],
 )
 def test_the_cli_says_what_is_wrong(argv, message):

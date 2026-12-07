@@ -222,7 +222,7 @@ plans:
 ## 7. Command line and Python
 
 ```text
-annchain decl STEP [--impl NAME] --set KEY=VALUE ...   what a step reads and writes, as JSON
+annchain bind STEP [--impl NAME] --set KEY=VALUE ...   what a step reads and writes, as JSON
 annchain check chain.yml                               the planner
 annchain chain -f chain.yml [--plan NAME]              run a chain, plan by plan (or one plan); each plan in memory
 annchain chain --input NAME=PATH then STEP ... then    an inline plan

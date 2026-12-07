@@ -68,19 +68,19 @@ class PlanStep:
         The file then runs the same once other implementations or defaults appear. Target paths, relative to
         ``folder``, are written by ``where``.
         """
-        decl = bind(self.step, self.params, self.impl, folder=folder)
-        s = decl.step
-        for what, fn in (("step", s.fn), ("implementation", decl.impl.fn)):
+        bound = bind(self.step, self.params, self.impl, folder=folder)
+        s = bound.step
+        for what, fn in (("step", s.fn), ("implementation", bound.impl.fn)):
             if fn.__module__ == "__main__":
                 raise ValueError(
-                    f"{what} {decl.label!r} is defined in __main__; a plan using it cannot rerun elsewhere"
+                    f"{what} {bound.label!r} is defined in __main__; a plan using it cannot rerun elsewhere"
                 )
         out: dict[str, Any] = {"step": self.name, "inputs": self.inputs}
         out |= {"outputs": self.outputs} if self.outputs else {}
-        out["impl"] = decl.impl.name
+        out["impl"] = bound.impl.name
         for p in s._params:
-            if p.name in decl.targets:
-                out[p.name] = where(decl.targets[p.name])
+            if p.name in bound.targets:
+                out[p.name] = where(bound.targets[p.name])
             elif p.name in self.params:
                 out[p.name] = _plain(self.params[p.name])
             else:
@@ -192,10 +192,10 @@ class Plan:
 
         Raises :class:`PlanError` listing every problem, else returns the bound steps.
         """
-        decls, errors, _ = self._simulate({})
+        bound_steps, errors, _ = self._simulate({})
         if errors:
             raise PlanError("\n".join(errors))
-        return decls
+        return bound_steps
 
     def _simulate(self, pending: Mapping[Path, Known]) -> tuple[list[BoundStep], list[str], dict[Path, Known]]:
         """Walk the plan on what is known of its inputs.
@@ -213,16 +213,16 @@ class Plan:
             else:
                 objs[name] = _in_memory(type_of(type(src)), src)
         written: dict[Path, Known] = {}
-        decls = []
+        bound_steps = []
         for i, s in enumerate(self.steps, 1):
             try:
-                decl = bind(s.step, s.params, s.impl, folder=self.folder)
+                bound = bind(s.step, s.params, s.impl, folder=self.folder)
             except Exception as e:  # noqa: BLE001  # a check hook may raise anything: report it with the rest
                 errors.append(f"step {i} ({s.name}): {e}")
                 continue
-            decls.append(decl)
-            errors += [f"step {i} ({decl.label}): {e}" for e in _check_step(s, decl, objs, pending, written)]
-        return decls, errors, written
+            bound_steps.append(bound)
+            errors += [f"step {i} ({bound.label}): {e}" for e in _check_step(s, bound, objs, pending, written)]
+        return bound_steps, errors, written
 
     def run(self) -> dict[str, Any]:
         """Check, then run every step in memory and publish the targets.
@@ -231,14 +231,14 @@ class Plan:
         what nothing else holds is freed as the plan runs. In-memory inputs get
         the fields steps add, as a step called directly adds them; pass copies to keep the originals.
         """
-        decls = self.check()
+        bound_steps = self.check()
         last = {name: i for i, s in enumerate(self.steps) for name in s.inputs.values()}
         state, new = dict(self.inputs), {}
         with _staging() as stage:
-            for i, (s, decl) in enumerate(zip(self.steps, decls, strict=True)):
-                targets = {k: OutputPath(stage(p)) for k, p in decl.targets.items()}
-                values = {inp: state[s.inputs[inp]] for inp in decl.step.inputs}
-                new = {s.outputs.get(o, o): v for o, v in call(decl, values, targets).items()}
+            for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
+                targets = {k: OutputPath(stage(p)) for k, p in bound.targets.items()}
+                values = {inp: state[s.inputs[inp]] for inp in bound.step.inputs}
+                new = {s.outputs.get(o, o): v for o, v in call(bound, values, targets).items()}
                 state.update(new)
                 del values
                 for name in [n for n in state if last.get(n, -1) <= i]:
@@ -246,21 +246,21 @@ class Plan:
         return new
 
 
-def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, written) -> list[str]:
-    st, errors = decl.step, []
+def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, written) -> list[str]:
+    st, errors = bound.step, []
     if extra := set(s.inputs) - set(st.inputs):
         errors.append(f"has no inputs {sorted(extra)}; its inputs are {list(st.inputs)}")
-    if extra := set(s.outputs) - set(decl.outputs):
-        errors.append(f"has no new outputs {sorted(extra)}; they are {list(decl.outputs)}")
+    if extra := set(s.outputs) - set(bound.outputs):
+        errors.append(f"has no new outputs {sorted(extra)}; they are {list(bound.outputs)}")
     names = [s.inputs[i] for i in st.inputs if i in s.inputs]
     if len(set(names)) != len(names):
         errors.append("binds one object to two of its inputs")
-    outs = [s.outputs.get(o, o) for o in decl.outputs]
+    outs = [s.outputs.get(o, o) for o in bound.outputs]
     if len(set(outs)) != len(outs):
         errors.append("binds two outputs to one object")
     if clash := sorted(set(outs) & set(objs)):
         errors.append(f"new objects {clash} would reuse names in use")
-    bound: dict[str, _Obj] = {}
+    given: dict[str, _Obj] = {}
     forms: dict[str, dict[Field, tuple[str, ...] | None]] = {}
     for inp, annotation in st.inputs.items():
         name = s.inputs.get(inp)
@@ -273,7 +273,7 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
         obj, want = objs[name], type_of(annotation)
         if obj.ref is not None and want.holds(ref := coerce_paths(want, obj.ref)):
             try:
-                obj = _Obj(want, _listed(want, ref, decl.reads[inp], pending), ref)
+                obj = _Obj(want, _listed(want, ref, bound.reads[inp], pending), ref)
             except Exception as e:  # noqa: BLE001  # the type's handler may raise anything: report it with the rest
                 errors.append(f"input {inp!r}: {name!r}: {e}")
                 continue
@@ -289,36 +289,36 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
             )
             errors.append(f"input {inp!r}: {name!r} is of type {obj.type.name}; the step takes {want.name}{hint}")
             continue
-        bound[inp] = obj
+        given[inp] = obj
         if want.handler is None and obj.type.handler is not None:  # a fielded value taken whole
             seen = {ALL_FIELDS: forms_of(obj.value) if obj.value is not None else None}
         else:
             seen = dict(obj.fields)
-        errors += input_problems(decl, inp, name, seen)
+        errors += input_problems(bound, inp, name, seen)
         forms[inp] = seen
     if len(forms) == len(st.inputs):
         try:
-            decl = decl.with_input_forms(forms)
+            bound = bound.with_input_forms(forms)
         except Exception as e:  # noqa: BLE001  # the implementation's own code: report it with the rest
             errors.append(str(e))
-    for o, (cls, fields) in decl.outputs.items():
-        t, produced = type_of(cls), decl.produces.get(o, {})
+    for o, (cls, fields) in bound.outputs.items():
+        t, produced = type_of(cls), bound.produces.get(o, {})
         if t.handler is None:
             have = _forms([ALL_FIELDS], produced)
         elif isinstance(fields, same_fields_as):
             have = (
-                _forms(_expand(decl.reads[fields.name], bound[fields.name]), produced)
-                if fields.name in bound
+                _forms(_expand(bound.reads[fields.name], given[fields.name]), produced)
+                if fields.name in given
                 else {ALL_FIELDS: None}
             )
         else:
             have = _forms(fields, produced)
         objs[s.outputs.get(o, o)] = _Obj(t, have)
-    for inp, ws in decl.writes.items():
-        if inp in bound:
-            bound[inp].fields |= _forms(ws, decl.produces.get(inp, {}))
+    for inp, ws in bound.writes.items():
+        if inp in given:
+            given[inp].fields |= _forms(ws, bound.produces.get(inp, {}))
 
-    for k, path in decl.targets.items():
+    for k, path in bound.targets.items():
         if _taken(path):
             errors.append(f"{k}: {path} exists; targets are written once")
         elif path in pending or path in written:
@@ -329,9 +329,9 @@ def _check_step(s: PlanStep, decl: BoundStep, objs: dict[str, _Obj], pending, wr
             errors.append(f"{k}: {path} is inside input {inside[0]!r}; a plan does not write to its inputs")
         fields = {
             f: None
-            for i, obj in bound.items()
+            for i, obj in given.items()
             if type_of(st.inputs[i]).handler is not None
-            for f in _expand(decl.reads[i], obj)
+            for f in _expand(bound.reads[i], obj)
         }
         written[path] = fields or {ALL_FIELDS: None}
     return errors
@@ -457,10 +457,10 @@ class Chain:
         out: dict[str, list[BoundStep]] = {}
         pending: dict[Path, Known] = {}
         for name, plan in self.plans.items():
-            decls, problems, written = plan._simulate(pending)
+            bound_steps, problems, written = plan._simulate(pending)
             errors += [f"plan {name!r}: {e}" for e in problems]
             pending |= written
-            out[name] = decls
+            out[name] = bound_steps
         if errors:
             raise PlanError("\n".join(errors))
         return out

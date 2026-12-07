@@ -267,7 +267,7 @@ steps:
 
 ```bash
 annchain list
-annchain decl mysteps:add_detected --set out='[obs, n_detected]'
+annchain bind mysteps:add_detected --set out='[obs, n_detected]'
 annchain chain -f detected.yml
 ```
 

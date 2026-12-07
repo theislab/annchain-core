@@ -1,6 +1,6 @@
 """``annchain``: chains from a shell or a workflow engine.
 
-  annchain decl STEP [--impl NAME] [--set KEY=VALUE ...]
+  annchain bind STEP [--impl NAME] [--set KEY=VALUE ...]
   annchain check CHAIN.yml
   annchain chain -f CHAIN.yml [--plan PLAN] [--input NAME=PATH ...] [--target PATH=PATH ...]
   annchain chain --input NAME=PATH ... then STEP KEY=VALUE ... then STEP ...
@@ -49,8 +49,8 @@ def _inline(tokens: list[str]) -> list[PlanStep]:
         name, *kv = segment
         inputs = set(get_step(name).inputs)
         pairs = {k: yaml.safe_load(v) for k, v in _pairs(kv, name).items()}
-        bound = {k: v for k, v in pairs.items() if k in inputs}
-        steps.append(PlanStep(name, inputs=bound, **{k: v for k, v in pairs.items() if k not in inputs}))
+        given = {k: v for k, v in pairs.items() if k in inputs}
+        steps.append(PlanStep(name, inputs=given, **{k: v for k, v in pairs.items() if k not in inputs}))
         segment = []
     return steps
 
@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> None:
         prog="annchain", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("decl", help="what a step reads and writes with these parameters, as JSON")
+    p = sub.add_parser("bind", help="what a step reads and writes with these parameters, as JSON")
     p.add_argument("step")
     p.add_argument("--impl")
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
@@ -80,16 +80,16 @@ def main(argv: list[str] | None = None) -> None:
     a = parser.parse_args(argv)
 
     try:
-        if a.command == "decl":
+        if a.command == "bind":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
             try:
-                decl = bind(a.step, params, a.impl)
+                bound = bind(a.step, params, a.impl)
             except (KeyError, TypeError, ValueError) as e:
                 raise SystemExit(e.args[0] if e.args else str(e)) from None
-            print(json.dumps(decl.to_json(), indent=2))
+            print(json.dumps(bound.to_json(), indent=2))
         elif a.command == "check":
-            for plan_name, decls in Chain.load(a.chain).check().items():
-                for d in decls:
+            for plan_name, bound_steps in Chain.load(a.chain).check().items():
+                for d in bound_steps:
                     out = d.to_json()
                     print(
                         json.dumps({"plan": plan_name, "step": d.label, "reads": out["reads"], "writes": out["writes"]})

@@ -168,10 +168,10 @@ def test_declaration_resolves_parameters_and_templates():
     def templates(bag: Bag, *, out): ...
 
     implementation(templates, name="x", accepts={}, produces={})(lambda bag, *, out: None)
-    decl = bind(templates, {"out": ["pca"]})
-    assert decl.reads == {"bag": (ALL_FIELDS,)}
-    assert decl.writes == {"bag": (("pca",), ("pca", "info"))}
-    assert decl.to_json()["writes"] == {"bag": [["pca"], ["pca", "info"]]}
+    bound = bind(templates, {"out": ["pca"]})
+    assert bound.reads == {"bag": (ALL_FIELDS,)}
+    assert bound.writes == {"bag": (("pca",), ("pca", "info"))}
+    assert bound.to_json()["writes"] == {"bag": [["pca"], ["pca", "info"]]}
     with pytest.raises(TypeError, match="needs the parameters"):
         bind(templates, {})
     with pytest.raises(TypeError, match="takes no parameter"):
