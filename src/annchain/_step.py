@@ -37,7 +37,7 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any
 
-from annchain._types import FORMS, OutputPath, RegisteredType, _origin, type_of
+from annchain._types import FORMS, OutputPath, RegisteredType, type_of
 from annchain.fields import ALL_FIELDS, Field, FieldHandler, same_fields_as
 from annchain.fields.utils import EVERY_MEMBER, field_is_under, field_is_under_any, format_field
 
@@ -213,13 +213,10 @@ def step(
             outs[o] = (None, d) if isinstance(d, same_fields_as) else d if isinstance(d, tuple) else (d, None)
         if stored is not None and len(outs) != 1:
             raise TypeError(f"step {name!r}: stored= describes the one new output of a step")
-        if name in STEPS:
+        if name in STEPS:  # a name is a key: running its definition again is refused too
             old = STEPS[name].fn
-            if _origin(old) != _origin(fn):
-                raise ValueError(f"step {name!r} is already registered by {old.__module__}.{old.__qualname__}")
+            raise ValueError(f"step {name!r} is already registered by {old.__module__}.{old.__qualname__}")
         s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, default, check, stored)
-        if name in STEPS:  # declared again: its implementations, other packages' too, still hold
-            s.implementations.update(STEPS[name].implementations)
         functools.update_wrapper(s, fn)  # type: ignore[arg-type]
         STEPS[name] = s
         return s
@@ -245,8 +242,7 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
             )
         if any(p.default is not p.empty for p in _signature(fn).parameters.values()):
             raise TypeError(f"{s.name}: implementation {name!r} repeats defaults; they are the step's")
-        old = s.implementations.get(name)
-        if old is not None and _origin(old.fn) != _origin(fn):
+        if name in s.implementations:
             raise ValueError(f"{s.name}: implementation {name!r} is already registered")
         s.implementations[name] = Implementation(name, fn, accepts, produces)
         return fn

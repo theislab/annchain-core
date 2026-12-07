@@ -4,6 +4,26 @@ import numpy as np
 import pytest
 from toy import Bag
 
+from annchain._step import STEPS, installed
+from annchain._types import FORMS, TYPES, type_of
+
+installed(), type_of(object)  # every plugin's steps and types, before any test snapshots them
+
+
+@pytest.fixture(autouse=True)
+def registries():
+    """What a test registers is gone after it: a name is registered once per process."""
+    steps = {name: (s, dict(s.implementations)) for name, s in STEPS.items()}
+    forms, types = dict(FORMS), dict(TYPES)
+    yield
+    STEPS.clear()
+    for name, (s, implementations) in steps.items():
+        STEPS[name] = s
+        s.implementations.clear()
+        s.implementations.update(implementations)
+    FORMS.clear(), FORMS.update(forms)
+    TYPES.clear(), TYPES.update(types)
+
 
 @pytest.fixture
 def bag():

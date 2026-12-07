@@ -279,8 +279,9 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
   data was prepared and reruns without the project's code.
 - **Training commands** read a base and its stores with `annchain_extra.load(InputPaths([base, *stores]),
   fields=[...], backed=[...])`, arrays left on disk for streaming.
-- **Notebook steps**: `@step` and `@implementation` in a notebook work for in-memory and Python runs. Exporting a chain that uses a step
-  defined in `__main__` is flagged: it cannot rerun outside that session.
+- **Notebook steps**: `@step` and `@implementation` in a notebook work for in-memory and Python runs. A name is
+  registered once per process, so running a cell that declares a step again raises: restart the kernel. Exporting a
+  chain that uses a step defined in `__main__` is flagged: it cannot rerun outside that session.
 - **Tutorial shape**: `python -m <project>.preprocess ... -o chains/prep.yml` → `annchain chain -f chains/prep.yml` →
   `<project>-train ...` → `annchain chain -f chains/eval.yml` → `python -m <project>.report`.
 

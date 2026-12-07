@@ -104,8 +104,8 @@ Three things describe what a step gets, at two levels:
 
 ### 3.3 Forms
 
-- A form is registered with `register_form(name, predicate)`; `name` MUST be namespaced, and registering it again
-  from another definition (§5.1) MUST be refused. The predicate MUST NOT load data; this is not
+- A form is registered with `register_form(name, predicate)`; `name` MUST be namespaced, and registering it again MUST be refused
+  (§5.1). The predicate MUST NOT load data; this is not
   checked. A value may match several forms.
 - Forms are written as their IDs, in Python as in YAML: `accepts={"adata": {"use": ("annchain:numpy",
   "annchain:scipy-csr")}}`. An unknown ID MUST be refused when the step is bound.
@@ -186,11 +186,10 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 - `stored`, optional, for a load step (§6.2), gets the step's inputs as `InputPaths` and its bound parameters, and
   returns the fields of the new output and their forms from metadata alone; `()` as a field's forms means unknown.
 
-- Step names MUST be namespaced (`anndata:add_pca`). Registering a name twice from different definitions MUST be
-  refused. A definition is its function's module, qualified name and first line: running the same definition again
-  (a notebook cell, a reload) replaces the step and keeps its implementations. The same holds for implementations and
-  forms. A package exposes its steps through the `annchain.steps` entry point group, each entry point named like its
-  step.
+- Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step, an
+  implementation of a step, a form or a type under a name already registered MUST be refused, even by the same
+  definition run again. A package exposes its steps through the `annchain.steps` entry point group, each entry point
+  named like its step.
 
 ### 5.2 Implementations
 

@@ -5,7 +5,7 @@ import pytest
 import scipy.sparse as sp
 from toy import Bag, double
 
-from annchain import PlanError, implementation, register_form, register_type, step
+from annchain import PlanError, get_step, implementation, register_form, register_type, step
 from annchain._step import bind
 from annchain.fields import ALL_FIELDS, same_fields_as
 
@@ -280,15 +280,25 @@ def test_a_step_with_no_implementation_says_so():
         unimplemented.implementation()
 
 
-def test_declaring_a_step_again_keeps_its_implementations():
+def test_a_name_is_registered_once_even_by_the_same_definition():
     def declare():
         @step("tests:again", default="x")
         def again(bag: Bag): ...
 
         return again
 
-    implementation(declare(), name="x", accepts={}, produces={})(lambda bag: None)
-    assert list(declare().implementations) == ["x"]
+    def add(s):
+        implementation(s, name="x", accepts={}, produces={})(lambda bag: None)
+
+    def form():
+        register_form("tests:again", lambda value: True)
+
+    class Again: ...
+
+    for register in (declare, lambda: add(get_step("tests:again")), form, lambda: register_type(Again, name="tests:a")):
+        register()
+        with pytest.raises(ValueError, match="already registered"):
+            register()
 
 
 def test_a_second_function_of_the_same_name_does_not_replace_the_first():

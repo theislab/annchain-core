@@ -53,9 +53,9 @@ def register_type(cls: Any, *, name: str, handler: FieldHandler | None = None) -
     """
     if ":" not in name:
         raise ValueError("use a namespaced type name, such as 'anndata:anndata'")
-    if cls in TYPES and TYPES[cls].name != name:
-        raise ValueError(f"{cls.__qualname__} is already registered as {TYPES[cls].name!r}")
-    if other := [c for c, t in TYPES.items() if t.name == name and repr(c) != repr(cls)]:  # a reload's class is new
+    if cls in TYPES:
+        raise ValueError(f"{cls!r} is already registered as {TYPES[cls].name!r}")
+    if other := [c for c, t in TYPES.items() if t.name == name]:
         raise ValueError(f"{name!r} already names {other[0]!r}")
     TYPES[cls] = RegisteredType(cls, name, handler)
     return cls
@@ -82,17 +82,11 @@ def type_of(annotation: Any) -> RegisteredType:
 FORMS: dict[str, Callable[[Any], bool]] = {}
 
 
-def _origin(fn: Callable) -> tuple:
-    """Where ``fn`` is defined: running that definition again (a notebook cell, a reload) registers it again."""
-    code = getattr(fn, "__code__", None)
-    return fn.__module__, fn.__qualname__, getattr(code, "co_firstlineno", None)
-
-
 def register_form(name: str, predicate: Callable[[Any], bool]) -> str:
     """Register form ``name`` and its predicate, which must not load data."""
     if ":" not in name:
         raise ValueError("use a namespaced form ID, such as 'example:sorted-runs-v1'")
-    if name in FORMS and _origin(FORMS[name]) != _origin(predicate):
+    if name in FORMS:
         raise ValueError(f"form {name!r} is already registered by {FORMS[name].__module__}")
     FORMS[name] = predicate
     return name
