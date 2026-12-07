@@ -106,8 +106,8 @@ With `backed: [[layers, null]]` both implementations are refused, since neither 
 field without declared forms is passed in whatever form it has.
 
 `example:add_filtered` is defined in a Python module, so this plan runs from Python once the module is imported
-(`Plan.load("chain.yml").run()`). For `annchain chain` to find a step, its package lists it under the `annchain.steps`
-entry point group, the entry point named like the step.
+(`Plan.load("chain.yml").run()`). For `annchain chain` to find it, its package registers it; see
+[Your own step on the command line](#your-own-step-on-the-command-line).
 
 An implementation that declares several forms for a field must handle each and give the same result. For readers that
 need a lazy or backed field in memory, `anndata:add_materialized` reads it once into a new field, in the form it is
@@ -179,5 +179,94 @@ steps:
 `example:open_array` declares that it produces a zarr array, so the planner checks that `example:total` accepts one
 before anything is opened. The write step writes to a staged path; the plan publishes `total.json` once every step has
 run, and refuses to run if it exists.
+
+## Your own step on the command line
+
+A step in a package of your own, `mysteps`, with a **field parameter**: `out` names the obs column the step adds.
+`writes={"adata": ["out"]}` declares that the step adds the field `out` names, so a plan can choose it. The planner
+parses `out` as a field (in Python, the tuple `("obs", "n_detected")`) and passes it to `check` and to the
+implementation:
+
+```python
+# src/mysteps/__init__.py
+import anndata as ad
+import numpy as np
+
+from annchain import implementation, step
+from annchain.fields import Field
+
+X = ("layers", None)
+
+
+def _check(params):
+    if params["out"][0] != "obs" or len(params["out"]) != 2:
+        raise ValueError(f"out is an obs column, got {list(params['out'])}")
+
+
+@step("mysteps:add_detected", reads={"adata": [X]}, writes={"adata": ["out"]}, check=_check)
+def add_detected(adata: ad.AnnData, *, out: Field, min_count: float = 1):
+    """The number of genes with at least ``min_count`` counts in X, per cell, as the obs column ``out``."""
+
+
+@implementation(
+    add_detected,
+    name="numpy",
+    accepts={"adata": {X: ("annchain:numpy", "annchain:scipy-csr")}},
+    produces={},
+)
+def _(adata, *, out, min_count):
+    adata.obs[out[1]] = np.asarray((adata.X >= min_count).sum(axis=1)).ravel()
+```
+
+`produces={}` declares no forms for what the step adds. The planner then cannot check the new column against later
+readers; each reader checks the form it gets when it runs.
+
+From Python, the step is a function:
+
+```python
+from annchain import InputPaths
+from annchain_extra import load
+from mysteps import add_detected
+
+adata = load(InputPaths("data/cells.zarr"), fields=[["layers", None]])
+add_detected(adata, out=["obs", "n_detected"], min_count=2)
+```
+
+The command line, and any process that reads a plan file, finds a step through the `annchain.steps` entry points of
+the installed packages. Each entry point is named like the step, and its value is the module that registers it:
+
+```toml
+# pyproject.toml
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mysteps"
+version = "0.1.0"
+dependencies = ["annchain", "annchain-extra"]
+
+[project.entry-points."annchain.steps"]
+"mysteps:add_detected" = "mysteps"
+```
+
+A plan naming `mysteps:add_detected` imports `mysteps` through the entry point of that name. `annchain list`, and a
+plan asking for an implementation not registered yet, import every module of the group, so a package that adds an
+implementation to another package’s step lists its module there too. Once the package is installed (`pip install -e .`),
+the step runs from a plan file:
+
+```yaml
+inputs: {cells: data/cells.zarr}
+steps:
+  - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null]]}
+  - {step: "mysteps:add_detected", inputs: {adata: adata}, out: [obs, n_detected], min_count: 2}
+  - {step: "anndata:write", inputs: {adata: adata}, target: prep/detected.zarr, fields: [[obs, n_detected]]}
+```
+
+```bash
+annchain list
+annchain decl mysteps:add_detected --set out='[obs, n_detected]'
+annchain chain -f detected.yml
+```
 
 [map-blocks]: https://docs.dask.org/en/stable/generated/dask.array.Array.map_blocks.html
