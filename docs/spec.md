@@ -190,8 +190,8 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 - `accepts` and `produces` are both required. Each maps inputs (for `produces`, inputs written to and
   new outputs) to forms: per field (`{"adata": {"use": "annchain:scipy-csr"}}`), or for the whole value
   (`{"runs": RUNS}`), as one form ID or a tuple of them. A string key is a field parameter's name, any other key a
-  field in the type's notation. Either the whole mapping or one input's entry MAY be a callable taking the bound
-  parameters and returning it. A whole `produces` callable also takes the inputs' forms, `{input: {field read:
+  field in the type's notation. The whole mapping, and not one input's entry, MAY be a callable taking the
+  bound parameters and returning it. A whole `produces` callable also takes the inputs' forms, `{input: {field read:
   forms}}`, forms `None` where not known, so what an implementation makes MAY follow what it is given (a selection
   holds its input's fields read into memory); the planner calls it once every input of the step is bound, and the
   engine again on the values. When the step is bound, these MUST be refused: an unknown input or output; a field

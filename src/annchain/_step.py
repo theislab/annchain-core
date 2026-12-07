@@ -238,11 +238,12 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
 
     It takes the step's parameters, without their defaults. ``accepts`` and ``produces`` map inputs (and new outputs)
     to forms, per field (``{"adata": {"use": "annchain:scipy-csr"}}``, a key being a field or a field parameter) or for the whole
-    value (``{"runs": RUNS}``), or to a callable taking the parameters and returning either. An input, output or field
-    left out takes or makes any form: ``accepts={}`` checks nothing.
+    value (``{"runs": RUNS}``). An input, output or field left out takes or makes any form: ``accepts={}`` checks
+    nothing.
 
-    ``produces`` may be a callable taking the parameters and the inputs' forms, ``{input: {field read: forms}}`` (forms
-    ``None`` while unknown), and returning the mapping: what an implementation makes may follow what it is given.
+    ``accepts`` may be a callable taking the parameters and returning the mapping; ``produces`` one taking the
+    parameters and the inputs' forms, ``{input: {field read: forms}}`` (forms ``None`` while unknown), and returning
+    the mapping: what an implementation makes may follow what it is given.
     """
     s = get_step(step)
 
@@ -410,7 +411,7 @@ def bind(
             fs, allowed = ports[port]
             bound = out[port] = {}
             if callable(forms):
-                forms = forms(params)
+                raise TypeError(f"{label}: {direction} {port!r} is a callable; only the whole {direction} may be one")
             if not isinstance(forms, Mapping):
                 forms = {ALL_FIELDS: forms}
             elif fs is None:

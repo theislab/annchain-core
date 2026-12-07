@@ -75,7 +75,7 @@ add_filtered(lazy, impl="dask")
 `accepts` and `produces` map each input (and new output) to forms, per field or for the whole value. A field key is a
 field tuple such as `X`, or the name of a field parameter such as `"use"`. Forms are one ID or a tuple of them
 (`("annchain:scipy-csr", "annchain:dask-scipy-csr")` accepts either); what is left out takes or makes any form, so `{}` checks nothing. Either may also be a callable that takes
-the parameters and returns the mapping, as `anndata:add_materialized` does to produce the form its `form` parameter
+the parameters and returns the whole mapping, as `anndata:add_materialized` does to produce the form its `form` parameter
 names. A `produces` callable also gets the inputs’ forms, `{input: {field: forms}}`, so `anndata:select` says its
 output holds its input’s fields read into memory.
 

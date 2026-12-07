@@ -78,6 +78,7 @@ def test_an_implementation_is_chosen_by_name_else_the_step_default():
         ({"bag": {"src": "annchain:numpy", ("a",): "annchain:scipy-csr"}}, "conflicting forms"),
         ({"bag": {"src": "annchain:numpy", ("a", "x"): "annchain:scipy-csr"}}, r"no form for 'bag'\.\[a, x\]"),
         (["annchain:numpy"], "maps inputs to forms"),
+        ({"bag": lambda p: {"src": "annchain:numpy"}}, r"'bag' is a callable; only the whole accepts may be one"),
     ],
 )
 def test_invalid_forms_fail_when_bound(accepts, message):
