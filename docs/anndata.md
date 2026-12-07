@@ -19,7 +19,9 @@ In these docs a **store** is always one written by `anndata:write`; any other An
 **base**. A written store holds the obs and var names, so it can also be read as a base.
 
 - `anndata:load` reads a **base** (zarr or `.h5ad`) and the **stores** written for it, `[base, *stores]`, as one
-  AnnData. `fields` (default: all) picks what is read. Each field is read into memory, or `lazy` (a dask array from
+  AnnData. Its `source` is an `AnnDataPaths`, which plain paths become; its handler lists each field's store and
+  encoding from metadata, without reading obs or var names, and refuses a store of another shape than its base or a
+  field in two stores. `fields` (default: all) picks what is read. Each field is read into memory, or `lazy` (a dask array from
   `anndata.experimental.read_elem_lazy`), or `backed` (left on disk: a zarr array or a sparse dataset).
 
 - The form follows from the field's encoding in its file, so the planner checks it against each reader before

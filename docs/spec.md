@@ -1,6 +1,6 @@
 # annchain specification
 
-Version 0.5, draft, December 2026.
+Version 0.6, draft, December 2026.
 
 This document states what annchain guarantees and what it requires of the steps it runs: how types, fields and forms
 are declared, where data passes as files and where in memory, in which form a step receives it, who converts it, and
@@ -30,7 +30,8 @@ AnnData.
 - **Step**: a registered contract: its data inputs and their types, the fields it reads and adds, its new outputs and
   its parameters (§5.1). **Implementation**: a named function that does the step's work, with the forms it accepts
   and produces (§5.2).
-- **Load step**: a step whose data inputs are all `InputPaths` and that makes one new output. **Write step**: a step
+- **Load step**: a step whose data inputs are all paths, `InputPaths` or a path type (§3.1), and that makes one new
+  output. **Write step**: a step
   with an `OutputPath` parameter, a path it writes.
 - **Field parameter**: a parameter whose value names fields (§5.1). **Bound parameters**: a step's parameters with
   defaults filled in, field parameters parsed to fields and target paths made absolute. A step is **bound** when a
@@ -62,9 +63,8 @@ Three things describe what a step gets, at two levels:
 ### 3.1 Types
 
 - A type is registered with `register_type(cls, name=..., handler=...)`. `name` MUST be namespaced
-  (`anndata:anndata`); a class MUST NOT be registered under two names, nor a name for two classes. Registering a
-  class again under its name replaces its handler. `cls` may be a generic alias such as `list[ad.AnnData]`. A subclass
-  of a registered class is of that type.
+  (`anndata:anndata`); a class MUST NOT be registered under two names, nor a name for two classes (§5.1). `cls` may
+  be a generic alias such as `list[ad.AnnData]`. A subclass of a registered class is of that type.
 
 - `handler` is an object with the `FieldHandler` protocol (from `annchain.fields`), the only one a type implements:
   - `parse(f)`: a field from the type's notation, such as a JSON list; it raises on anything else;
@@ -74,6 +74,13 @@ Three things describe what a step gets, at two levels:
 
   It MAY also define `holds(value)`, whether a value is of the type, for classes `isinstance` cannot check. The
   protocol does no I/O: loading and writing are steps.
+
+- A **path type** is a subclass of `InputPaths` registered with a handler, such as `annchain-extra`'s `AnnDataPaths`.
+  Its `fields(paths)` lists the fields the files hold, each element telling by its forms how the field is stored,
+  from metadata only; it raises on files that cannot be read as one value (for AnnData, a store of another shape than
+  its base, or a field in two stores). Its `select(paths, fields)` returns the paths, and raises on a read the files
+  cannot give (a whole AnnData with `.raw`); its `put` MUST raise, and a step MUST NOT write fields to a path input. An
+  input annotated with a path type takes plain `InputPaths`, as a plan file gives them, as that type.
 
 - A class registered without `handler`, or not registered, is opaque: a step gets the value whole, and forms apply to
   the whole value. `pandas.DataFrame`, for example, is opaque unless a package registers it with a handler.
@@ -122,8 +129,8 @@ The engine knows no storage format: how a path is read or written is a step’s.
 
 - Data on disk MUST enter a plan only through load steps and leave it only through write steps; in Python a plan MAY
   also take in-memory inputs (§8.1). The engine reads and writes no data itself.
-- A path reaches a step as an `InputPaths`: one path, or several read as one. The step opens it, so how it is
-  opened is a step parameter.
+- A path reaches a step as an `InputPaths`, or as the path type the step's input is annotated with (§3.1): one path,
+  or several read as one. The step opens it, so how it is opened is a step parameter.
 - A target MUST NOT exist when the plan is checked. Every target is written once and never changed. A plan MUST NOT
   write to its inputs.
 - The engine MUST stage each target next to its path and publish it only once the plan's last step has succeeded
@@ -174,16 +181,14 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   or a template. Naming an opaque input in `reads` or `writes` MUST be refused.
 
 - `outputs` are **new outputs**, by name: an opaque class; `(class, fields)` for a fielded class, its fields given as in
-  `reads`; or `same_fields_as(input)`, a new object with exactly the fields the step reads of that input. A new output
+  `reads`; or `same_fields_as(input)`, a new object with exactly the fields the step reads of that input, of its class,
+  or `(class, same_fields_as(input))` of another (a load's output, from its path input). A new output
   MUST NOT be named like an input; a step adds fields to an input with `writes`.
 
 - `default` names the implementation a plan step without `impl` runs (§5.2). It is required.
 
 - `check`, optional, gets the bound parameters before templates are formatted and raises on a bad combination; the
   planner reports whatever it raises as a problem of that step, before any data is read.
-
-- `stored`, optional, for a load step (§6.2), gets the step's inputs as `InputPaths` and its bound parameters, and
-  returns the fields of the new output and their forms from metadata alone; `()` as a field's forms means unknown.
 
 - Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step, an
   implementation of a step, a form or a type under a name already registered MUST be refused, even by the same
@@ -198,7 +203,10 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   new outputs) to forms: per field (`{"adata": {"use": "annchain:scipy-csr"}}`), or for the whole value
   (`{"runs": RUNS}`), as one form ID or a tuple of them. A string key is a field parameter's name, any other key a
   field in the type's notation. Either the whole mapping or one input's entry MAY be a callable taking the bound
-  parameters and returning it. When the step is bound, these MUST be refused: an unknown input or output; a field
+  parameters and returning it. A whole `produces` callable also takes the inputs' forms, `{input: {field read:
+  forms}}`, forms `None` where not known, so what an implementation makes MAY follow what it is given (a selection
+  holds its input's fields read into memory); the planner calls it once every input of the step is bound, and the
+  engine again on the values. When the step is bound, these MUST be refused: an unknown input or output; a field
   outside the step's reads, writes or new output's fields (a `same_fields_as` output has the fields read of its
   input); an unknown form ID; two entries for one field with different forms; and entries for a field and one under
   it whose forms share none.
@@ -276,13 +284,14 @@ the new fields are added back. 5 cannot be checked.
 
 ### 6.2 Loading
 
-A load step (§2) MAY have a `stored` hook (§5.1).
+A load step’s (§2) input is a path type (§3.1), and its new output `same_fields_as` that input.
 
-- When the plan is checked, the planner calls `stored` on the paths that exist (an input whose paths an earlier plan
-  has yet to write gets none) and checks the result: a field the load declares that is not stored MUST be refused,
-  and each field's forms are checked against later readers (§6.3). Without `stored`, the load's fields are unknown
-  until it runs, and its readers are checked then.
-- The load's parameters decide the forms; the planner checks them and chooses nothing for the readers. A lazy reader
+- When the plan is checked, the planner lists the fields of the paths that exist with the type's handler, and takes
+  the fields of paths an earlier plan has yet to write from that plan (§8.4). A load reading a field the files lack is
+  refused as any read is (§8.2). A load of plain `InputPaths` has fields unknown until it runs, and its readers are
+  checked then.
+- The load's parameters decide the forms: its implementation's `produces` maps how each field is stored to the form
+  it is read in, and the planner checks those against later readers (§6.3), choosing nothing for them. A lazy reader
   MAY read its source more than once.
 - `anndata:load` reads each field into memory, lazily as a dask array, or left on disk, per its `lazy` and
   `backed` parameters: see the [AnnData page](anndata.md).
@@ -347,14 +356,14 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - The planner MUST refuse a plan in which, at least:
   - an input path does not exist and no earlier plan writes it (a path inside an earlier target counts as not
     existing);
-  - a parameter is unknown or missing, or fails the step's `check`, or a `stored` hook raises;
+  - a parameter is unknown or missing, or fails the step's `check`, or a path type's handler or a `produces`
+    callable raises;
   - the named implementation, or with none the step's default, is not registered;
   - a step input is unbound, bound to no object, or bound to an object of another type (such as a path bound to an
     AnnData input), or one object is bound to two inputs of a step;
   - a step reads a field no input or earlier step provides, or writes one that exists;
   - a known form is not accepted (§6.3);
   - a new output takes a name in use, or two of a step's outputs take one name;
-  - a load lists a field that is not stored;
   - a target exists, is written twice in the chain, lies inside another target, or lies inside one of the plan's
     inputs.
 - The planner SHOULD report every problem at once; it MAY stop at the first problem within one step's parameters. A
@@ -373,8 +382,8 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - A chain is plans in order. When the chain is checked as a whole, a plan's input may be a path an earlier plan's
   target will hold. A load of that path sees the fields the target's write step reads; a read of anything else MUST be
   refused.
-- A load of several inputs, some existing and some written by an earlier plan, sees both: the pending fields as above,
-  and what its `stored` hook reports for the paths that exist.
+- A load of several paths, some existing and some written by an earlier plan, sees both: the pending fields as above,
+  and what the path type's handler lists for the paths that exist.
 - When a write step has several targets or several fielded inputs, each of its targets is taken to hold every field
   the step reads. A later plan reading a field its target lacks then passes the chain's check, and is refused by its
   own check, which every plan runs on the real files before its first step.

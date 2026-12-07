@@ -76,12 +76,13 @@ add_filtered(lazy, impl="dask")
 field tuple such as `X`, or the name of a field parameter such as `"use"`. Forms are one ID or a tuple of them
 (`("annchain:scipy-csr", "annchain:dask-scipy-csr")` accepts either); what is left out takes or makes any form, so `{}` checks nothing. Either may also be a callable that takes
 the parameters and returns the mapping, as `anndata:add_materialized` does to produce the form its `form` parameter
-names.
+names. A `produces` callable also gets the inputs’ forms, `{input: {field: forms}}`, so `anndata:select` says its
+output holds its input’s fields read into memory.
 
 ## Loads decide the form, the planner checks it
 
-A load is a step that reads paths and makes a new object. Its `stored` hook tells the planner, from metadata alone,
-which fields that object will have and in which forms; the load’s parameters decide the forms. The planner compares
+A load is a step that reads paths and makes a new object. The paths’ type tells the planner, from metadata alone,
+which fields the files hold and how each is stored; the load’s parameters decide the forms it reads them in. The planner compares
 each field’s forms with what every later step accepts for it, before any data is read.
 
 `anndata:load` reads each field into memory unless its `lazy` list names it (a dask array) or its

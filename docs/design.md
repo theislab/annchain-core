@@ -39,9 +39,10 @@ In scope: data to data, through registered types (AnnData and its steps are the 
 
 ## 3. Data on disk: load and write steps
 
-- Data enters a plan through a **load step**, a step reading an `InputPaths` (the paths a plan input names). Its
-  `stored=` hook returns, from metadata only, the fields its output will have and their forms, so the planner checks
-  the plan on what the files hold before anything is read.
+- Data enters a plan through a **load step**, a step reading a **path type**: an `InputPaths` subclass registered
+  with a field handler that lists, from metadata only, the fields the files hold and how each is stored. The planner
+  checks reads of files as it checks reads of an in-memory value, before anything is read, and the load's `produces`
+  maps how a field is stored to the form it is read in.
 - Data leaves through a **write step**: a step with a parameter annotated `OutputPath`. The engine refuses a target that
   exists, gives the step a staged path next to it, and publishes every target of the plan together once all its steps
   have run; a failure leaves none.
@@ -82,7 +83,8 @@ def _add_pca(adata, *, use, out, n_comps, mask_var, mask_obs): ...
   any data is read.
 - **Implementations** do the work: `@implementation(step, name=..., accepts=..., produces=...)`, the step's parameters
   without their defaults. `accepts` and `produces` are required, per input and field or for the whole value (`{}` for
-  anything), or a callable of the parameters. Implementations are named after the library they call (`scanpy`,
+  anything), or a callable of the parameters; `produces` may also take the inputs' forms, so a selection says
+  it holds its input read into memory. Implementations are named after the library they call (`scanpy`,
   `sklearn`, `numpy`, `anndata`); names are per step, and another package adds its own under its prefix
   (`rapids:gpu`). A plan names one with `impl:`, else the step's `default=` runs, so a package adding an
   implementation changes no existing plan; a plan written to YAML names every step's implementation and parameter.
