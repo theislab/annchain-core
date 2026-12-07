@@ -63,7 +63,11 @@ class PlanStep:
         return self.step if isinstance(self.step, str) else self.step.name
 
     def to_dict(self, where: Callable[[Path], str] = str, folder: str | Path | None = None) -> dict:
-        """The step as plain data; target paths, relative to ``folder``, are written by ``where``."""
+        """The step as plain data, its implementation and every parameter named, defaults too.
+
+        The file then runs the same once other implementations or defaults appear. Target paths, relative to
+        ``folder``, are written by ``where``.
+        """
         s = get_step(self.step)
         decl = bind(s, self.params, self.impl, folder=folder)
         for what, fn in (("step", s.fn), ("implementation", decl.impl.fn)):
@@ -71,14 +75,20 @@ class PlanStep:
                 raise ValueError(
                     f"{what} {decl.label!r} is defined in __main__; a plan using it cannot rerun elsewhere"
                 )
-        params = decl.params
         out: dict[str, Any] = {"step": self.name, "inputs": self.inputs}
         out |= {"outputs": self.outputs} if self.outputs else {}
-        out |= {"impl": self.impl} if self.impl is not None else {}
-        return out | {
-            k: where(params[k]) if k in s.targets and params[k] is not None else _plain(v)
-            for k, v in self.params.items()
-        }
+        out["impl"] = decl.impl.name
+        for p in s._params:
+            if p.name in s.targets and decl.params[p.name] is not None:
+                out[p.name] = where(decl.params[p.name])
+            elif p.name in self.params:
+                out[p.name] = _plain(self.params[p.name])
+            else:
+                try:
+                    out[p.name] = _plain(p.default)
+                except ValueError:
+                    raise ValueError(f"{s.name}: the default of {p.name}, {p.default!r}, cannot be written") from None
+        return out
 
     @classmethod
     def from_dict(cls, d: Mapping) -> PlanStep:

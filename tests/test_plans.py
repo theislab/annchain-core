@@ -532,3 +532,19 @@ def test_a_plan_file_refuses_code_defined_in_main(what, bag, tmp_path, monkeypat
     plan = Plan({"raw": InputPaths(tmp_path / "in.json")}, [{"step": main_only, "inputs": {"bag": "raw"}}])
     with pytest.raises(ValueError, match=rf"{what} .* is defined in __main__"):
         plan.to_yaml(tmp_path / "plan.yml")
+
+
+def test_a_written_plan_names_every_implementation_and_parameter(stored, tmp_path):
+    plan = Plan({"raw": InputPaths(stored)}, [load_step(), double_step(["a"], ["b"])])
+    assert plan.to_dict()["steps"] == [
+        {"step": "tests:load", "inputs": {"source": "raw"}, "impl": "json", "fields": [[]]},
+        {"step": "tests:double", "inputs": {"bag": "bag"}, "impl": "numpy", "src": ["a"], "out": ["b"]},
+    ]
+
+    @step("tests:odd_default", default="x")
+    def odd_default(bag: Bag, *, how: object = object()): ...
+
+    implementation(odd_default, name="x", accepts={}, produces={})(lambda bag, *, how: None)
+    odd = Plan({"raw": InputPaths(stored)}, [load_step(), {"step": odd_default, "inputs": {"bag": "bag"}}])
+    with pytest.raises(ValueError, match="tests:odd_default: the default of how, <object .*>, cannot be written"):
+        odd.to_dict()
