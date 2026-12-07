@@ -1,7 +1,7 @@
 # annchain: design
 
-Status: agreed in discussion, December 2026. Implemented: §2–§7 (types, steps, plans, chains), collections and
-AnnData; not yet: shape checks and the Nextflow modules (§8, see the demo repository).
+Status: implemented: §2–§7 (types, steps, plans, chains), collections and AnnData. Not yet: shape checks and the
+Nextflow modules (§8).
 
 What must hold (data passing, forms, conversions, implementations) is in the [specification](spec.md); this document
 explains the design.
@@ -205,7 +205,7 @@ plans:
 - **Reruns are the workflow's.** annchain writes each target once and refuses a plan whose target exists; it does not
   decide whether a plan needs to run again. Run each plan as one workflow task (`annchain chain --plan`) and let the
   workflow skip unchanged tasks (Nextflow's `-resume` hashes a task's input files and script). Provenance is the
-  workflow's too: annchain records nothing beyond the base hash a store needs. Decided December 2026:
+  workflow's too: annchain records nothing beyond the base hash a store needs. Why:
   - deciding what to rerun is what a workflow manager is for; annchain's job is that one run is correct and leaves
     complete targets or none;
   - a skip can only be per plan, never per step: steps pass results in memory, so a skipped step would leave later
@@ -252,15 +252,16 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
   datasets, prep variants and seeds; the cache covers the whole plan. Split a chain into more plans for different
   resources or environments, when a step is too expensive to rerun, or to free memory between parts.
 - **Data passing**: an AnnData on disk is `(meta, base, [stores])`. Tasks stage the base and stores as symlinks; only
-  small stores are written. Bases are never copied. Needs a filesystem every task sees (Lustre).
+  small stores are written. Bases are never copied. Needs a filesystem every task sees, such as a cluster's shared
+  filesystem.
 - **Checks**: whole-chain in the driver (needs the chain as data); each task re-checks its plan on the staged files
   before running it.
 - **Caching**: bases and stores are written once and never modified, so Nextflow's default cache keys are safe; no content hashing of
   large zarr stores.
 - **Environments**: the core depends on anndata and its I/O (numpy, scipy, pandas, dask, zarr, h5py) and pyyaml, so it
-  installs in every model's environment; the analysis steps (scanpy, scikit-learn) are the `annchain-extra`
-  package. A plan whose
-  steps need another environment (e.g. scConcept's pinned torch) runs there.
+  installs in every model's environment; the analysis steps (scanpy, scikit-learn) are the `annchain-extra` package. A
+  plan whose steps need another environment (e.g. one using scConcept, a single-cell foundation model that pins its own
+  torch) runs there.
 - Generating the Nextflow workflow from `chain.yml` (as Viash generates modules from a config) is worth it only once
   chains have many plans; until then one generic `ANNCHAIN_CHAIN` process, given `--plan` (and `--input` / `--target` for staged files), covers prep. One plan is
   one process; the steps inside it never are.
@@ -280,13 +281,15 @@ PREDICT / EVALUATE (annchain chains of project steps) / COLLECT / REPORT
 - **Tutorial shape**: `python -m <project>.preprocess ... -o chains/prep.yml` → `annchain chain -f chains/prep.yml` →
   `<project>-train ...` → `annchain chain -f chains/eval.yml` → `python -m <project>.report`.
 
-### CITESeq-Imputation (flow-cytometry panels)
+### Imputing flow-cytometry panels
 
-Covered by the AnnData steps: `select` with the project’s marker list and renames (`CD41a → CD41`, `EPCR → CD201`),
-`add_split_labels`, `add_mask`, `add_pca` / `add_zscore` / `add_whitening`. No project steps are needed for prep.
+CITESeq-Imputation predicts a new flow-cytometry marker panel from an old one. Covered by the AnnData steps: `select`
+with the project’s marker list and renames (`CD41a → CD41`, `EPCR → CD201`), `add_split_labels`, `add_mask`, `add_pca` /
+`add_zscore` / `add_whitening`. No project steps are needed for prep.
 
-### cf-train (drug9, finetuning)
+### Perturbation models
 
+cf-train trains models of how cells respond to perturbations (drug9 is one of its datasets) and finetunes them.
 Project steps, replacing scripts that write into stores or produce `.npz` files (a dataframe result is an opaque value, written by
 a project write step):
 
@@ -314,23 +317,24 @@ Embedding cells with a trained encoder returns to annchain as `add_embedding` (�
   back through whitening, z-score and PCA.
 - **File-valued parameters** (a model folder, a gene-mapping table): declared so the planner checks they exist and
   Nextflow stages and caches them. Needed for `add_embedding`.
-- **`add_embedding`**: apply a model folder (found by its `config.json` type through modelbinder's registry) to write
-  `[obsm, out]`.
+- **`add_embedding`**: apply a model folder (found by its `config.json` type through modelbinder, a library that saves
+  and loads model folders) to write `[obsm, out]`.
 - **Resource and environment labels** per plan (`gpu`, `env=concept`) for Nextflow.
 - **Value checks before running**: e.g. `add_mask` values among a column's categories; needs the categories, read
   from the store.
 - **Writers for opaque values** (a DataFrame, a model): undecided; today a project writes one with its own write step.
 - **Loading a collection** from several stores in one step: collections come from Python or from steps today.
 - **Column-level reads** (`["layers", null, null, "CD3"]`): nothing uses them yet.
-- **Virtual composition** (a base plus stores as one kerchunk reference, from anndata-virtual-steps) is an optional
-  reader on top of this engine, not part of it.
+- **Virtual composition** (a base plus stores as one kerchunk reference, from anndata-virtual-steps, an earlier
+  prototype of this engine) is an optional reader on top of this engine, not part of it.
 
 ## 11. What it replaces
 
-- `clibinder-split` and split files: `add_split_labels` writes the labels; there is no separate split format.
+- `clibinder-split`, a tool that wrote train/val/test split files: `add_split_labels` writes the labels; there is no
+  separate split format.
 - anndata-virtual-steps' `anndata-fields`: this is its engine, with declarations moved from Nextflow `meta.yml` onto the
   Python function.
-- In-place writes into data stores (flowrun's `write_obs_column` / `write_preprocessing`, cf-train's `write_pbcond.py`
-  and in-store PCA): stores written next to the base instead.
-- A generic `fit()` inside model libraries: libraries keep building blocks (sckitflow's trainer helpers); each project's
-  training command composes them and loads what it needs.
+- In-place writes into data stores (the `write_obs_column` / `write_preprocessing` of flowrun, a Nextflow pipeline,
+  cf-train's `write_pbcond.py` and in-store PCA): stores written next to the base instead.
+- A generic `fit()` inside model libraries: libraries keep building blocks (the trainer helpers of sckitflow, a
+  flow-matching toolbox for single-cell data); each project's training command composes them and loads what it needs.

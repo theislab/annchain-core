@@ -7,7 +7,8 @@ passes between its steps in memory, and leaves through write steps, as stores la
 
 ## 1. Plates, a split, a PCA fitted on the training cells
 
-Tahoe-style data: one store per plate, the same genes in each, `obs` with `drug`, `cell_line` and `plate`. The split
+Data like Tahoe-100M, a public drug-perturbation atlas of about 100 million cells: one store per plate, the same genes
+in each, `obs` with `drug`, `cell_line` and `plate`. The split
 must hold out the same drugs on every plate, and the PCA must see only training cells, from all plates.
 
 The split is shared by naming the held-out groups: `preprocess.py` reads every plate’s `obs["drug"]` (metadata only),
@@ -84,9 +85,10 @@ pcs = load(InputPaths("prep/pca.zarr"), fields=[["obsm", "pca"], ["obs", "plate"
   run plates as separate tasks, but needs partial results scanpy does not expose: worth it only if one task reading
   every plate lazily is too slow.
 
-## 2. interscale: spatial graphs for a GNN
+## 2. Spatial graphs for a GNN
 
-Spatial samples in one store with `obs["sample"]`. Training reads cells, a kNN graph in expression space, a spatial
+A model of cell interactions in spatial transcriptomics, as in interscale, a graph neural network (GNN) project. Spatial
+samples are in one store with `obs["sample"]`. Training reads cells, a kNN graph in expression space, a spatial
 graph within each sample, and holds out whole samples:
 
 ```yaml
@@ -101,9 +103,10 @@ steps:
 ```
 
 `preprocess.py` writes the gene list into `select`. The graphs (scanpy’s neighbors on `[obsm, pca]`, squidpy’s spatial
-neighbors per sample) are the project’s own steps, declared like any other and adding `obsp` fields; they go before
-the write. `select` makes a new object, so the write takes all of it and the store is a complete AnnData. The training
-command loads it with X left on disk and builds its batches (geome’s tile loader) from it:
+neighbors per sample) are the project’s own steps, declared like any other and adding `obsp` fields; they go before the
+write. `select` makes a new object, so the write takes all of it and the store is a complete AnnData. The training
+command loads it with X left on disk and builds its batches from it, for example with geome, a library that makes
+PyTorch Geometric graphs from AnnData:
 
 ```python
 panel = load(InputPaths("prep/panel.zarr"), backed=[["layers", None]])
@@ -143,7 +146,8 @@ predictions back.
 ## 4. A two-pass groupby at scale
 
 Per-group means of X (pseudobulk, condition means), when X is large. Pass 1 streams X and keeps per-group sums for each
-part of the rows; pass 2 adds them up. annchain-bench measured two forms, with its own groupby steps:
+part of the rows; pass 2 adds them up. annchain-bench, annchain’s benchmark repository, measured two forms, with its own
+groupby steps:
 
 - **One plan** (pass 1 and 2 in one process): the partial sums are an intermediate, never written. Fast, as long as
   one process may read all of X.
@@ -159,9 +163,9 @@ When the two-plan form is faster, and when it is not:
 - Running pass 1 as several tasks means the merge reads several partial stores; as in use case 1, gathering them is
   Python, or a small script over the partial stores (annchain-bench's `tahoe.py merge`).
 
-**Measured on Tahoe-100M** (annchain-bench, `slurm/tahoe.sbatch`, December 2026; per-drug means, 8 CPUs per task,
-plates on Lustre). Twelve of the fourteen plates, 87.9 million cells x 62,710 genes; plates 3 and 10 are left out
-because reads of their stores hung on two Lustre storage targets.
+**Measured on Tahoe-100M** (annchain-bench; per-drug means, 8 CPUs per task, plates on a cluster’s shared
+filesystem). Twelve of the fourteen plates, 87.9 million cells x 62,710 genes; two plates are left out because reading
+them failed on that filesystem.
 
   | form                                                       | wall time                                                 | peak memory per task |
   | ---------------------------------------------------------- | --------------------------------------------------------- | -------------------- |
@@ -183,9 +187,9 @@ plates, and about 8x on twelve (95 task-minutes against 12 minutes).
 
 Here streaming is faster in one process too, because dask reads and sums chunks on several threads; it makes many more
 file requests: at a million cells about 26,800 opens and 26,800 reads (a file open per chunk read) against about 470
-and 440 for the plan that loads X once; at 20,000 cells, 1,300 opens against 460. A rerun on another node with open
-counts (job 44194721) is slower throughout (28 s streaming against 40 s in memory at a million cells): compare forms
-within one job, not across nodes. Raw results: annchain-bench’s `results/`.
+and 440 for the plan that loads X once; at 20,000 cells, 1,300 opens against 460. A rerun on another node, counting
+opens, is slower throughout (28 s streaming against 40 s in memory at a million cells): compare forms
+within one run, not across nodes. Raw results: annchain-bench’s `results/`.
 
 - Exists: the plan boundary, lazy loads, writes of the partial sums.
 - Needs: the groupby steps are annchain-bench's own, and its chains are not yet written with load and write steps.
