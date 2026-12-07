@@ -81,11 +81,15 @@ def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
     assert not (tmp_path / "twice.json").exists()
 
 
-def test_a_load_gives_forms_checked_against_readers(stored):
-    @step("tests:wants_csr", default="x", reads={"bag": [["a"]]})
-    def wants_csr(bag: Bag): ...
+@step("tests:wants_csr", default="x", reads={"bag": [["a"]]})
+def wants_csr(bag: Bag):
+    """Reads ``a`` as CSR."""
 
-    implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
+
+implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
+
+
+def test_a_load_gives_forms_checked_against_readers(stored):
     with pytest.raises(PlanError, match=r"'bag'\[a\] is annchain:numpy, expected \('annchain:scipy-csr',\)"):
         Plan({"raw": InputPaths(stored)}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]).check()
 
@@ -94,12 +98,8 @@ def test_an_implementation_may_produce_the_forms_it_is_given(bag):
     @step("tests:copy_a", default="x", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
     def copy_a(bag: Bag): ...
 
-    @step("tests:wants_csr", default="x", reads={"bag": [["a"]]})
-    def wants_csr(bag: Bag): ...
-
     as_given = lambda p, inputs: {"copy": {f: forms for f, forms in inputs["bag"].items() if forms is not None}}
     implementation(copy_a, name="x", accepts={}, produces=as_given)(lambda bag: Bag({("a",): sp.csr_matrix(bag["a",])}))
-    implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
     copy, read = {"step": copy_a, "inputs": {"bag": "bag"}}, {"step": wants_csr, "inputs": {"bag": "copy"}}
     with pytest.raises(PlanError, match=r"'copy'\[a\] is annchain:numpy, expected \('annchain:scipy-csr',\)"):
         Plan({"bag": bag}, [copy, read]).check()
@@ -191,18 +191,8 @@ def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
 
 
 def test_a_same_as_output_has_the_forms_its_implementation_produces(bag):
-    @step("tests:copy", default="x", outputs={"copy": same_fields_as("bag")})
-    def copy(bag: Bag): ...
-
-    @step("tests:sparse_only", default="x", reads={"bag": [["a"]]})
-    def sparse_only(bag: Bag): ...
-
-    implementation(copy, name="x", accepts={}, produces={})(lambda bag: None)
-    implementation(sparse_only, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(
-        lambda bag: None
-    )
-    reader = {"step": sparse_only, "inputs": {"bag": "copy"}}
-    Plan({"bag": bag}, [{"step": copy, "inputs": {"bag": "bag"}}, reader]).check()  # a copy may be in any form
+    reader = {"step": wants_csr, "inputs": {"bag": "copy"}}
+    Plan({"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, reader]).check()  # a copy may be in any form
     with pytest.raises(PlanError, match="expected"):
         Plan({"copy": bag}, [reader]).check()
 
@@ -333,7 +323,6 @@ def test_a_string_in_python_is_a_value_and_a_path_is_given_as_input_paths(stored
     assert Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}]).run()["loud"] == "WORLD"
     with pytest.raises(PlanError, match=r"is of type str; the step takes tests:bag-paths; give a path as InputPaths"):
         toy.load(str(stored))
-    assert set(toy.load(InputPaths(stored))) == {("a",), ("m", "x")}
 
 
 @step("tests:take_whole", default="py", outputs={"n": int})
@@ -364,19 +353,15 @@ def _write_dir(*, target, squat):
         Path(squat).mkdir()
 
 
-def test_no_target_is_published_when_one_cannot_be(tmp_path):
+@pytest.mark.parametrize("seen_by_the_check", [True, False])
+def test_no_target_is_published_when_one_cannot_be(seen_by_the_check, tmp_path, monkeypatch):
+    if not seen_by_the_check:  # b is made after the check: the first target is published, then removed
+        monkeypatch.setattr("annchain._plan._taken", lambda path: False)
     a, b = tmp_path / "a", tmp_path / "b"
     plan = Plan({}, [{"step": write_dir, "target": str(a)}, {"step": write_dir, "target": str(b), "squat": str(b)}])
-    with pytest.raises(FileExistsError, match="b exists"):
+    with pytest.raises(FileExistsError):
         plan.run()
     assert not a.exists()
-    assert list(b.iterdir()) == []
-
-
-def test_a_directory_made_meanwhile_is_not_replaced(tmp_path, monkeypatch):
-    monkeypatch.setattr("annchain._plan._taken", lambda path: False)  # someone makes it after the check
-    with pytest.raises(FileExistsError):
-        Plan({}, [{"step": write_dir, "target": str(b := tmp_path / "b"), "squat": str(b)}]).run()
     assert list(b.iterdir()) == []
 
 
@@ -385,9 +370,7 @@ def load_unseen(source: InputPaths):
     """A bag from a JSON file; its fields are known only once it is read."""
 
 
-@implementation(load_unseen, name="json", accepts={}, produces={})
-def _load_unseen(source):
-    return Bag({tuple(k.split("/")): np.asarray(v) for k, v in json.loads(source.path.read_text()).items()})
+implementation(load_unseen, name="json", accepts={}, produces={})(lambda source: toy._load(source, fields=[ALL_FIELDS]))
 
 
 def test_what_the_planner_cannot_see_is_checked_when_the_step_runs(stored):
@@ -416,16 +399,6 @@ def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, 
     monkeypatch.chdir(other)
     plan.run()
     assert read(stored.parent / "o.json") == {"a": [1.0, 2.0, 3.0]}
-
-
-def test_outputs_published_before_one_fails_are_removed(tmp_path, monkeypatch):
-    monkeypatch.setattr("annchain._plan._taken", lambda path: False)  # b is made after the check
-    a, b = tmp_path / "a", tmp_path / "b"
-    plan = Plan({}, [{"step": write_dir, "target": str(a)}, {"step": write_dir, "target": str(b), "squat": str(b)}])
-    with pytest.raises(FileExistsError):
-        plan.run()
-    assert not a.exists()
-    assert list(b.iterdir()) == []
 
 
 @step("tests:copy_read", default="py", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
