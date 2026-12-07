@@ -419,10 +419,9 @@ def bind(
     outs: dict[str, tuple[FieldHandler | None, tuple[Field, ...] | None]] = {
         n: (types[n].handler, w) for n, w in writes.items()
     }
-    outs |= {
-        o: (type_of(c).handler, None if e is None or isinstance(e, same_fields_as) or ALL_FIELDS in e else e)
-        for o, (c, e) in new.items()
-    }
+    for o, (c, declared) in new.items():
+        has = reads[declared.name] if isinstance(declared, same_fields_as) else declared  # a copy: the fields read
+        outs[o] = (type_of(c).handler, None if has is None or ALL_FIELDS in has else has)
     produces = bind(chosen.produces, outs, "produces")
     return BoundStep(s, chosen, params, reads, writes, new, accepts, produces)
 

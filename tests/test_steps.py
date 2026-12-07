@@ -315,3 +315,12 @@ def test_an_input_annotated_any_takes_anything():
 
     implementation(anything, name="py", accepts={}, produces={})(lambda x: x)
     assert anything(3) == 3
+
+
+def test_produces_for_a_copy_names_only_fields_it_copies():
+    @step("tests:copy_a", reads={"bag": [["a"]]}, outputs={"c": same_fields_as("bag")})
+    def copy_a(bag: Bag): ...
+
+    implementation(copy_a, name="x", accepts={}, produces={"c": {("zzz",): "annchain:numpy"}})(lambda bag: None)
+    with pytest.raises(ValueError, match=r"produces 'c'\.\[zzz\] is outside the step contract"):
+        bind(copy_a, {})
