@@ -5,8 +5,8 @@ import pytest
 import scipy.sparse as sp
 from toy import Bag, BagPaths, double
 
-from annchain import InputPaths, PlanError, get_step, implementation, register_form, register_type, step
-from annchain._step import bind
+from annchain import InputPaths, PlanError, implementation, register_form, register_type, step
+from annchain._step import bind, get_step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 

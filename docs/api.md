@@ -12,7 +12,6 @@
     step
     implementation
     Step
-    get_step
 ```
 
 ## Types

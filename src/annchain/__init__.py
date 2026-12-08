@@ -4,7 +4,7 @@ See ``docs/spec.md``.
 """
 
 from annchain._plan import Chain, Plan, PlanError, PlanStep
-from annchain._step import Step, get_step, implementation, step
+from annchain._step import Step, implementation, step
 from annchain._types import InputPaths, OutputPath, register_form, register_type
 
 __all__ = [
@@ -15,7 +15,6 @@ __all__ = [
     "PlanStep",
     "Step",
     "OutputPath",
-    "get_step",
     "implementation",
     "register_form",
     "register_type",
