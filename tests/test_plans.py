@@ -457,6 +457,10 @@ def _copy_read(bag):
             ["chain", "-f", "{chain}", "--plan", "prep", "--input", "raw=3"],
             r"--input raw takes a path or a list of them",
         ),
+        (
+            ["chain", "-f", "{chain}", "--plan", "prep", "--input", "raw=[]"],
+            r"--input raw takes a path or a list of them",
+        ),
         (["chain", "-f", "{chain}", "--plan", "prep", "--target", "nope.json=x.json"], r"writes no target"),
         (["check", "{broken}"], r"the chain has problems:\n.*do not exist"),
     ],
@@ -759,6 +763,7 @@ FAILS = {
         r"tests:odd_default: the default of how, <object .*>, cannot be written",
     ),
     "the one path of several": (lambda e: InputPaths([e.stored, e.stored]).path, ValueError, "has several paths"),
+    "no paths": (lambda e: InputPaths([]), ValueError, "InputPaths needs a path"),
 }
 
 

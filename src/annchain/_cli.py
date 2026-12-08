@@ -37,7 +37,10 @@ def _pairs(items: list[str], what: str) -> dict[str, str]:
 
 
 def _absolute(p: str | Path, folder: str | Path | None) -> Path:
-    """``p``, if relative, under ``folder`` (else the working directory)."""
+    """``p``, if relative, under ``folder`` (else the working directory).
+
+    As the private ``_step._path`` does; the CLI keeps to the public API.
+    """
     return (Path(folder or ".") / p).resolve()
 
 
@@ -118,9 +121,10 @@ def main(argv: list[str] | None = None) -> None:
                 if unknown := sorted(set(inputs) - set(plan.inputs)):
                     raise SystemExit(f"plan {name!r} has no inputs {unknown}; they are {list(plan.inputs)}")
                 for k, v in inputs.items():
-                    if not isinstance(v, str | list) or not all(isinstance(p, str) for p in v if isinstance(v, list)):
+                    paths = v if isinstance(v, list) else [v]
+                    if len(paths) == 0 or not all(isinstance(p, str) for p in paths):
                         raise SystemExit(f"--input {k} takes a path or a list of them, got {v!r}")
-                    plan.inputs[k] = InputPaths(_absolute(p, None) for p in (v if isinstance(v, list) else [v]))
+                    plan.inputs[k] = InputPaths(_absolute(p, None) for p in paths)
                 for old, new in _pairs(a.target, "--target").items():
                     found = [
                         (s, k)

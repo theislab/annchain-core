@@ -116,6 +116,8 @@ class InputPaths:
     def __init__(self, paths: str | Path | Iterable[str | Path]) -> None:
         paths = [paths] if isinstance(paths, str | Path) else paths
         object.__setattr__(self, "paths", tuple(Path(p) for p in paths))
+        if len(self.paths) == 0:
+            raise ValueError("InputPaths needs a path")
 
     @property
     def path(self) -> Path:
