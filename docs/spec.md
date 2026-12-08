@@ -100,8 +100,9 @@ Three things describe what a step gets, at two levels:
   `register_type(list[ad.AnnData], name="anndata:list", handler=CollectionHandler(list, ad.AnnData))`, and the same
   for a `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member; a single
   member cannot be addressed, and a write adds the field to every member. A field read of an empty collection MUST be
-  refused. A step on a collection gets the whole collection; the engine never runs a step once per member, and a step
-  taking the member type refuses a collection. An error about a missing field names the member.
+  refused. A step on a collection gets the whole collection, and its field parameters as the members' fields, such as
+  `("obsm", "pca")`; the engine never runs a step once per member, and a step taking the member type refuses a
+  collection. An error about a missing field names the member.
 
 ### 3.3 Forms
 

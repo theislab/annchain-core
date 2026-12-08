@@ -392,7 +392,8 @@ def bind(
         if k in s.lists and v is not None and not isinstance(v, list | tuple):
             raise TypeError(f"{s.name}: {k} is a list of fields, got {v!r}")
         by_param[k] = [] if v is None else [fs.parse(f) for f in v] if k in s.lists else [fs.parse(v)]
-        params[k] = None if v is None else tuple(by_param[k]) if k in s.lists else by_param[k][0]
+        member = [f[1:] if len(f) > 0 and f[0] is EVERY_MEMBER else f for f in by_param[k]]  # members are not named
+        params[k] = None if v is None else tuple(member) if k in s.lists else member[0]
     for k in s.targets:
         if params[k] is not None:
             params[k] = _path(params[k], folder)

@@ -61,8 +61,9 @@ def copy_each(bags: list[Bag], *, src, out):
 
 @implementation(copy_each, name="numpy", accepts={}, produces={})
 def _copy_each(bags, *, src, out):
-    for b in bags:  # a field of the collection is (EVERY_MEMBER, *field of the member)
-        b[out[1:]] = b[src[1:]].copy()
+    assert (src, out) == (("total",), ("t",))  # a member's fields: the planner knows they are every member's
+    for b in bags:
+        b[out] = b[src].copy()
 
 
 def test_a_collection_step_is_written_and_shown_as_given():
