@@ -194,7 +194,7 @@ plan = Plan(
         PlanStep("anndata:write", inputs={"adata": "adata"}, target="prep/split.zarr", fields=[["obs", "split"]]),
     ],
 )
-plan.check()  # raises PlanError listing every problem
+plan.check()  # raises PlanError listing every problem; else what each step reads and writes
 plan.run()  # checks again, runs, publishes the targets; returns what the last step makes, here nothing
 plan.to_yaml("split.yml")  # the plan as a file, its paths relative to the file
 ```

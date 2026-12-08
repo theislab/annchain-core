@@ -124,6 +124,13 @@ class Step:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}, which has no fields")
         return out
 
+    def describe(self, params: Mapping[str, Any] | None = None, impl: str | None = None) -> dict[str, Any]:
+        """What the step does with ``params``, as plain data: its implementation, parameters, reads, writes and outputs.
+
+        ``impl`` names the implementation, else the default. Raises as a plan would on parameters it refuses.
+        """
+        return bind(self, params or {}, impl).to_json()
+
     @functools.cached_property
     def targets(self) -> tuple[str, ...]:
         """Parameters annotated :class:`~annchain.OutputPath`: paths the step writes."""

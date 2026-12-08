@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from toy import Bag, bound, double
+from toy import Bag, double
 
 from annchain import Plan, PlanError, PlanStep, implementation, step
 from annchain.fields import CollectionHandler
@@ -63,9 +63,9 @@ def test_a_collection_step_is_written_and_shown_as_given():
     step = PlanStep(copy_each, inputs={"bags": "bags"}, src=["a"], out=["b"])
     written = step.to_dict()
     assert {k: written[k] for k in ("src", "out")} == {"src": ["a"], "out": ["b"]}
-    again = bound(copy_each, **{k: written[k] for k in ("src", "out")})
+    again = copy_each.describe({k: written[k] for k in ("src", "out")})
     assert (again["reads"], again["writes"]) == ({"bags": [["*", "a"]]}, {"bags": [["*", "b"]]})
-    assert bound(total_each)["reads"] == {"bags": [["*", "a"]]}
+    assert total_each.describe()["reads"] == {"bags": [["*", "a"]]}
 
 
 @step("tests:spread", default="numpy", reads={"bag": ["src"], "bags": ["src"]})

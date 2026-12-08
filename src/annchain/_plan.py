@@ -18,9 +18,9 @@ from typing import Any
 
 import yaml
 
-from annchain._planner import Known, PlanError, _taken, simulate
+from annchain._planner import PlanError, _taken, checked, checked_chain
 from annchain._run import call
-from annchain._step import BoundStep, Step, _path, _plain, bind
+from annchain._step import Step, _path, _plain, bind
 from annchain._types import InputPaths, OutputPath
 
 
@@ -146,15 +146,12 @@ class Plan:
         """Write the plan to ``path``, its paths relative to the file."""
         _write_yaml(path, self.to_dict(relative_to=Path(path).parent))
 
-    def check(self) -> None:
-        """Check the whole plan from metadata and declarations, reading no data; :class:`PlanError` lists every problem."""
-        self._check()
+    def check(self) -> list[dict]:
+        """Check the whole plan from metadata and declarations, reading no data; :class:`PlanError` lists every problem.
 
-    def _check(self) -> list[BoundStep]:
-        bound_steps, errors, _ = simulate(self, {})
-        if errors:
-            raise PlanError("\n".join(errors))
-        return bound_steps
+        Returns what each step does, as :meth:`Step.describe` gives it.
+        """
+        return [b.to_json() for b in checked(self)]
 
     def run(self) -> dict[str, Any]:
         """Check, then run every step in memory and publish the targets.
@@ -163,7 +160,7 @@ class Plan:
         what nothing else holds is freed as the plan runs. In-memory inputs get
         the fields steps add, as a step called directly adds them; pass copies to keep the originals.
         """
-        bound_steps = self._check()
+        bound_steps = checked(self)
         last = {name: i for i, s in enumerate(self.steps) for name in s.inputs.values()}
         state, new = dict(self.inputs), {}
         with _staging() as stage:
@@ -260,30 +257,17 @@ class Chain:
     def to_yaml(self, path: str | Path) -> None:
         _write_yaml(path, {"plans": {k: p.to_dict(relative_to=Path(path).parent) for k, p in self.plans.items()}})
 
-    def check(self, only: str | None = None) -> None:
+    def check(self, only: str | None = None) -> dict[str, list[dict]]:
         """Check every plan before anything runs; :class:`PlanError` lists every problem.
 
         A plan's inputs are checked against what earlier plans write. With ``only``, that plan alone, whose inputs
-        must exist.
+        must exist. Returns, for each plan checked, what each step does, as :meth:`Step.describe` gives it.
         """
-        self._check(only)
-
-    def _check(self, only: str | None = None) -> dict[str, list[BoundStep]]:
         if only is not None:
             if only not in self.plans:
                 raise PlanError(f"no plan {only!r}; the plans are {list(self.plans)}")
-            return {only: self.plans[only]._check()}
-        errors: list[str] = []
-        out: dict[str, list[BoundStep]] = {}
-        pending: dict[Path, Known] = {}
-        for name, plan in self.plans.items():
-            bound_steps, problems, written = simulate(plan, pending)
-            errors += [f"plan {name!r}: {e}" for e in problems]
-            pending |= written
-            out[name] = bound_steps
-        if errors:
-            raise PlanError("\n".join(errors))
-        return out
+            return {only: self.plans[only].check()}
+        return {name: [b.to_json() for b in bs] for name, bs in checked_chain(self.plans).items()}
 
     def run(self, only: str | None = None) -> list[str]:
         """Check the chain (or only plan ``only``), then run each plan in order; returns the plans that ran."""

@@ -78,6 +78,29 @@ def _taken(path: Path) -> bool:
     return path.exists() or path.is_symlink()
 
 
+def checked(plan: Plan) -> list[BoundStep]:
+    """The steps of ``plan`` bound; :class:`PlanError` lists every problem."""
+    bound_steps, errors, _ = simulate(plan, {})
+    if errors:
+        raise PlanError("\n".join(errors))
+    return bound_steps
+
+
+def checked_chain(plans: Mapping[str, Plan]) -> dict[str, list[BoundStep]]:
+    """The steps of each plan bound, checked against what earlier plans write; :class:`PlanError` lists every problem."""
+    errors: list[str] = []
+    out: dict[str, list[BoundStep]] = {}
+    pending: dict[Path, Known] = {}
+    for name, plan in plans.items():
+        bound_steps, problems, written = simulate(plan, pending)
+        errors += [f"plan {name!r}: {e}" for e in problems]
+        pending |= written
+        out[name] = bound_steps
+    if errors:
+        raise PlanError("\n".join(errors))
+    return out
+
+
 def simulate(plan: Plan, pending: Mapping[Path, Known]) -> tuple[list[BoundStep], list[str], dict[Path, Known]]:
     """Walk ``plan`` on what is known of its inputs.
 

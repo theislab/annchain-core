@@ -12,6 +12,8 @@
     step
     implementation
     Step
+    get_step
+    installed
 ```
 
 ## Types

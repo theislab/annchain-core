@@ -173,7 +173,11 @@ def chain(stored, tmp_path):
 
 def test_a_chain_links_plans_by_paths(stored, tmp_path):
     c = chain(stored, tmp_path)
-    c.check()
+    shown = c.check()
+    assert [(d["step"], d["impl"]) for d in shown["use"]] == [("tests:load", "json"), ("tests:double", "numpy")] + [
+        ("tests:save", "json")
+    ]
+    assert shown["use"][1]["reads"] == {"bag": [["b"]]} and c.check(only="prep") == {"prep": c.plans["prep"].check()}
     with pytest.raises(PlanError, match="b.json'] do not exist"):
         c.check(only="use")
     assert c.run() == ["prep", "use"]
@@ -597,12 +601,6 @@ def test_a_plan_returns_what_its_last_step_makes_and_frees_each_object_after_its
         {"step": alive, "inputs": {"copy": "copy"}},
     ]
     assert Plan({}, steps).run() == {"n": 0}  # the last step's outputs; bag is gone once copied
-
-
-def test_check_returns_nothing(bag):
-    plan = Plan({"bag": bag}, [double_step(["a"], ["b"])])
-    assert plan.check() is None
-    assert Chain({"only": plan}).check() is None
 
 
 @step("tests:pair", default="x")

@@ -23,8 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from annchain import Chain, InputPaths, Plan, PlanError, PlanStep
-from annchain._step import bind, get_step, installed
+from annchain import Chain, InputPaths, Plan, PlanError, PlanStep, get_step, installed
 
 
 def _pairs(items: list[str], what: str) -> dict[str, str]:
@@ -88,17 +87,15 @@ def main(argv: list[str] | None = None) -> None:
         if a.command == "bind":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
             try:
-                bound = bind(a.step, params, a.impl)
+                described = get_step(a.step).describe(params, a.impl)
             except (KeyError, TypeError, ValueError) as e:
                 raise SystemExit(e.args[0] if e.args else str(e)) from None
-            print(json.dumps(bound.to_json(), indent=2))
+            print(json.dumps(described, indent=2))
         elif a.command == "check":
-            for plan_name, bound_steps in Chain.load(a.chain)._check().items():
-                for d in bound_steps:
-                    out = d.to_json()
-                    print(
-                        json.dumps({"plan": plan_name, "step": d.label, "reads": out["reads"], "writes": out["writes"]})
-                    )
+            for plan_name, steps in Chain.load(a.chain).check().items():
+                for d in steps:
+                    step = f"{d['step']}/{d['impl']}"
+                    print(json.dumps({"plan": plan_name, "step": step, "reads": d["reads"], "writes": d["writes"]}))
         elif a.command == "chain":
             if a.file and tokens:
                 raise SystemExit("give a chain file (-f) or inline steps after 'then', not both")

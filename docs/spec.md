@@ -193,7 +193,9 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 - Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step, an
   implementation of a step, a form or a type under a name already registered MUST be refused, even by the same
   definition run again. A package exposes its steps through the `annchain.steps` entry point group, each entry point
-  named like its step; `annchain list` shows what is installed.
+  named like its step; `annchain list` (`installed()`) shows what is installed, and `get_step(name)` loads one. The
+  CLI uses only the public API: `annchain bind` prints `Step.describe(params, impl)`, and `annchain check` what
+  `Chain.check()` returns, what each step reads and writes.
 
 - A step's name SHOULD say what kind of step it is: `add_*` only adds fields; a plain verb (`select`, `concat`,
   `load`, `write`) makes a new object or moves data in or out.

@@ -3,14 +3,20 @@ from typing import Any
 import numpy as np
 import pytest
 import scipy.sparse as sp
-from toy import Bag, BagPaths, bound, double
+from toy import Bag, BagPaths, double
 
+import annchain
 from annchain import InputPaths, PlanError, PlanStep, implementation, register_form, register_type, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
 class SubBag(Bag):
     """Of the registered type of Bag."""
+
+
+def test_a_step_is_found_by_name():
+    assert annchain.get_step("tests:double") is double and "tests:double" in annchain.installed()
+    assert double.describe({"src": ["a"], "out": ["b"]}, impl="numpy")["impl"] == "numpy"
 
 
 def test_a_direct_call_adds_the_written_field(bag):
@@ -54,7 +60,7 @@ def test_a_parameter_typed_as_fields_is_parsed_without_being_read(bag):
     )
     typed(bag, src=["a"], also=[["m", "x"]], one=["a"], keys=["k"])
     assert seen == [((("m", "x"),), ["a"], ["k"])]  # a field not read stays as given
-    assert bound(typed, src=["a"], also=[["m", "x"]])["reads"] == {"bag": [["a"]]}
+    assert typed.describe({"src": ["a"], "also": [["m", "x"]]})["reads"] == {"bag": [["a"]]}
     with pytest.raises(TypeError, match=r"also is a list of fields, got 'a'"):
         PlanStep(typed, inputs={}, src=["a"], also="a").to_dict()
 
@@ -227,7 +233,7 @@ def test_declaration_resolves_parameters_and_templates():
     def templates(bag: Bag, *, out): ...
 
     implementation(templates, name="x", accepts={}, produces={})(lambda bag, *, out: None)
-    shown = bound(templates, out=["pca"])
+    shown = templates.describe({"out": ["pca"]})
     assert (shown["reads"], shown["writes"]) == ({"bag": [[]]}, {"bag": [["pca"], ["pca", "info"]]})
     with pytest.raises(TypeError, match="needs the parameters"):
         PlanStep(templates, inputs={}).to_dict()
