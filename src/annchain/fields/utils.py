@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-__all__ = ["field_is_under", "field_is_under_any", "fields_not_provided", "fields_under_none", "format_field"]
+__all__ = ["field_is_under", "field_is_under_any", "fields_under_none", "format_field"]
 
 EVERY_MEMBER = object()  # in a CollectionHandler field: any member key
 
