@@ -15,7 +15,7 @@ class SubBag(Bag):
 
 
 def test_a_step_is_found_by_name():
-    assert annchain.get_step("tests:double") is double and "tests:double" in annchain.installed()
+    assert annchain.get_step("tests:double") is double and "tests:double" in annchain.installed_steps()
     assert double.describe({"src": ["a"], "out": ["b"]}, impl="numpy")["impl"] == "numpy"
 
 

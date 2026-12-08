@@ -4,10 +4,10 @@ import numpy as np
 import pytest
 from toy import Bag
 
-from annchain._step import STEPS, installed
+from annchain._step import STEPS, installed_steps
 from annchain._types import FORMS, TYPES, type_of
 
-installed(), type_of(object)  # every plugin's steps and types, before any test snapshots them
+installed_steps(), type_of(object)  # every plugin's steps and types, before any test snapshots them
 
 
 @pytest.fixture(autouse=True)

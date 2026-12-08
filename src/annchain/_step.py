@@ -501,11 +501,11 @@ def get_step(name_or_step: str | Step) -> Step:
         for ep in entry_points(group="annchain.steps", name=name_or_step):
             ep.load()
     if name_or_step not in STEPS:
-        raise KeyError(f"no step {name_or_step!r}; installed: {installed()}")
+        raise KeyError(f"no step {name_or_step!r}; installed: {installed_steps()}")
     return STEPS[name_or_step]
 
 
-def installed() -> list[str]:
+def installed_steps() -> list[str]:
     """The names of every registered step, the ``annchain.steps`` entry points loaded."""
     load_entry_points("annchain.steps")
     return sorted(STEPS)

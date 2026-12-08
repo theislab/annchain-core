@@ -13,7 +13,7 @@
     implementation
     Step
     get_step
-    installed
+    installed_steps
 ```
 
 ## Types

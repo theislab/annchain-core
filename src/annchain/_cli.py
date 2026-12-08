@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from annchain import Chain, InputPaths, Plan, PlanError, PlanStep, get_step, installed
+from annchain import Chain, InputPaths, Plan, PlanError, PlanStep, get_step, installed_steps
 
 
 def _pairs(items: list[str], what: str) -> dict[str, str]:
@@ -135,6 +135,6 @@ def main(argv: list[str] | None = None) -> None:
                         s.params[k] = str(Path(new).resolve())
             chain.run(only=a.plan)
         else:
-            print("\n".join(installed()))
+            print("\n".join(installed_steps()))
     except PlanError as e:
         raise SystemExit(f"the chain has problems:\n{e}") from None
