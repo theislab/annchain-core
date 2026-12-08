@@ -32,7 +32,6 @@ import sys
 import typing
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from importlib.metadata import entry_points
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any, TypedDict
@@ -524,10 +523,9 @@ def get_step(name_or_step: str | Step) -> Step:
     if callable(name_or_step):
         raise TypeError(f"{name_or_step!r} is not declared with @annchain.step")
     if name_or_step not in STEPS:
-        for ep in entry_points(group="annchain.steps", name=name_or_step):
-            ep.load()
+        load_entry_points("annchain.steps")  # an entry point may register any steps, whatever its name
     if name_or_step not in STEPS:
-        raise KeyError(f"no step {name_or_step!r}; installed: {installed_steps()}")
+        raise KeyError(f"no step {name_or_step!r}; installed: {sorted(STEPS)}")
     return STEPS[name_or_step]
 
 
