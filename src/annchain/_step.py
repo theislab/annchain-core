@@ -174,7 +174,7 @@ class Step:
         values |= {k: kwargs.pop(k) for k in list(kwargs) if k in self.input_names}
         if missing := [n for n in self.input_names if n not in values]:
             raise TypeError(f"{self.name} needs the inputs {missing}")
-        state = Plan(values, [PlanStep(self, inputs={n: n for n in values}, impl=impl, **kwargs)]).run()
+        state = Plan(values, [PlanStep(self, inputs={n: n for n in values}, impl=impl, params=kwargs)]).run()
         new = {o: state[o] for o in self.outputs}
         return None if not new else next(iter(new.values())) if len(new) == 1 else new
 

@@ -6,7 +6,7 @@ import scipy.sparse as sp
 from toy import Bag, BagPaths, double
 
 import annchain
-from annchain import InputPaths, PlanError, PlanStep, implementation, register_form, register_type, step
+from annchain import InputPaths, PlanError, implementation, register_form, register_type, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
@@ -62,14 +62,14 @@ def test_a_parameter_typed_as_fields_is_parsed_without_being_read(bag):
     assert seen == [((("m", "x"),), ["a"], ["k"])]  # a field not read stays as given
     assert typed.describe({"src": ["a"], "also": [["m", "x"]]})["reads"] == {"bag": [["a"]]}
     with pytest.raises(TypeError, match=r"also is a list of fields, got 'a'"):
-        PlanStep(typed, inputs={}, src=["a"], also="a").to_dict()
+        typed.describe({"src": ["a"], "also": "a"})
 
     @step("tests:two_types", default="x")
     def two(bag: Bag, files: BagPaths, *, also: list[Field]): ...
 
     implementation(two, name="x", accepts={}, produces={})(lambda bag, files, *, also: None)
     with pytest.raises(TypeError, match=r"also is typed as fields, of inputs of two types; list it in reads or writes"):
-        PlanStep(two, inputs={}, also=[["a"]]).to_dict()
+        two.describe({"also": [["a"]]})
 
 
 @pytest.mark.parametrize(
@@ -138,7 +138,7 @@ def test_invalid_forms_fail_when_bound(accepts, message):
 
     implementation(bad, name="x", accepts=accepts, produces={})(lambda bag, n, *, src: None)
     with pytest.raises((TypeError, ValueError), match=message):
-        PlanStep(bad, inputs={}, src=["a"]).to_dict()
+        bad.describe({"src": ["a"]})
 
 
 def test_the_step_gets_only_its_reads_read_only(bag):
@@ -236,9 +236,9 @@ def test_declaration_resolves_parameters_and_templates():
     shown = templates.describe({"out": ["pca"]})
     assert (shown["reads"], shown["writes"]) == ({"bag": [[]]}, {"bag": [["pca"], ["pca", "info"]]})
     with pytest.raises(TypeError, match="needs the parameters"):
-        PlanStep(templates, inputs={}).to_dict()
+        templates.describe()
     with pytest.raises(TypeError, match="takes no parameter"):
-        PlanStep(templates, inputs={}, out=["x"], typo=1).to_dict()
+        templates.describe({"out": ["x"], "typo": 1})
 
 
 def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
@@ -251,7 +251,7 @@ def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
 
     implementation(formatted, name="x", accepts={}, produces={})(lambda bag, *, keys: None)
     with pytest.raises(ValueError, match="keys is empty"):
-        PlanStep(formatted, inputs={}, keys=()).to_dict()
+        formatted.describe({"keys": ()})
 
 
 def _takes_bag(bag: Bag): ...
@@ -424,4 +424,4 @@ def test_produces_for_a_copy_names_only_fields_it_copies():
 
     implementation(copy_a, name="x", accepts={}, produces={"c": {("zzz",): "annchain:numpy"}})(lambda bag: None)
     with pytest.raises(ValueError, match=r"produces 'c'\.\[zzz\] is outside the step contract"):
-        PlanStep(copy_a, inputs={}).to_dict()
+        copy_a.describe()

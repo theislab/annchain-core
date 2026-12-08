@@ -54,7 +54,7 @@ def _inline(tokens: list[str]) -> list[PlanStep]:
         inputs = set(get_step(name).inputs)
         pairs = {k: yaml.safe_load(v) for k, v in _pairs(kv, name).items()}
         given = {k: v for k, v in pairs.items() if k in inputs}
-        steps.append(PlanStep(name, inputs=given, **{k: v for k, v in pairs.items() if k not in inputs}))
+        steps.append(PlanStep(name, inputs=given, params={k: v for k, v in pairs.items() if k not in inputs}))
         segment = []
     return steps
 

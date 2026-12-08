@@ -38,14 +38,14 @@ class PlanStep:
         inputs: Mapping[str, str],
         outputs: Mapping[str, str] | None = None,
         impl: str | None = None,
-        **params,
+        params: Mapping[str, Any] | None = None,
     ):
         self.step, self.inputs, self.outputs, self.impl, self.params = (
             step,
             dict(inputs),
             dict(outputs or {}),
             impl,
-            params,
+            dict(params or {}),
         )
 
     @property
@@ -83,7 +83,13 @@ class PlanStep:
     @classmethod
     def from_dict(cls, d: Mapping) -> PlanStep:
         d = dict(d)
-        return cls(d.pop("step"), inputs=d.pop("inputs", {}), outputs=d.pop("outputs", None), **d)
+        return cls(
+            d.pop("step"),
+            inputs=d.pop("inputs", {}),
+            outputs=d.pop("outputs", None),
+            impl=d.pop("impl", None),
+            params=d,
+        )
 
 
 def _source(v: Any, folder: str | Path | None = None) -> Any:
