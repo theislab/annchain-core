@@ -449,6 +449,10 @@ def _copy_read(bag):
         (["chain", "-f", "{chain}", "--input", "raw=x"], r"--input and --target replace one plan's"),
         (["chain", "-f", "{chain}", "--plan", "nope"], r"no plan 'nope'"),
         (["chain", "-f", "{chain}", "--plan", "prep", "--input", "zz=x"], r"plan 'prep' has no inputs \['zz'\]"),
+        (
+            ["chain", "-f", "{chain}", "--plan", "prep", "--input", "raw=3"],
+            r"--input raw takes a path or a list of them",
+        ),
         (["chain", "-f", "{chain}", "--plan", "prep", "--target", "nope.json=x.json"], r"writes no target"),
         (["check", "{broken}"], r"the chain has problems:\n.*do not exist"),
     ],

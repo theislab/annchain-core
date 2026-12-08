@@ -23,8 +23,8 @@ from pathlib import Path
 
 import yaml
 
-from annchain._plan import Chain, Plan, PlanError, PlanStep, _source
-from annchain._step import _path, bind, get_step, installed
+from annchain import Chain, InputPaths, Plan, PlanError, PlanStep
+from annchain._step import bind, get_step, installed
 
 
 def _pairs(items: list[str], what: str) -> dict[str, str]:
@@ -35,6 +35,11 @@ def _pairs(items: list[str], what: str) -> dict[str, str]:
             raise SystemExit(f"{what} takes KEY=VALUE, got {s!r}")
         out[key] = value
     return out
+
+
+def _absolute(p: str | Path, folder: str | Path | None) -> Path:
+    """``p``, if relative, under ``folder`` (else the working directory)."""
+    return (Path(folder or ".") / p).resolve()
 
 
 def _inline(tokens: list[str]) -> list[PlanStep]:
@@ -115,13 +120,17 @@ def main(argv: list[str] | None = None) -> None:
                 plan: Plan = chain.plans[name]
                 if unknown := sorted(set(inputs) - set(plan.inputs)):
                     raise SystemExit(f"plan {name!r} has no inputs {unknown}; they are {list(plan.inputs)}")
-                plan.inputs |= {k: _source(v, Path.cwd()) for k, v in inputs.items()}
+                for k, v in inputs.items():
+                    if not isinstance(v, str | list) or not all(isinstance(p, str) for p in v if isinstance(v, list)):
+                        raise SystemExit(f"--input {k} takes a path or a list of them, got {v!r}")
+                    plan.inputs[k] = InputPaths(_absolute(p, None) for p in (v if isinstance(v, list) else [v]))
                 for old, new in _pairs(a.target, "--target").items():
                     found = [
                         (s, k)
                         for s in plan.steps
                         for k in get_step(s.step).targets
-                        if s.params.get(k) is not None and _path(s.params[k], plan.folder) == _path(old, plan.folder)
+                        if s.params.get(k) is not None
+                        and _absolute(s.params[k], plan.folder) == _absolute(old, plan.folder)
                     ]
                     if not found:
                         raise SystemExit(f"plan {name!r} writes no target {old}")
