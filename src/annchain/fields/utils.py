@@ -14,7 +14,11 @@ EVERY_MEMBER = object()  # in a CollectionHandler field: any member key
 
 
 def field_is_under(f: tuple, prefix: tuple) -> bool:
-    """Whether field ``f`` is ``prefix`` or under it; ``*`` in ``prefix`` (a collection's field) matches any member."""
+    """Whether field ``f`` is ``prefix`` or under it.
+
+    In a collection's field declared for every member, printed ``*``, that key matches any member; a member named
+    ``"*"`` is only itself.
+    """
     return len(f) >= len(prefix) and all(p is EVERY_MEMBER or p == k for p, k in zip(prefix, f, strict=False))
 
 

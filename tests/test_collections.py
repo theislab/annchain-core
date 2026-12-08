@@ -4,6 +4,7 @@ from toy import Bag, double
 
 from annchain import Plan, PlanError, PlanStep, implementation, step
 from annchain.fields import CollectionHandler
+from annchain.fields.utils import field_is_under
 
 
 @step("tests:total_each", default="numpy", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
@@ -119,3 +120,8 @@ def one(a=1.0):
 def test_a_collection_mistake_is_refused(do, error, message):
     with pytest.raises(error, match=message):
         do()
+
+
+def test_a_member_named_star_is_one_member():
+    assert not field_is_under((0, "a"), ("*", "a"))
+    assert field_is_under(("*", "a", "b"), ("*", "a"))
