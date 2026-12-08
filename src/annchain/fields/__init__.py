@@ -17,8 +17,9 @@ from annchain.fields.utils import EVERY_MEMBER, fields_not_provided, format_fiel
 __all__ = ["ALL_FIELDS", "CollectionHandler", "Field", "FieldHandler", "ReadOnlyFieldHandler", "same_fields_as"]
 
 Field = tuple
+"""A field: a tuple path into a value, such as ``("obsm", "pca")``."""
 ALL_FIELDS: Field = ()
-"""The empty path: the whole value. ``reads={"adata": [ALL_FIELDS]}`` reads all of it."""
+"""The whole value, as the empty path. ``reads={"adata": [ALL_FIELDS]}`` reads all of it."""
 
 
 @dataclass(frozen=True)
