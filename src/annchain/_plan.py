@@ -209,11 +209,11 @@ class Plan:
         """Write the plan to ``path``, its paths relative to the file."""
         _write_yaml(path, self.to_dict(relative_to=Path(path).parent))
 
-    def check(self) -> list[BoundStep]:
-        """Check the whole plan from metadata and declarations, reading no data.
+    def check(self) -> None:
+        """Check the whole plan from metadata and declarations, reading no data; :class:`PlanError` lists every problem."""
+        self._check()
 
-        Raises :class:`PlanError` listing every problem, else returns the bound steps.
-        """
+    def _check(self) -> list[BoundStep]:
         bound_steps, errors, _ = self._simulate({})
         if errors:
             raise PlanError("\n".join(errors))
@@ -253,7 +253,7 @@ class Plan:
         what nothing else holds is freed as the plan runs. In-memory inputs get
         the fields steps add, as a step called directly adds them; pass copies to keep the originals.
         """
-        bound_steps = self.check()
+        bound_steps = self._check()
         last = {name: i for i, s in enumerate(self.steps) for name in s.inputs.values()}
         state, new = dict(self.inputs), {}
         with _staging() as stage:
@@ -465,16 +465,19 @@ class Chain:
     def to_yaml(self, path: str | Path) -> None:
         _write_yaml(path, {"plans": {k: p.to_dict(relative_to=Path(path).parent) for k, p in self.plans.items()}})
 
-    def check(self, only: str | None = None) -> dict[str, list[BoundStep]]:
-        """Check every plan before anything runs.
+    def check(self, only: str | None = None) -> None:
+        """Check every plan before anything runs; :class:`PlanError` lists every problem.
 
         A plan's inputs are checked against what earlier plans write. With ``only``, that plan alone, whose inputs
         must exist.
         """
+        self._check(only)
+
+    def _check(self, only: str | None = None) -> dict[str, list[BoundStep]]:
         if only is not None:
             if only not in self.plans:
                 raise PlanError(f"no plan {only!r}; the plans are {list(self.plans)}")
-            return {only: self.plans[only].check()}
+            return {only: self.plans[only]._check()}
         errors: list[str] = []
         out: dict[str, list[BoundStep]] = {}
         pending: dict[Path, Known] = {}

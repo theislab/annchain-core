@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> None:
                 raise SystemExit(e.args[0] if e.args else str(e)) from None
             print(json.dumps(bound.to_json(), indent=2))
         elif a.command == "check":
-            for plan_name, bound_steps in Chain.load(a.chain).check().items():
+            for plan_name, bound_steps in Chain.load(a.chain)._check().items():
                 for d in bound_steps:
                     out = d.to_json()
                     print(

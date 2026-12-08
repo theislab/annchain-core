@@ -599,3 +599,9 @@ def test_a_plan_returns_what_its_last_step_makes_and_frees_each_object_after_its
         {"step": alive, "inputs": {"copy": "copy"}},
     ]
     assert Plan({}, steps).run() == {"n": 0}  # the last step's outputs; bag is gone once copied
+
+
+def test_check_returns_nothing(bag):
+    plan = Plan({"bag": bag}, [double_step(["a"], ["b"])])
+    assert plan.check() is None
+    assert Chain({"only": plan}).check() is None
