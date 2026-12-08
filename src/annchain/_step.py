@@ -35,7 +35,7 @@ from dataclasses import dataclass, field, replace
 from importlib.metadata import entry_points
 from pathlib import Path
 from types import NoneType, UnionType
-from typing import Any
+from typing import Any, TypedDict
 
 from annchain._types import FORMS, OutputPath, RegisteredType, is_paths, load_entry_points, type_of
 from annchain.fields import ALL_FIELDS, Field, ReadOnlyFieldHandler, same_fields_as
@@ -80,7 +80,7 @@ class Step:
     outputs: dict[str, tuple[Any, Any]]
     default: str
     validate_params: Callable[[dict[str, Any]], None] | None = None
-    implementations: dict[str, Implementation] = field(default_factory=dict)
+    _implementations: dict[str, Implementation] = field(default_factory=dict)
 
     @functools.cached_property
     def _hints(self) -> dict[str, Any]:
@@ -123,6 +123,13 @@ class Step:
             if type_of(cls).handler is None and e is not None:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}, which has no fields")
         return out
+
+    def describe(self, params: Mapping[str, Any] | None = None, impl: str | None = None) -> StepDescription:
+        """What the step does with ``params``, as plain data: its implementation, parameters, reads, writes and outputs.
+
+        ``impl`` names the implementation, else the default. Raises as a plan would on parameters it refuses.
+        """
+        return bind(self, params or {}, impl).to_json()
 
     @functools.cached_property
     def targets(self) -> tuple[str, ...]:
@@ -167,24 +174,24 @@ class Step:
         values |= {k: kwargs.pop(k) for k in list(kwargs) if k in self.input_names}
         if missing := [n for n in self.input_names if n not in values]:
             raise TypeError(f"{self.name} needs the inputs {missing}")
-        state = Plan(values, [PlanStep(self, inputs={n: n for n in values}, impl=impl, **kwargs)]).run()
+        state = Plan(values, [PlanStep(self, inputs={n: n for n in values}, impl=impl, params=kwargs)]).run()
         new = {o: state[o] for o in self.outputs}
         return None if not new else next(iter(new.values())) if len(new) == 1 else new
 
-    def implementation(self, name: str | None = None) -> Implementation:
+    def _implementation(self, name: str | None = None) -> Implementation:
         """Implementation ``name``; with none, the step's default."""
-        if (name or self.default) not in self.implementations:
+        if (name or self.default) not in self._implementations:
             load_entry_points("annchain.steps")
         if name is None:
-            if self.default not in self.implementations:
+            if self.default not in self._implementations:
                 raise ValueError(
                     f"{self.name}: its default implementation {self.default!r} is not registered; is the package "
-                    f"that provides it installed? available: {list(self.implementations)}"
+                    f"that provides it installed? available: {list(self._implementations)}"
                 )
             name = self.default
-        if name not in self.implementations:
-            raise ValueError(f"{self.name}: unknown implementation {name!r}; available: {list(self.implementations)}")
-        return self.implementations[name]
+        if name not in self._implementations:
+            raise ValueError(f"{self.name}: unknown implementation {name!r}; available: {list(self._implementations)}")
+        return self._implementations[name]
 
 
 def step(
@@ -271,12 +278,38 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
             )
         if any(p.default is not p.empty for p in _signature(fn).parameters.values()):
             raise TypeError(f"{s.name}: implementation {name!r} repeats defaults; they are the step's")
-        if name in s.implementations:
+        if name in s._implementations:
             raise ValueError(f"{s.name}: implementation {name!r} is already registered")
-        s.implementations[name] = Implementation(name, fn, accepts, produces)
+        s._implementations[name] = Implementation(name, fn, accepts, produces)
         return fn
 
     return register
+
+
+class OutputDescription(TypedDict):
+    """A new output in a :class:`StepDescription`."""
+
+    type: str
+    """The registered type's name."""
+    fields: list[list[Any]] | dict[str, str] | None
+    """Its fields as JSON lists, ``{"same_fields_as": input}``, or ``None`` for a type without fields."""
+
+
+class StepDescription(TypedDict):
+    """What a step does with its parameters, as plain data: what :meth:`Step.describe` and the plans' ``check`` return."""
+
+    step: str
+    """The step's name."""
+    impl: str
+    """The implementation's name."""
+    params: dict[str, Any]
+    """Every parameter, defaults included, as a plan file holds it."""
+    reads: dict[str, list[list[Any]]]
+    """Input -> the fields it reads, as JSON lists."""
+    writes: dict[str, list[list[Any]]]
+    """Input -> the fields it writes in place, as JSON lists."""
+    outputs: dict[str, OutputDescription]
+    """New output -> its type and fields."""
 
 
 @dataclass(frozen=True)
@@ -322,7 +355,7 @@ class BoundStep:
     def targets(self) -> dict[str, Path]:
         return {k: self.params[k] for k in self.step.targets if self.params[k] is not None}
 
-    def to_json(self) -> dict:
+    def to_json(self) -> StepDescription:
         fields = lambda fs: (
             {"same_fields_as": fs.name} if isinstance(fs, same_fields_as) else None if fs is None else _plain(fs)
         )
@@ -365,7 +398,7 @@ def bind(
     if missing := [p.name for p in sig if p.default is p.empty and p.name not in params]:
         raise TypeError(f"{s.name} needs the parameters {missing}")
     params = {**{p.name: p.default for p in sig if p.default is not p.empty}, **params}
-    chosen = s.implementation(impl)
+    chosen = s._implementation(impl)
     label = f"{s.name}/{chosen.name}"
 
     entries: list[tuple[Any, ReadOnlyFieldHandler | None]] = [
@@ -392,7 +425,8 @@ def bind(
         if k in s.lists and v is not None and not isinstance(v, list | tuple):
             raise TypeError(f"{s.name}: {k} is a list of fields, got {v!r}")
         by_param[k] = [] if v is None else [fs.parse(f) for f in v] if k in s.lists else [fs.parse(v)]
-        params[k] = None if v is None else tuple(by_param[k]) if k in s.lists else by_param[k][0]
+        member = [f[1:] if len(f) > 0 and f[0] is EVERY_MEMBER else f for f in by_param[k]]  # members are not named
+        params[k] = None if v is None else tuple(member) if k in s.lists else member[0]
     for k in s.targets:
         if params[k] is not None:
             params[k] = _path(params[k], folder)
@@ -493,11 +527,11 @@ def get_step(name_or_step: str | Step) -> Step:
         for ep in entry_points(group="annchain.steps", name=name_or_step):
             ep.load()
     if name_or_step not in STEPS:
-        raise KeyError(f"no step {name_or_step!r}; installed: {installed()}")
+        raise KeyError(f"no step {name_or_step!r}; installed: {installed_steps()}")
     return STEPS[name_or_step]
 
 
-def installed() -> list[str]:
+def installed_steps() -> list[str]:
     """The names of every registered step, the ``annchain.steps`` entry points loaded."""
     load_entry_points("annchain.steps")
     return sorted(STEPS)

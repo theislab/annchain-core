@@ -23,8 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from annchain._plan import Chain, Plan, PlanError, PlanStep, _source
-from annchain._step import _path, bind, get_step, installed
+from annchain import Chain, InputPaths, Plan, PlanError, PlanStep, get_step, installed_steps
 
 
 def _pairs(items: list[str], what: str) -> dict[str, str]:
@@ -35,6 +34,14 @@ def _pairs(items: list[str], what: str) -> dict[str, str]:
             raise SystemExit(f"{what} takes KEY=VALUE, got {s!r}")
         out[key] = value
     return out
+
+
+def _absolute(p: str | Path, folder: str | Path | None) -> Path:
+    """``p``, if relative, under ``folder`` (else the working directory).
+
+    As the private ``_step._path`` does; the CLI keeps to the public API.
+    """
+    return (Path(folder or ".") / p).resolve()
 
 
 def _inline(tokens: list[str]) -> list[PlanStep]:
@@ -50,7 +57,7 @@ def _inline(tokens: list[str]) -> list[PlanStep]:
         inputs = set(get_step(name).inputs)
         pairs = {k: yaml.safe_load(v) for k, v in _pairs(kv, name).items()}
         given = {k: v for k, v in pairs.items() if k in inputs}
-        steps.append(PlanStep(name, inputs=given, **{k: v for k, v in pairs.items() if k not in inputs}))
+        steps.append(PlanStep(name, inputs=given, params={k: v for k, v in pairs.items() if k not in inputs}))
         segment = []
     return steps
 
@@ -83,17 +90,15 @@ def main(argv: list[str] | None = None) -> None:
         if a.command == "bind":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
             try:
-                bound = bind(a.step, params, a.impl)
+                described = get_step(a.step).describe(params, a.impl)
             except (KeyError, TypeError, ValueError) as e:
                 raise SystemExit(e.args[0] if e.args else str(e)) from None
-            print(json.dumps(bound.to_json(), indent=2))
+            print(json.dumps(described, indent=2))
         elif a.command == "check":
-            for plan_name, bound_steps in Chain.load(a.chain).check().items():
-                for d in bound_steps:
-                    out = d.to_json()
-                    print(
-                        json.dumps({"plan": plan_name, "step": d.label, "reads": out["reads"], "writes": out["writes"]})
-                    )
+            for plan_name, steps in Chain.load(a.chain).check().items():
+                for d in steps:
+                    step = f"{d['step']}/{d['impl']}"
+                    print(json.dumps({"plan": plan_name, "step": step, "reads": d["reads"], "writes": d["writes"]}))
         elif a.command == "chain":
             if a.file and tokens:
                 raise SystemExit("give a chain file (-f) or inline steps after 'then', not both")
@@ -115,13 +120,18 @@ def main(argv: list[str] | None = None) -> None:
                 plan: Plan = chain.plans[name]
                 if unknown := sorted(set(inputs) - set(plan.inputs)):
                     raise SystemExit(f"plan {name!r} has no inputs {unknown}; they are {list(plan.inputs)}")
-                plan.inputs |= {k: _source(v, Path.cwd()) for k, v in inputs.items()}
+                for k, v in inputs.items():
+                    paths = v if isinstance(v, list) else [v]
+                    if len(paths) == 0 or not all(isinstance(p, str) for p in paths):
+                        raise SystemExit(f"--input {k} takes a path or a list of them, got {v!r}")
+                    plan.inputs[k] = InputPaths(_absolute(p, None) for p in paths)
                 for old, new in _pairs(a.target, "--target").items():
                     found = [
                         (s, k)
                         for s in plan.steps
                         for k in get_step(s.step).targets
-                        if s.params.get(k) is not None and _path(s.params[k], plan.folder) == _path(old, plan.folder)
+                        if s.params.get(k) is not None
+                        and _absolute(s.params[k], plan.folder) == _absolute(old, plan.folder)
                     ]
                     if not found:
                         raise SystemExit(f"plan {name!r} writes no target {old}")
@@ -129,10 +139,6 @@ def main(argv: list[str] | None = None) -> None:
                         s.params[k] = str(Path(new).resolve())
             chain.run(only=a.plan)
         else:
-            print("\n".join(installed()))
+            print("\n".join(installed_steps()))
     except PlanError as e:
         raise SystemExit(f"the chain has problems:\n{e}") from None
-
-
-if __name__ == "__main__":
-    main()

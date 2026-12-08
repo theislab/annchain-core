@@ -34,6 +34,9 @@ bibtex_bibfiles = ["references.bib"]
 typehints_defaults = "braces"
 always_use_bars_union = True  # use `|` instead of `Union` in types even when building with Python ≤3.14
 
+# `annchain.step` and `annchain.Step` would share a stub file on a case-insensitive filesystem.
+autosummary_filename_map = {"annchain.Step": "annchain.Step-class"}
+
 html_static_path = ["_static"]
 html_css_files = ["css/custom.css"]
 
@@ -42,7 +45,15 @@ xref_overrides = {
     # (e.g. `igraph._igraph.GraphBase`), map it to the documented name here.
     # For a missing link that can’t be fixed this way, add it to `nitpick_ignore` instead.
     #     "igraph._igraph.GraphBase": "igraph.GraphBase",
+    "annchain._step.Step": "annchain.Step",
 }
 
-# The bound implementation is inspectable through Declaration.implementation.
-nitpick_ignore = [("py:class", "annchain._step.Implementation")]
+
+def _skip_dict_methods(app, what, name, obj, skip, options):
+    """Leave out the methods a TypedDict takes from dict: their docstrings are not reST."""
+    return True if getattr(obj, "__qualname__", "").startswith("dict.") else None
+
+
+def setup(app):
+    """Hide dict's methods on the TypedDict pages."""
+    app.connect("autodoc-skip-member", _skip_dict_methods)

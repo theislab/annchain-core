@@ -165,7 +165,7 @@ A workflow engine that stages files elsewhere replaces a plan’s inputs and tar
 
 - `inputs` maps object names to values. A file is `InputPaths(path)` or `InputPaths([base, *stores])`; a string is
   only a string. In-memory values, such as an AnnData, can be inputs too.
-- `steps` are dicts, as in YAML, or `PlanStep(step, inputs=..., outputs=None, impl=None, **params)`.
+- `steps` are dicts, as in YAML, or `PlanStep(step, inputs=..., outputs=None, impl=None, params=None)`.
 - `folder` is what relative paths are relative to; by default the working directory.
 
 ```python
@@ -178,23 +178,27 @@ plan = Plan(
         PlanStep(
             "anndata:add_mask",
             inputs={"adata": "adata"},
-            use=["obs", "drug"],
-            values=["control"],
-            out=["obs", "is_control"],
+            params={"use": ["obs", "drug"], "values": ["control"], "out": ["obs", "is_control"]},
         ),
         PlanStep(
             "anndata:add_split_labels",
             inputs={"adata": "adata"},
-            group_by=[["obs", "drug"]],
-            shared=["obs", "is_control"],
-            test=["d1"],
-            val=["d2"],
-            out=["obs", "split"],
+            params={
+                "group_by": [["obs", "drug"]],
+                "shared": ["obs", "is_control"],
+                "test": ["d1"],
+                "val": ["d2"],
+                "out": ["obs", "split"],
+            },
         ),
-        PlanStep("anndata:write", inputs={"adata": "adata"}, target="prep/split.zarr", fields=[["obs", "split"]]),
+        PlanStep(
+            "anndata:write",
+            inputs={"adata": "adata"},
+            params={"target": "prep/split.zarr", "fields": [["obs", "split"]]},
+        ),
     ],
 )
-bound = plan.check()  # one bound step per step; raises PlanError listing every problem
+plan.check()  # raises PlanError listing every problem; else what each step reads and writes
 plan.run()  # checks again, runs, publishes the targets; returns what the last step makes, here nothing
 plan.to_yaml("split.yml")  # the plan as a file, its paths relative to the file
 ```

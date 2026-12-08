@@ -100,8 +100,9 @@ Three things describe what a step gets, at two levels:
   `register_type(list[ad.AnnData], name="anndata:list", handler=CollectionHandler(list, ad.AnnData))`, and the same
   for a `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member; a single
   member cannot be addressed, and a write adds the field to every member. A field read of an empty collection MUST be
-  refused. A step on a collection gets the whole collection; the engine never runs a step once per member, and a step
-  taking the member type refuses a collection. An error about a missing field names the member.
+  refused. A step on a collection gets the whole collection, and its field parameters as the members' fields, such as
+  `("obsm", "pca")`; the engine never runs a step once per member, and a step taking the member type refuses a
+  collection. An error about a missing field names the member.
 
 ### 3.3 Forms
 
@@ -192,7 +193,9 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 - Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step, an
   implementation of a step, a form or a type under a name already registered MUST be refused, even by the same
   definition run again. A package exposes its steps through the `annchain.steps` entry point group, each entry point
-  named like its step; `annchain list` shows what is installed.
+  named like its step; `annchain list` (`installed_steps()`) shows what is installed, and `get_step(name)` loads one.
+  The CLI uses only the public API: `annchain bind` prints `Step.describe(params, impl)`, and `annchain check` prints
+  what each step reads and writes, from `Chain.check()`.
 
 - A step's name SHOULD say what kind of step it is: `add_*` only adds fields; a plain verb (`select`, `concat`,
   `load`, `write`) makes a new object or moves data in or out.

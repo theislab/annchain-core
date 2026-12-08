@@ -13,6 +13,9 @@
     implementation
     Step
     get_step
+    installed_steps
+    StepDescription
+    OutputDescription
 ```
 
 ## Types
@@ -61,7 +64,6 @@ and formatting them for messages.
     field_is_under
     field_is_under_any
     fields_under_none
-    fields_not_provided
     format_field
 ```
 
