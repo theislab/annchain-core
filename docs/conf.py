@@ -47,3 +47,13 @@ xref_overrides = {
     #     "igraph._igraph.GraphBase": "igraph.GraphBase",
     "annchain._step.Step": "annchain.Step",
 }
+
+
+def _skip_dict_methods(app, what, name, obj, skip, options):
+    """Leave out the methods a TypedDict takes from dict: their docstrings are not reST."""
+    return True if getattr(obj, "__qualname__", "").startswith("dict.") else None
+
+
+def setup(app):
+    """Hide dict's methods on the TypedDict pages."""
+    app.connect("autodoc-skip-member", _skip_dict_methods)

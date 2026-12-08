@@ -20,7 +20,7 @@ import yaml
 
 from annchain._planner import PlanError, _taken, checked, checked_chain
 from annchain._run import call
-from annchain._step import Step, _path, _plain, bind
+from annchain._step import Step, StepDescription, _path, _plain, bind
 from annchain._types import InputPaths, OutputPath
 
 
@@ -152,7 +152,7 @@ class Plan:
         """Write the plan to ``path``, its paths relative to the file."""
         _write_yaml(path, self.to_dict(relative_to=Path(path).parent))
 
-    def check(self) -> list[dict]:
+    def check(self) -> list[StepDescription]:
         """Check the whole plan from metadata and declarations, reading no data; :class:`PlanError` lists every problem.
 
         Returns what each step does, as :meth:`Step.describe` gives it.
@@ -263,7 +263,7 @@ class Chain:
     def to_yaml(self, path: str | Path) -> None:
         _write_yaml(path, {"plans": {k: p.to_dict(relative_to=Path(path).parent) for k, p in self.plans.items()}})
 
-    def check(self, only: str | None = None) -> dict[str, list[dict]]:
+    def check(self, only: str | None = None) -> dict[str, list[StepDescription]]:
         """Check every plan before anything runs; :class:`PlanError` lists every problem.
 
         A plan's inputs are checked against what earlier plans write. With ``only``, that plan alone, whose inputs

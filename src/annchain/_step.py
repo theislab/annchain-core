@@ -35,7 +35,7 @@ from dataclasses import dataclass, field, replace
 from importlib.metadata import entry_points
 from pathlib import Path
 from types import NoneType, UnionType
-from typing import Any
+from typing import Any, TypedDict
 
 from annchain._types import FORMS, OutputPath, RegisteredType, is_paths, load_entry_points, type_of
 from annchain.fields import ALL_FIELDS, Field, ReadOnlyFieldHandler, same_fields_as
@@ -124,7 +124,7 @@ class Step:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}, which has no fields")
         return out
 
-    def describe(self, params: Mapping[str, Any] | None = None, impl: str | None = None) -> dict[str, Any]:
+    def describe(self, params: Mapping[str, Any] | None = None, impl: str | None = None) -> StepDescription:
         """What the step does with ``params``, as plain data: its implementation, parameters, reads, writes and outputs.
 
         ``impl`` names the implementation, else the default. Raises as a plan would on parameters it refuses.
@@ -286,6 +286,32 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
     return register
 
 
+class OutputDescription(TypedDict):
+    """A new output in a :class:`StepDescription`."""
+
+    type: str
+    """The registered type's name."""
+    fields: list[list[Any]] | dict[str, str] | None
+    """Its fields as JSON lists, ``{"same_fields_as": input}``, or ``None`` for a type without fields."""
+
+
+class StepDescription(TypedDict):
+    """What a step does with its parameters, as plain data: what :meth:`Step.describe` and the plans' ``check`` return."""
+
+    step: str
+    """The step's name."""
+    impl: str
+    """The implementation's name."""
+    params: dict[str, Any]
+    """Every parameter, defaults included, as a plan file holds it."""
+    reads: dict[str, list[list[Any]]]
+    """Input -> the fields it reads, as JSON lists."""
+    writes: dict[str, list[list[Any]]]
+    """Input -> the fields it writes in place, as JSON lists."""
+    outputs: dict[str, OutputDescription]
+    """New output -> its type and fields."""
+
+
 @dataclass(frozen=True)
 class BoundStep:
     """A step bound to its parameters and an implementation.
@@ -329,7 +355,7 @@ class BoundStep:
     def targets(self) -> dict[str, Path]:
         return {k: self.params[k] for k in self.step.targets if self.params[k] is not None}
 
-    def to_json(self) -> dict:
+    def to_json(self) -> StepDescription:
         fields = lambda fs: (
             {"same_fields_as": fs.name} if isinstance(fs, same_fields_as) else None if fs is None else _plain(fs)
         )

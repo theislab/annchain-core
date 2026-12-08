@@ -3,7 +3,7 @@ from typing import Any
 import numpy as np
 import pytest
 import scipy.sparse as sp
-from toy import Bag, BagPaths, double
+from toy import Bag, BagPaths, double, load
 
 import annchain
 from annchain import InputPaths, PlanError, implementation, register_form, register_type, step
@@ -17,6 +17,13 @@ class SubBag(Bag):
 def test_a_step_is_found_by_name():
     assert annchain.get_step("tests:double") is double and "tests:double" in annchain.installed_steps()
     assert double.describe({"src": ["a"], "out": ["b"]}, impl="numpy")["impl"] == "numpy"
+
+
+def test_a_description_has_the_keys_its_type_declares():
+    described = load.describe()
+    assert described.keys() == annchain.StepDescription.__annotations__.keys()
+    for output in described["outputs"].values():
+        assert output.keys() == annchain.OutputDescription.__annotations__.keys()
 
 
 def test_a_direct_call_adds_the_written_field(bag):
