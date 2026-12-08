@@ -49,8 +49,11 @@ xref_overrides = {
 }
 
 
-def setup(app):
+def _skip_dict_methods(app, what, name, obj, skip, options):
     """Leave out the methods a TypedDict takes from dict: their docstrings are not reST."""
-    app.connect(
-        "autodoc-skip-member", lambda *a: True if getattr(a[3], "__qualname__", "").startswith("dict.") else None
-    )
+    return True if getattr(obj, "__qualname__", "").startswith("dict.") else None
+
+
+def setup(app):
+    """Hide dict's methods on the TypedDict pages."""
+    app.connect("autodoc-skip-member", _skip_dict_methods)

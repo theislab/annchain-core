@@ -291,7 +291,7 @@ class OutputDescription(TypedDict):
 
     type: str
     """The registered type's name."""
-    fields: list[Any] | dict[str, str] | None
+    fields: list[list[Any]] | dict[str, str] | None
     """Its fields as JSON lists, ``{"same_fields_as": input}``, or ``None`` for a type without fields."""
 
 
@@ -299,13 +299,17 @@ class StepDescription(TypedDict):
     """What a step does with its parameters, as plain data: what :meth:`Step.describe` and the plans' ``check`` return."""
 
     step: str
+    """The step's name."""
     impl: str
+    """The implementation's name."""
     params: dict[str, Any]
-    reads: dict[str, list[Any]]
+    """Every parameter, defaults included, as a plan file holds it."""
+    reads: dict[str, list[list[Any]]]
     """Input -> the fields it reads, as JSON lists."""
-    writes: dict[str, list[Any]]
+    writes: dict[str, list[list[Any]]]
     """Input -> the fields it writes in place, as JSON lists."""
     outputs: dict[str, OutputDescription]
+    """New output -> its type and fields."""
 
 
 @dataclass(frozen=True)
