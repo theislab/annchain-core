@@ -1,378 +1,601 @@
-"""Writes that name fields, plans that resume, names that mean one object, and chains of plans passing data through
-the stores they write."""
-
 import json
-import shutil
+import os
+import re
+import subprocess
+import sys
+import weakref
+from pathlib import Path
 
-import anndata as ad
+import numpy as np
 import pytest
-import zarr
+import scipy.sparse as sp
+import toy
+from toy import Bag
 
-from annchain import Chain, Plan, PlanError, PlanStep, View, X
+from annchain import (
+    Chain,
+    InputPaths,
+    OutputPath,
+    Plan,
+    PlanError,
+    PlanStep,
+    implementation,
+    register_type,
+    step,
+)
 from annchain._cli import main
-
-FIT = ["obs", "is_fit"]
-
-
-def prep_steps():
-    return [
-        PlanStep(
-            "add_split_labels",
-            inputs={"adata": "cells"},
-            group_by=["drug"],
-            shared={"drug": "control"},
-            out=["obs", "split"],
-            seed=1,
-        ),
-        PlanStep("add_mask", inputs={"adata": "cells"}, use=["obs", "split"], values=["train", "all"], out=FIT),
-        PlanStep("add_normalized", inputs={"adata": "cells"}, use=X, out=["layers", "lognorm"]),
-        PlanStep(
-            "add_pca",
-            inputs={"adata": "cells"},
-            use=["layers", "lognorm"],
-            mask_obs=FIT,
-            out=["obsm", "pca"],
-            n_comps=3,
-        ),
-    ]
+from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
-def stored(path):
-    return zarr.open_group(path).attrs["annchain"]["fields"]
+def load_step(source="raw", **params):
+    return {"step": "tests:load", "inputs": {"source": source}, **params}
 
 
-def test_write_names_fields_and_the_rest_are_intermediates(base, tmp_path):
-    write = {
-        "cells": [
-            {"path": tmp_path / "labels.zarr", "fields": [["obs", "split"]]},
-            {"path": tmp_path / "pca.zarr", "fields": [["obsm", "pca"], ["varm", "pca"], ["uns", "pca"]]},
-        ]
-    }
-    Plan({"cells": str(base)}, prep_steps(), write).run()
-    assert stored(tmp_path / "labels.zarr") == [["obs", "split"]]
-    assert stored(tmp_path / "pca.zarr") == [["obsm", "pca"], ["varm", "pca"], ["uns", "pca"]]
-    view = View(base, [tmp_path / "labels.zarr", tmp_path / "pca.zarr"])
-    assert ("layers", "lognorm") not in view.fields and ("obs", "is_fit") not in view.fields  # intermediates
+def double_step(src, out, obj="bag"):
+    return {"step": "tests:double", "inputs": {"bag": obj}, "src": src, "out": out}
 
 
-def test_a_path_target_takes_every_added_field_the_others_do_not(base, tmp_path):
-    write = {"cells": [tmp_path / "rest.zarr", {"path": tmp_path / "pca.zarr", "fields": [["obsm", "pca"]]}]}
-    Plan({"cells": str(base)}, prep_steps(), write).run()
-    assert stored(tmp_path / "pca.zarr") == [["obsm", "pca"]]
-    assert ["obsm", "pca"] not in stored(tmp_path / "rest.zarr") and ["uns", "pca"] in stored(tmp_path / "rest.zarr")
+def save_step(target, fields, obj="bag"):
+    return {"step": "tests:save", "inputs": {"bag": obj}, "target": str(target), "fields": fields}
 
 
-def test_write_targets_are_checked(base, adata, tmp_path):
-    t = lambda name, *fields: {"path": tmp_path / name, "fields": [list(f) for f in fields]}
-    bad = {
-        "cells": [
-            t("a.zarr", ("obs", "drug")),
-            t("b.zarr", ("obsm", "pca")),
-            t("c.zarr", ("obsm", "pca")),
-            tmp_path / "d.zarr",
-            tmp_path / "e.zarr",
-            tmp_path / "e.zarr",
+def read(path):
+    return json.loads(path.read_text())
+
+
+def test_load_steps_and_save_a_target(stored, tmp_path):
+    returned = Plan(
+        {"raw": InputPaths(stored)},
+        [load_step(fields=[["a"]]), double_step(["a"], ["b"]), save_step(out := tmp_path / "out.json", [["b"]])],
+    ).run()
+    assert read(out) == {"b": [2.0, 4.0, 6.0]}
+    assert returned == {}  # the save makes no new object
+
+
+def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
+    (taken := tmp_path / "taken.json").write_text("{}")
+    plan = Plan(
+        {"raw": InputPaths(stored), "gone": InputPaths(tmp_path / "gone.json")},
+        [
+            load_step(fields=[["a"], ["zz"]]),
+            double_step(["q"], ["a"]),
+            {"step": "tests:double", "inputs": {"bag": "raw"}, "src": ["a"], "out": ["b"]},
+            save_step(taken, [["a"]]),
+            save_step(tmp_path / "twice.json", [["a"]]),
+            save_step(tmp_path / "twice.json", [["a"]]),
+            {"step": "tests:nope", "inputs": {}},
         ],
-        "sel": [t("f.zarr", ("obs", "drug"))],
-    }
-    steps = [
-        *prep_steps(),
-        PlanStep("select", inputs={"adata": "cells"}, outputs={"selected": "sel"}, axis="var", names=["m0"]),
-    ]
-    with pytest.raises(PlanError) as e:
-        Plan({"cells": str(base)}, steps, bad).check()
-    text = str(e.value)
-    assert "are targets more than once" in text
-    assert "only one target of 'cells' may take every added field" in text
-    assert "go to more than one target" in text and '"obsm", "pca"' in text
-    assert "are not made by this plan" in text and '"obs", "drug"' in text
-    assert "'sel' is a new object, written whole" in text
-
-
-def test_a_plan_resumes_when_done_and_refuses_anything_else(base, tmp_path):
-    out = tmp_path / "prep.zarr"
-    plan = Plan({"cells": str(base)}, prep_steps(), {"cells": out})
-    plan.run()
-    before = sorted((p, p.stat().st_mtime_ns) for p in out.rglob("*"))
-    assert plan.run() == {}  # done: nothing runs, nothing is written
-    assert sorted((p, p.stat().st_mtime_ns) for p in out.rglob("*")) == before
-    changed = Plan({"cells": str(base)}, prep_steps()[:3], {"cells": out})
-    with pytest.raises(PlanError, match="exists; outputs are written once"):
-        changed.run()
-    two = Plan(
-        {"cells": str(base)}, prep_steps(), {"cells": [out, {"path": tmp_path / "x.zarr", "fields": [["obsm", "pca"]]}]}
     )
-    with pytest.raises(PlanError, match="exists; outputs are written once"):
-        two.check()
+    with pytest.raises(PlanError) as e:
+        plan.check()
+    lines = str(e.value).splitlines()
+    assert lines[0].startswith("input 'gone':")
+    assert "reads ['[zz]'] of 'raw', which no input or earlier step provides" in lines[1]
+    assert "reads ['[q]'] of 'bag', which no input or earlier step provides" in lines[2]
+    assert "would overwrite ['[a]'] of 'bag'" in lines[3]
+    assert "'raw' is of type InputPaths; the step takes tests:bag; read it with a load step" in lines[4]
+    assert "taken.json exists; targets are written once" in lines[5]
+    assert "twice.json is written twice" in lines[6]
+    assert "no step 'tests:nope'" in lines[7]
+    assert len(lines) == 8
+    assert not (tmp_path / "twice.json").exists()
 
 
-def test_a_partly_written_plan_is_refused(base, tmp_path):
-    write = {"cells": [tmp_path / "rest.zarr", {"path": tmp_path / "pca.zarr", "fields": [["obsm", "pca"]]}]}
-    Plan({"cells": str(base)}, prep_steps(), write).run()
-    shutil.rmtree(tmp_path / "pca.zarr")
-    with pytest.raises(PlanError, match="only .* of this plan's targets exist"):
-        Plan({"cells": str(base)}, prep_steps(), write).run()
+@step("tests:wants_csr", default="x", reads={"bag": [["a"]]})
+def wants_csr(bag: Bag):
+    """Reads ``a`` as CSR."""
 
 
-def test_a_name_means_one_object(base):
-    steps = [PlanStep("select", inputs={"adata": "cells"}, outputs={"selected": "cells"}, axis="var", names=["m0"])]
-    with pytest.raises(PlanError, match="would take names in use"):
-        Plan({"cells": str(base)}, steps).check()
+implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
 
 
-def two_plans(base, tmp_path, graphs_steps=None):
+def test_a_load_gives_forms_checked_against_readers(stored):
+    with pytest.raises(PlanError, match=r"'bag'\[a\] is annchain:numpy, expected \('annchain:scipy-csr',\)"):
+        Plan({"raw": InputPaths(stored)}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]).check()
+
+
+def test_an_implementation_may_produce_the_forms_it_is_given(bag):
+    @step("tests:copy_a", default="x", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
+    def copy_a(bag: Bag): ...
+
+    as_given = lambda p, inputs: {"copy": {f: forms for f, forms in inputs["bag"].items() if forms is not None}}
+    implementation(copy_a, name="x", accepts={}, produces=as_given)(lambda bag: Bag({("a",): sp.csr_matrix(bag["a",])}))
+    copy, read = {"step": copy_a, "inputs": {"bag": "bag"}}, {"step": wants_csr, "inputs": {"bag": "copy"}}
+    with pytest.raises(PlanError, match=r"'copy'\[a\] is annchain:numpy, expected \('annchain:scipy-csr',\)"):
+        Plan({"bag": bag}, [copy, read]).check()
+    with pytest.raises(TypeError, match=r"copy\[a\] is annchain:scipy-csr, expected \('annchain:numpy',\)"):
+        copy_a(bag)  # given numpy, it makes a csr
+
+
+def test_a_failing_step_publishes_no_target(stored, tmp_path):
+    @step("tests:fail", default="x", reads={"bag": [["a"]]})
+    def fail(bag: Bag): ...
+
+    @implementation(fail, name="x", accepts={}, produces={})
+    def _(bag):
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        Plan(
+            {"raw": InputPaths(stored)},
+            [
+                load_step(),
+                save_step(tmp_path / "new" / "early.json", [["a"]]),
+                {"step": fail, "inputs": {"bag": "bag"}},
+            ],
+        ).run()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["in.json"]
+
+
+def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
+    @step("tests:lazy_writer", default="x")
+    def lazy_writer(bag: Bag, *, target: OutputPath): ...
+
+    implementation(lazy_writer, name="x", accepts={}, produces={})(lambda bag, *, target: None)
+    with pytest.raises(ValueError, match="nothing was written"):
+        lazy_writer(bag, target=tmp_path / "x.json")
+
+
+def test_yaml_round_trip_keeps_relative_paths(stored, tmp_path):
+    plan = Plan({"raw": InputPaths(stored)}, [load_step(fields=[["a"]]), save_step(tmp_path / "o.json", [["a"]])])
+    plan.to_yaml(f := tmp_path / "plan.yml")
+    text = f.read_text()
+    assert "in.json" in text and str(tmp_path) not in text
+    Plan.load(f).run()
+    assert read(tmp_path / "o.json") == {"a": [1.0, 2.0, 3.0]}
+
+
+def test_a_relative_target_stays_relative_to_the_plan_folder(stored, tmp_path, monkeypatch):
+    (elsewhere := tmp_path / "elsewhere").mkdir()
+    (tmp_path / "sub").mkdir()
+    monkeypatch.chdir(elsewhere)
+    plan = Plan({"raw": InputPaths(stored)}, [load_step(fields=[["a"]]), save_step("o.json", [["a"]])], folder=tmp_path)
+    plan.to_yaml(f := tmp_path / "sub" / "plan.yml")
+    Plan.load(f).run()
+    assert read(tmp_path / "o.json") == {"a": [1.0, 2.0, 3.0]}
+
+
+def chain(stored, tmp_path):
     return Chain(
         {
             "prep": {
-                "inputs": {"cells": str(base)},
-                "steps": [s.to_dict() for s in prep_steps()],
-                "write": {
-                    "cells": [
-                        {
-                            "path": str(tmp_path / "prep.zarr"),
-                            "fields": [["obs", "split"], ["obs", "is_fit"], ["obsm", "pca"]],
-                        }
-                    ]
-                },
+                "inputs": {"raw": str(stored)},
+                "steps": [load_step(), double_step(["a"], ["b"]), save_step(tmp_path / "b.json", [["b"]])],
             },
-            "z": {
-                "inputs": {"cells": {"plan": "prep"}},
-                "steps": graphs_steps
-                or [
-                    {
-                        "step": "add_zscore",
-                        "inputs": {"adata": "cells"},
-                        "use": ["obsm", "pca"],
-                        "mask_obs": FIT,
-                        "out": ["obsm", "z"],
-                    }
+            "use": {
+                "inputs": {"raw": [str(stored), str(tmp_path / "b.json")]},
+                "steps": [
+                    load_step(fields=[["a"], ["b"]]),
+                    double_step(["b"], ["c"]),
+                    save_step(tmp_path / "c.json", [["c"]]),
                 ],
-                "write": {"cells": str(tmp_path / "z.zarr")},
             },
         }
     )
 
 
-def test_a_chain_passes_data_between_plans_through_their_stores(base, tmp_path):
-    chain = two_plans(base, tmp_path)
-    assert chain.resolved("z").inputs["cells"] == [str(base), str(tmp_path / "prep.zarr")]
-    chain.run()
-    view = View(base, [tmp_path / "prep.zarr", tmp_path / "z.zarr"])
-    assert view.where[("obsm", "z")] == tmp_path / "z.zarr" and view.where[("obsm", "pca")] == tmp_path / "prep.zarr"
-    assert chain.run() == []  # both done: none ran
+def test_a_chain_links_plans_by_paths(stored, tmp_path):
+    c = chain(stored, tmp_path)
+    c.check()
+    with pytest.raises(PlanError, match="b.json'] do not exist"):
+        c.check(only="use")
+    assert c.run() == ["prep", "use"]
+    assert read(tmp_path / "c.json") == {"c": [4.0, 8.0, 12.0]}
 
 
-def test_a_chain_is_checked_whole_before_any_plan_runs(base, tmp_path):
-    reads_an_intermediate = [
-        {"step": "add_zscore", "inputs": {"adata": "cells"}, "use": ["layers", "lognorm"], "out": ["layers", "z"]}
-    ]
-    chain = two_plans(base, tmp_path, reads_an_intermediate)
-    with pytest.raises(PlanError, match=r"plan 'z': step 1 \(add_zscore\): reads .*lognorm"):
-        chain.run()
-    assert not (tmp_path / "prep.zarr").exists()  # prep did not run either
+def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
+    c = chain(stored, tmp_path)
+    c.plans["use"].steps[1] = PlanStep.from_dict(double_step(["zz"], ["c"]))
+    with pytest.raises(PlanError, match=r"plan 'use': step 2 .*reads \['\[zz\]'\]"):
+        c.check()
 
 
-def test_references_are_checked(base, tmp_path):
-    chain = two_plans(base, tmp_path)
-    chain.plans["prep"].inputs["other"] = {"plan": "z"}  # a later plan
-    chain.plans["z"].inputs["ghost"] = {"plan": "prep"}  # prep writes no 'ghost'
-    chain.plans["z"].inputs["odd"] = {"plan": "prep", "object": "cells"}  # no renaming
-    with pytest.raises(PlanError) as e:
-        chain.check()
-    text = str(e.value)
-    assert "'other' refers to 'z', which is not an earlier plan" in text
-    assert "plan 'prep' does not write 'ghost'" in text
-    assert "'odd' is {plan: <name>}, the object of the same name" in text
+def test_a_same_as_output_has_the_forms_its_implementation_produces(bag):
+    reader = {"step": wants_csr, "inputs": {"bag": "copy"}}
+    Plan({"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, reader]).check()  # a copy may be in any form
+    with pytest.raises(PlanError, match="expected"):
+        Plan({"copy": bag}, [reader]).check()
 
 
-def test_a_later_plan_cannot_make_an_object_an_earlier_one_has(base, tmp_path):
-    chain = two_plans(base, tmp_path)
-    chain.plans["z"].inputs["cells"] = str(base)  # its own 'cells', not prep's
-    with pytest.raises(PlanError, match="'cells' is plan 'prep''s object; refer to it as {plan: prep}"):
-        chain.check()
+def test_a_step_taking_the_whole_value_keeps_what_earlier_steps_added(bag):
+    @step("tests:whole", default="x")
+    def whole(d: dict): ...
+
+    implementation(whole, name="x", accepts={}, produces={})(lambda d: None)
+    Plan(
+        {"bag": bag}, [double_step(["a"], ["b"]), {"step": whole, "inputs": {"d": "bag"}}, double_step(["b"], ["c"])]
+    ).check()
 
 
-def test_references_resolve_through_several_plans(base, tmp_path):
-    chain = two_plans(base, tmp_path)
-    chain.plans["last"] = Plan.from_dict(
-        {
-            "inputs": {"cells": {"plan": "z"}},
-            "steps": [
-                {
-                    "step": "add_mask",
-                    "inputs": {"adata": "cells"},
-                    "use": ["obs", "drug"],
-                    "values": ["d0"],
-                    "out": ["obs", "is_d0"],
-                }
-            ],
-            "write": {"cells": str(tmp_path / "last.zarr")},
-        }
-    )
-    assert chain.resolved("last").inputs["cells"] == [str(base), str(tmp_path / "prep.zarr"), str(tmp_path / "z.zarr")]
-    chain.run()
-    assert View(base, chain.resolved("last").written("cells")[1:]).read([["obs", "is_d0"]]).obs["is_d0"].sum() == 20
+def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
+    @step("tests:either", default="x", outputs={"x": Bag | int})
+    def either(bag: Bag): ...
+
+    @step("tests:takes_int", default="x")
+    def takes_int(n: int): ...
+
+    seen: list[int] = []
+    implementation(either, name="x", accepts={}, produces={})(lambda bag: 3)
+    implementation(takes_int, name="x", accepts={}, produces={})(lambda n: seen.append(n))
+    Plan({"bag": bag}, [{"step": either, "inputs": {"bag": "bag"}}, {"step": takes_int, "inputs": {"n": "x"}}]).run()
+    assert seen == [3]
 
 
-def test_chain_yaml_and_the_cli_run_one_plan_at_a_time(base, tmp_path, capsys):
-    two_plans(base, tmp_path).to_yaml(tmp_path / "chain.yml")
-    main(["check", str(tmp_path / "chain.yml")])
-    printed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [(p["plan"], p["step"]) for p in printed][-1] == ("z", "add_zscore")
-    main(["chain", "-f", str(tmp_path / "chain.yml"), "--plan", "prep"])
-    assert (tmp_path / "prep.zarr").exists() and not (tmp_path / "z.zarr").exists()
-    # as a workflow task would: the staged view in, a path of its own out
+def test_cli_runs_one_plan_with_staged_paths(stored, tmp_path, monkeypatch):
+    chain(stored, tmp_path).to_yaml(f := tmp_path / "chain.yml")
+    monkeypatch.chdir(tmp_path)
+    main(["check", str(f)])
+    main(["chain", "-f", str(f), "--plan", "prep", "--target", "b.json=staged.json"])
+    assert read(tmp_path / "staged.json") == {"b": [2.0, 4.0, 6.0]}
+    main(["chain", "-f", str(f), "--plan", "use", "--input", f"raw=[{stored}, staged.json]"])
+    assert read(tmp_path / "c.json") == {"c": [4.0, 8.0, 12.0]}
     main(
         [
             "chain",
-            "-f",
-            str(tmp_path / "chain.yml"),
-            "--plan",
-            "z",
             "--input",
-            f"cells=[{base}, {tmp_path / 'prep.zarr'}]",
-            "--write",
-            f"cells={tmp_path / 'task.zarr'}",
+            f"raw={stored}",
+            "then",
+            "tests:load",
+            "source=raw",
+            "then",
+            "tests:save",
+            "bag=bag",
+            "target=inline.json",
+            "fields=[[a]]",
         ]
     )
-    assert stored(tmp_path / "task.zarr") == [["obsm", "z"], ["uns", "z"]]
-    with pytest.raises(SystemExit, match="name it with --plan"):
-        main(["chain", "-f", str(tmp_path / "chain.yml"), "--write", f"cells={tmp_path / 'y.zarr'}"])
+    assert read(tmp_path / "inline.json") == {"a": [1.0, 2.0, 3.0]}
+    with pytest.raises(SystemExit, match="writes no target"):
+        main(["chain", "-f", str(f), "--plan", "prep", "--target", "nope.json=x.json"])
 
 
-def test_a_plain_write_override_keeps_the_targets_fields(base, tmp_path):
-    Plan(
-        {"cells": str(base)}, prep_steps(), {"cells": {"path": str(tmp_path / "p.zarr"), "fields": [["obsm", "pca"]]}}
-    ).to_yaml(tmp_path / "one.yml")
-    main(["chain", "-f", str(tmp_path / "one.yml"), "--write", f"cells={tmp_path / 'staged.zarr'}"])
-    assert stored(tmp_path / "staged.zarr") == [["obsm", "pca"]]
+def test_a_plugin_from_an_entry_point_in_its_own_process(stored, tmp_path):
+    plugin = tmp_path / "plugin"
+    (info := plugin / "ext-1.0.dist-info").mkdir(parents=True)
+    (info / "METADATA").write_text("Name: ext\nVersion: 1.0\n")
+    (info / "entry_points.txt").write_text(
+        "[annchain.steps]\next:sum = ext_steps\ntests:load = toy\ntests:save = toy\n"
+    )
+    (plugin / "ext_steps.py").write_text("""\
+import numpy as np
+from annchain import implementation, step
+from toy import Bag
+
+@step("ext:sum", default="numpy", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
+def total(bag: Bag):
+    "The sum of a."
+
+@implementation(total, name="numpy", accepts={"bag": "annchain:numpy"}, produces={"bag": "annchain:numpy"})
+def _(bag):
+    bag["s",] = np.asarray([bag["a",].sum()])
+""")
+    steps = [load_step(), {"step": "ext:sum", "inputs": {"bag": "bag"}}, save_step("s.json", [["s"]])]
+    (f := tmp_path / "chain.yml").write_text(json.dumps({"inputs": {"raw": "in.json"}, "steps": steps}))
+    tests = os.path.dirname(__file__)
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(plugin), tests, *sys.path])}
+    run = subprocess.run(
+        [sys.executable, "-m", "annchain._cli", "chain", "-f", str(f)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    assert read(tmp_path / "s.json") == {"s": [6.0]}
 
 
-def test_in_memory_inputs_are_written_whole_or_as_named_fields(adata, make, tmp_path):
-    Plan({"cells": adata}, prep_steps(), {"cells": tmp_path / "whole.zarr"}).run()
-    assert "pca" in ad.read_zarr(tmp_path / "whole.zarr").obsm
-    Plan({"cells": make()}, prep_steps(), {"cells": {"path": tmp_path / "f.zarr", "fields": [["obsm", "pca"]]}}).run()
-    assert stored(tmp_path / "f.zarr") == [["obsm", "pca"]]
+def test_a_path_reference_made_by_hand_takes_strings(stored):
+    assert set(toy.load(InputPaths(str(stored)))) == {("a",), ("m", "x")}
 
 
-def test_resume_notices_that_what_a_plan_read_has_changed(base, tmp_path):
-    two_plans(base, tmp_path).run()
-    shutil.rmtree(tmp_path / "prep.zarr")  # prep changes and is rerun
-    changed = two_plans(base, tmp_path)
-    changed.plans["prep"].steps[-1].params["n_comps"] = 2
-    with pytest.raises(PlanError, match=r"z.zarr was written by this plan from inputs that changed since"):
-        changed.run()
-    assert not (tmp_path / "prep.zarr").exists()  # checked before anything ran
+def test_a_target_may_be_given_as_a_target(bag, tmp_path):
+    toy.save(bag, target=OutputPath(tmp_path / "o.json"), fields=[["a"]])
+    assert read(tmp_path / "o.json") == {"a": [0.0, 1.0, 2.0]}
 
 
-def test_resume_notices_another_base(base, tmp_path, make):
-    plan = Plan({"cells": str(base)}, prep_steps(), {"cells": tmp_path / "p.zarr"})
-    plan.run()
-    other = make()
-    other.obs_names = [f"x{i}" for i in range(other.n_obs)]
-    shutil.rmtree(base)
-    other.write_zarr(base)
-    with pytest.raises(PlanError, match="from inputs that changed since"):
+def test_an_optional_output_path_is_staged_and_published(bag, tmp_path):
+    @step("tests:maybe_save", default="json", reads={"bag": ["fields"]})
+    def maybe_save(bag: Bag, *, fields: list[Field] | None = None, report: OutputPath | None = None): ...
+
+    @implementation(maybe_save, name="json", accepts={}, produces={})
+    def _(bag, *, fields, report):
+        if report is not None:
+            assert report.path != tmp_path / "r.json"  # the staged path, not the final one
+            report.path.write_text(json.dumps(sorted("/".join(k) for k in bag)))
+
+    maybe_save(bag, fields=[["a"]], report=tmp_path / "r.json")
+    assert read(tmp_path / "r.json") == ["a"]
+    maybe_save(bag)  # neither given: reads the whole bag, writes nothing
+
+
+@step("tests:shout", default="py", outputs={"loud": str})
+def shout(word: str):
+    """``word`` in capitals."""
+
+
+@implementation(shout, name="py", accepts={}, produces={})
+def _shout(word):
+    return word.upper()
+
+
+def test_a_string_in_python_is_a_value_and_a_path_is_given_as_input_paths(stored):
+    assert shout("world") == "WORLD"
+    assert Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}]).run()["loud"] == "WORLD"
+    with pytest.raises(PlanError, match=r"is of type str; the step takes tests:bag-paths; give a path as InputPaths"):
+        toy.load(str(stored))
+
+
+@step("tests:take_whole", default="py", outputs={"n": int})
+def take_whole(thing: object):
+    """1, for any value."""
+
+
+@implementation(take_whole, name="py", accepts={"thing": "annchain:numpy"}, produces={})
+def _take_whole(thing):
+    return 1
+
+
+def test_a_fielded_value_taken_whole_is_checked_whole(bag):
+    with pytest.raises(PlanError, match=r"'b' is Bag, expected \('annchain:numpy',\)"):
+        Plan({"b": bag}, [{"step": take_whole, "inputs": {"thing": "b"}}]).check()
+
+
+@step("tests:write_dir", default="py")
+def write_dir(*, target: OutputPath, squat: str = ""):
+    """A directory at ``target``; meanwhile someone else makes ``squat``."""
+
+
+@implementation(write_dir, name="py", accepts={}, produces={})
+def _write_dir(*, target, squat):
+    target.path.mkdir()
+    (target.path / "x").write_text("1")
+    if squat:
+        Path(squat).mkdir()
+
+
+@pytest.mark.parametrize("seen_by_the_check", [True, False])
+def test_no_target_is_published_when_one_cannot_be(seen_by_the_check, tmp_path, monkeypatch):
+    if not seen_by_the_check:  # b is made after the check: the first target is published, then removed
+        monkeypatch.setattr("annchain._plan._taken", lambda path: False)
+    a, b = tmp_path / "a", tmp_path / "b"
+    plan = Plan({}, [{"step": write_dir, "target": str(a)}, {"step": write_dir, "target": str(b), "squat": str(b)}])
+    with pytest.raises(FileExistsError):
+        plan.run()
+    assert not a.exists()
+    assert list(b.iterdir()) == []
+
+
+@step("tests:load_unseen", default="json", outputs={"bag": (Bag, [ALL_FIELDS])})
+def load_unseen(source: InputPaths):
+    """A bag from a JSON file; its fields are known only once it is read."""
+
+
+implementation(load_unseen, name="json", accepts={}, produces={})(lambda source: toy._load(source, fields=[ALL_FIELDS]))
+
+
+def test_what_the_planner_cannot_see_is_checked_when_the_step_runs(stored):
+    plan = Plan(
+        {"raw": InputPaths(stored)}, [{"step": load_unseen, "inputs": {"source": "raw"}}, double_step(["zz"], ["b"])]
+    )
+    plan.check()
+    with pytest.raises(ValueError, match=r"reads \['\[zz\]'\] of 'bag'"):
         plan.run()
 
 
-def test_a_new_object_written_whole_resumes(base, tmp_path):
-    steps = [PlanStep("select", inputs={"adata": "cells"}, outputs={"selected": "few"}, axis="var", names=["m0", "m1"])]
-    plan = Plan({"cells": str(base)}, steps, {"few": tmp_path / "few.zarr"})
+def test_a_load_is_told_how_its_files_hold_each_field_not_their_forms(stored):
+    told = []
+    implementation(toy.load, name="told", accepts={}, produces=lambda p, inputs: told.append(inputs["source"]) or {})(
+        toy._load
+    )
+    Plan({"raw": InputPaths(stored)}, [load_step(impl="told")]).run()
+    assert told == [{("a",): [1.0, 2.0, 3.0], ("m", "x"): [1.0, 1.0, 1.0]}] * 2  # the planner's, then the run's
+    implementation(toy.load, name="picky", accepts={"source": "annchain:numpy"}, produces={})(toy._load)
+    with pytest.raises(PlanError, match=r"accepts 'source', paths, which have no forms"):
+        Plan({"raw": InputPaths(stored)}, [load_step(impl="picky")]).check()
+
+
+def test_a_produces_callable_is_not_called_while_its_input_fields_are_unknown(stored, tmp_path):
+    by_key = lambda p, inputs: {"bag": {(f[0],): "annchain:numpy" for f in inputs["source"]}}
+    implementation(toy.load, name="by_key", accepts={}, produces=by_key)(toy._load)
+    first = Plan(
+        {"raw": InputPaths(stored)},
+        [{"step": load_unseen, "inputs": {"source": "raw"}}, save_step(out := tmp_path / "out.json", [ALL_FIELDS])],
+    )
+    later = Plan({"saved": InputPaths(out)}, [load_step("saved", impl="by_key")])
+    Chain({"first": first, "later": later}).check()  # the fields of out.json are known once first has run
+
+
+def test_an_output_path_inside_an_input_or_another_output_is_refused(bag, tmp_path):
+    (store := tmp_path / "store").mkdir()
+    with pytest.raises(PlanError, match=r"is inside input 'store'"):
+        Plan({"bag": bag, "store": InputPaths(store)}, [save_step(store / "new.json", [["a"]])]).check()
+    with pytest.raises(PlanError, match=r"out/x.json and \S*out, also written, are nested"):
+        Plan(
+            {"bag": bag}, [save_step(tmp_path / "out", [["a"]]), save_step(tmp_path / "out" / "x.json", [["a"]])]
+        ).check()
+
+
+def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, monkeypatch):
+    monkeypatch.chdir(stored.parent)
+    plan = Plan({"raw": InputPaths("in.json")}, [load_step(), save_step("o.json", [["a"]])])
+    (other := tmp_path / "other").mkdir()
+    monkeypatch.chdir(other)
     plan.run()
-    assert plan.run() == {}
+    assert read(stored.parent / "o.json") == {"a": [1.0, 2.0, 3.0]}
 
 
-def test_two_plans_cannot_write_one_path(base, tmp_path):
-    chain = two_plans(base, tmp_path)
-    chain.plans["z"].write["cells"][0] = chain.plans["prep"].write["cells"][0].__class__(str(tmp_path / "prep.zarr"))
-    with pytest.raises(PlanError, match="is also plan 'prep''s target"):
-        chain.run()
-    assert not (tmp_path / "prep.zarr").exists()
+@step("tests:copy_read", default="py", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
+def copy_read(bag: Bag):
+    """A new bag of the fields read: ``a``."""
 
 
-def test_a_broken_plan_is_reported_once_not_through_its_dependants(base, tmp_path):
-    chain = two_plans(base, tmp_path)
-    chain.plans["prep"].write["cells"] = Plan({}, [], {"cells": str(tmp_path / "prep.zarr")}).write["cells"]
-    chain.plans["prep"].steps[-1].params["n_comp"] = 3  # a typo: prep makes no PCA, which z reads
+@implementation(copy_read, name="py", accepts={}, produces={})
+def _copy_read(bag):
+    return Bag(bag)
+
+
+def test_a_same_fields_output_has_the_fields_read(bag):
+    assert set(copy_read(bag)) == {("a",)}
+    plan = Plan(
+        {"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, save_step("o.json", [["m", "x"]], "copy")]
+    )
+    with pytest.raises(PlanError, match=r"reads \['\[m, x\]'\] of 'copy'"):
+        plan.check()
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (["chain"], r"^give a chain file \(-f\) or inline steps after 'then'$"),
+        (["chain", "--plan", "p", "then", "tests:load"], r"--plan and --target choose in a chain file"),
+        (["chain", "--target", "a=b", "then", "tests:load"], r"--plan and --target choose in a chain file"),
+        (["bind", "nosuch:step"], r"no step 'nosuch:step'"),
+        (["bind", "tests:double", "--set", "src=[a]"], r"needs the parameters \['out'\]"),
+    ],
+)
+def test_the_cli_says_what_is_wrong(argv, message):
+    with pytest.raises(SystemExit, match=message):
+        main(argv)
+
+
+def test_an_empty_plan_file_is_refused(tmp_path):
+    (f := tmp_path / "plan.yml").write_text("")
+    for load in (Plan.load, Chain.load):
+        with pytest.raises(ValueError, match="holds no plan"):
+            load(f)
+
+
+def test_a_field_written_in_unknown_forms_is_checked_when_its_reader_runs(bag):
+    @step("tests:unsaid", default="x", reads={"bag": [["a"]]}, writes={"bag": [["b"]]})
+    def unsaid(bag: Bag): ...
+
+    @implementation(unsaid, name="x", accepts={}, produces={})  # the forms of [b] are left out
+    def _(bag):
+        bag["b",] = bag["a",] * 2
+
+    Plan({"bag": bag}, [{"step": unsaid, "inputs": {"bag": "bag"}}, double_step(["b"], ["c"])]).check()
+
+
+def test_a_field_under_a_prefix_written_of_an_object_seen_only_when_read_may_be_read(stored, tmp_path):
+    first = Plan(
+        {"raw": InputPaths(stored)},
+        [{"step": load_unseen, "inputs": {"source": "raw"}}, save_step(tmp_path / "m.json", [["m"]])],
+    )
+    later = Plan(
+        {"m": InputPaths(tmp_path / "m.json")}, [load_step("m", fields=[["m", "x"]]), double_step(["m", "x"], ["c"])]
+    )
+    Chain({"first": first, "later": later}).check()  # what is under [m] is known once first has run
+    with pytest.raises(PlanError, match=r"plan 'later': step 2 .*reads \['\[m, y\]'\]"):  # the load reads [m, x] only
+        Chain({"first": first, "later": Plan(later.inputs, [*later.steps[:1], double_step(["m", "y"], ["c"])])}).check()
+
+
+def test_a_target_holds_only_the_fields_written_even_of_an_object_seen_only_when_read(stored, tmp_path):
+    first = Plan(
+        {"raw": InputPaths(stored)},
+        [{"step": load_unseen, "inputs": {"source": "raw"}}, save_step(tmp_path / "a.json", [["a"]])],
+    )
+    later = Plan({"a": InputPaths(tmp_path / "a.json")}, [load_step("a"), double_step(["m", "x"], ["c"])])
+    with pytest.raises(PlanError, match=r"plan 'later': step 2 .*reads \['\[m, x\]'\]"):
+        Chain({"first": first, "later": later}).check()
+
+
+def test_a_load_of_an_existing_and_a_pending_path_sees_both(stored, tmp_path):
+    first = Plan(
+        {"raw": InputPaths(stored)},
+        [load_step(), double_step(["a"], ["b"]), save_step(b := tmp_path / "b.json", [["b"]])],
+    )
+    both = {"both": InputPaths([stored, b])}
+    Chain({"first": first, "later": Plan(both, [load_step("both", fields=[["m", "x"], ["b"]])])}).check()
+    with pytest.raises(PlanError, match=r"plan 'later': step 1 .*reads \['\[c\]'\] of 'both'"):
+        Chain({"first": first, "later": Plan(both, [load_step("both", fields=[["c"]])])}).check()
+
+
+def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag, stored):
+    def positive(p):
+        assert p["n"] > 0, "n must be positive"
+
+    class BrokenPaths(InputPaths):
+        pass
+
+    class BrokenFieldHandler(toy.BagPathsFieldHandler):
+        def fields(self, paths):
+            raise RuntimeError("cannot read the header")
+
+    register_type(BrokenPaths, name="tests:broken-paths", handler=BrokenFieldHandler())
+
+    @step("tests:checked", default="x", reads={"bag": [["a"]]}, validate_params=positive)
+    def checked(bag: Bag, *, n: int): ...
+
+    @step(
+        "tests:load_broken", default="x", reads={"source": ["fields"]}, outputs={"bag": (Bag, same_fields_as("source"))}
+    )
+    def load_broken(source: BrokenPaths, *, fields: list[Field] = [ALL_FIELDS]): ...  # noqa: B006
+
+    implementation(checked, name="x", accepts={}, produces={})(lambda bag, *, n: None)
+    implementation(load_broken, name="x", accepts={}, produces={})(lambda source, *, fields: Bag())
+    steps = [
+        {"step": checked, "inputs": {"bag": "bag"}, "n": -1},
+        {"step": load_broken, "inputs": {"source": "raw"}, "outputs": {"bag": "loaded"}},
+        {"step": checked, "inputs": {"bag": "nope"}, "n": 1},
+    ]
     with pytest.raises(PlanError) as e:
-        chain.check()
-    lines = str(e.value).splitlines()
-    assert lines and all(line.startswith("plan 'prep':") for line in lines)  # nothing about z's knock-on reads
+        Plan({"bag": bag, "raw": InputPaths(stored)}, steps).check()
+    assert re.findall(r"^step \d \(.*?\)", str(e.value), re.MULTILINE) == [
+        "step 1 (tests:checked)",
+        "step 2 (tests:load_broken/x)",
+        "step 3 (tests:checked/x)",
+    ]
+    assert "n must be positive" in str(e.value) and "cannot read the header" in str(e.value)
 
 
-def test_one_plan_runs_where_only_its_staged_inputs_are(base, tmp_path, monkeypatch):
-    two_plans(base, tmp_path).to_yaml(tmp_path / "chain.yml")
-    main(["chain", "-f", str(tmp_path / "chain.yml"), "--plan", "prep"])
-    task = tmp_path / "task"  # a workflow task: the chain file and staged copies, nothing else of the chain's
-    task.mkdir()
-    shutil.copy(tmp_path / "chain.yml", task / "chain.yml")
-    shutil.copytree(base, task / "a.zarr")
-    shutil.copytree(tmp_path / "prep.zarr", task / "prep.zarr")
-    shutil.rmtree(tmp_path / "prep.zarr")  # only the staged copy is left
-    monkeypatch.chdir(task)
-    main(
-        ["chain", "-f", "chain.yml", "--plan", "z", "--input", "cells=[a.zarr, prep.zarr]", "--write", "cells=out.zarr"]
-    )
-    assert View(task / "a.zarr", [task / "prep.zarr", task / "out.zarr"]).read([["obsm", "z"]]).obsm["z"].shape == (
-        220,
-        3,
-    )
+@pytest.mark.parametrize("what", ["step", "implementation"])
+def test_a_plan_file_refuses_code_defined_in_main(what, bag, tmp_path, monkeypatch):
+    @step("tests:main_only", default="x", reads={"bag": [["a"]]})
+    def main_only(bag: Bag): ...
+
+    def impl(bag): ...
+
+    implementation(main_only, name="x", accepts={}, produces={})(impl)
+    monkeypatch.setattr(main_only.fn if what == "step" else impl, "__module__", "__main__")
+    plan = Plan({"raw": InputPaths(tmp_path / "in.json")}, [{"step": main_only, "inputs": {"bag": "raw"}}])
+    with pytest.raises(ValueError, match=rf"{what} .* is defined in __main__"):
+        plan.to_yaml(tmp_path / "plan.yml")
 
 
-def test_one_plan_before_its_earlier_plan_ran(base, tmp_path):
-    two_plans(base, tmp_path).to_yaml(tmp_path / "chain.yml")
-    with pytest.raises(SystemExit, match="input 'cells' is plan 'prep''s, which has not run"):
-        main(["chain", "-f", str(tmp_path / "chain.yml"), "--plan", "z"])
+def test_a_written_plan_names_every_implementation_and_parameter(stored, tmp_path):
+    plan = Plan({"raw": InputPaths(stored)}, [load_step(), double_step(["a"], ["b"])])
+    assert plan.to_dict()["steps"] == [
+        {"step": "tests:load", "inputs": {"source": "raw"}, "impl": "json", "fields": [[]]},
+        {"step": "tests:double", "inputs": {"bag": "bag"}, "impl": "numpy", "src": ["a"], "out": ["b"]},
+    ]
+
+    @step("tests:odd_default", default="x")
+    def odd_default(bag: Bag, *, how: object = object()): ...
+
+    implementation(odd_default, name="x", accepts={}, produces={})(lambda bag, *, how: None)
+    odd = Plan({"raw": InputPaths(stored)}, [load_step(), {"step": odd_default, "inputs": {"bag": "bag"}}])
+    with pytest.raises(ValueError, match="tests:odd_default: the default of how, <object .*>, cannot be written"):
+        odd.to_dict()
 
 
-def test_cli_overrides_are_checked(base, tmp_path):
-    two_plans(base, tmp_path).to_yaml(tmp_path / "chain.yml")
-    f = str(tmp_path / "chain.yml")
-    with pytest.raises(SystemExit, match=r"has no inputs \['hidd'\]"):
-        main(["chain", "-f", f, "--plan", "prep", "--input", f"hidd={base}"])
-    with pytest.raises(SystemExit, match="no plan 'nope'"):
-        main(["chain", "-f", f, "--plan", "nope"])
-    write = {"cells": [str(tmp_path / "a.zarr"), {"path": str(tmp_path / "b.zarr"), "fields": [["obsm", "pca"]]}]}
-    Plan({"cells": str(base)}, prep_steps(), write).to_yaml(tmp_path / "two.yml")
-    with pytest.raises(SystemExit, match="'cells' has 2 targets"):
-        main(["chain", "-f", str(tmp_path / "two.yml"), "--write", f"cells={tmp_path / 'c.zarr'}"])
+def test_a_plan_returns_what_its_last_step_makes_and_frees_each_object_after_its_last_reader():
+    made = []
 
+    @step("tests:make_bag", default="x", outputs={"bag": (Bag, [ALL_FIELDS])})
+    def make_bag(): ...
 
-def test_loading_and_targets_are_validated(base, tmp_path, adata):
-    two_plans(base, tmp_path).to_yaml(tmp_path / "chain.yml")
-    with pytest.raises(ValueError, match="holds several plans"):
-        Plan.load(tmp_path / "chain.yml")
-    with pytest.raises(ValueError, match="a write target is a path or"):
-        Plan({"cells": str(base)}, [], {"cells": {"where": "x"}})
-    memory = Chain(
-        {
-            "a": Plan(
-                {"cells": adata},
-                prep_steps(),
-                {"cells": {"path": str(tmp_path / "f.zarr"), "fields": [["obsm", "pca"]]}},
-            ),
-            "b": {"inputs": {"cells": {"plan": "a"}}, "steps": [], "write": {}},
-        }
-    )
-    with pytest.raises(PlanError, match="came from memory"):
-        memory.check()
+    @step("tests:alive", default="x", outputs={"n": int})
+    def alive(copy: Bag): ...
 
+    def make():
+        made.append(weakref.ref(b := Bag({("a",): np.ones(2)})))
+        return b
 
-def test_one_plan_alone_reports_every_reference_that_has_not_run(base, tmp_path):
-    chain = Chain(
-        {
-            "prep": Plan(
-                {"a": str(base), "b": str(base)},
-                [
-                    PlanStep("add_normalized", inputs={"adata": o}, use=["layers", None], out=["layers", "n"])
-                    for o in "ab"
-                ],
-                {"a": str(tmp_path / "a.zarr"), "b": str(tmp_path / "b.zarr")},
-            ),
-            "z": Plan({"a": {"plan": "prep"}, "b": {"plan": "prep"}}, []),
-        }
-    )
-    with pytest.raises(PlanError) as e:
-        chain.check(only="z")
-    assert "input 'a'" in str(e.value) and "input 'b'" in str(e.value)
+    implementation(make_bag, name="x", accepts={}, produces={})(make)
+    implementation(alive, name="x", accepts={}, produces={})(lambda copy: sum(r() is not None for r in made))
+    steps = [
+        {"step": make_bag},
+        {"step": copy_read, "inputs": {"bag": "bag"}},
+        {"step": alive, "inputs": {"copy": "copy"}},
+    ]
+    assert Plan({}, steps).run() == {"n": 0}  # the last step's outputs; bag is gone once copied

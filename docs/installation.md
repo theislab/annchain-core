@@ -33,14 +33,17 @@ pip install annchain
 
 ## Development version
 
-Install the latest development version from GitHub:
+annchain is not released yet; install it from GitHub. For AnnData, also install the
+[annchain-extra](https://github.com/theislab/annchain-extra) plugin: it registers the AnnData type and its load, write
+and analysis steps. Install both from GitHub in one command. annchain-extra depends on `annchain`, and installed alone
+it would take the older `annchain` 0.1.0 from PyPI, whose API differs.
 
 :::::{tab-set}
 ::::{tab-item} uv
 :sync: uv
 
 ```bash
-uv add git+https://github.com/theislab/annchain.git
+uv add git+https://github.com/theislab/annchain.git "annchain-extra[scanpy] @ git+https://github.com/theislab/annchain-extra.git"
 ```
 ::::
 
@@ -48,16 +51,20 @@ uv add git+https://github.com/theislab/annchain.git
 :sync: pip
 
 ```bash
-pip install git+https://github.com/theislab/annchain.git
+pip install git+https://github.com/theislab/annchain.git "annchain-extra[scanpy] @ git+https://github.com/theislab/annchain-extra.git"
 ```
 ::::
 :::::
 
+The `scanpy` extra adds scanpy and scikit-learn, which `anndata:add_normalized`, `anndata:add_pca` and
+`anndata:add_zscore` need; loading, writing, reshaping and labels work without it. Without annchain-extra, annchain has
+no AnnData type and no steps: `annchain list` prints nothing.
+
 ## Zarr writes
 
-Annchain installs zarrs and uses its codec pipeline when writing Zarr v3 outputs.
-AnnData chooses chunks and shards automatically for eligible arrays, including sparse matrix components.
-The [zarrs documentation](https://github.com/zarrs/zarrs-python) describes codec fallback behavior.
+[annchain-extra](https://github.com/theislab/annchain-extra)’s `anndata:write` writes Zarr v3, and AnnData chooses
+chunks and shards for eligible arrays, sparse matrix components included. Its `anndata:load` and `anndata:write` read
+and write with the [zarrs](https://github.com/zarrs/zarrs-python) codec pipeline.
 
 To work on annchain itself, see {doc}`contributing`.
 

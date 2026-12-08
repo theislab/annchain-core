@@ -12,18 +12,24 @@ and this project adheres to [Semantic Versioning][].
 
 ### Added
 
-- Steps that declare the fields they read and write (`@annchain.step`), the AnnData and DataFrame kinds, output stores
-  and views, the planner and in-memory plans (`annchain.Plan`), the `annchain` command, and the built-in steps
-  `add_split_labels`, `add_mask`, `add_normalized`, `add_pca`, `add_zscore`, `add_whitening`, `select`, `sort`,
-  `materialize`
-- `write:` targets that name fields (`{path, fields}`); fields a plan adds that no target takes are intermediates
-- Chains of plans (`annchain.Chain`, `plans:` in a chain file): a later plan reads `{plan: <name>}`, the object of that
-  name an earlier plan wrote; the whole chain is checked before any plan runs
-- Resume: a plan whose outputs exist and record that plan, run on the same inputs, is skipped
-- `annchain chain --plan` runs one plan; `--input` / `--write` replace that plan's, references staying references
-- A name means one object: a step's new output takes a name no object has yet
-- Streaming steps: `anndata(reads=..., backed=True)` hands a step arrays still on disk, as dask arrays from anndata's
-  lazy reader; a field only such steps read is never loaded. Reads use zarrs' codec pipeline.
-- `add_pca` and `add_normalized` are scanpy's (`pca` with `covariance_eigh`, `normalize_total`, `log1p`), in memory
-  and on dask alike; annchain depends on scanpy and dask.
-- `add_zscore` is scikit-learn's `StandardScaler` (no `epsilon`; a constant column keeps a scale of 1).
+- Steps that declare the fields they read and add, checked as a whole plan before anything runs. A step is a contract
+  (`@annchain.step`, its body a docstring): data inputs are its annotated positional parameters, `reads` / `writes` /
+  `outputs` its fields, `check` its parameter checks. Step names are namespaced
+  (`package:name`) and found through the `annchain.steps` entry points.
+- Implementations (`@annchain.implementation(step, name=, accepts=, produces=)`) declare the forms they take and make
+  per field (`annchain:*` in-memory, dask and backed forms; `register_form` for more); a plan picks one with
+  `impl:`. The planner checks every handoff, and the engine checks the values.
+- Types are Python classes registered with `register_type(cls, name=, handler=)` (and the `annchain.types` entry
+  points). `annchain.fields.FieldHandler` (`parse`, `fields`, `select`, `put`) is the only type protocol; a step gets
+  only the fields it reads, arrays shared read-only. Fields are tuple paths and a prefix holds what is under it. Other
+  classes are opaque, passed whole. Collections of a fielded type are registered explicitly with `CollectionHandler`.
+- Load steps read `InputPaths` inputs; their `stored=` hook gives their fields and forms at check time. Write steps
+  take `OutputPath` parameters: a target is written once, and a plan's targets are published together once every step
+  has run.
+- Plans (`annchain.Plan`) and chains of plans linked by paths (`annchain.Chain`, `plans:` in a chain file); the whole
+  chain is checked before any plan runs. Reruns and provenance are the workflow's (`annchain chain --plan` per task,
+  `--input` / `--target` for staged files).
+- The `annchain` command: `decl`, `check`, `chain` (from a file or inline) and `list`.
+- AnnData support is the separate `annchain-extra` package: the `anndata:anndata` type, `anndata:load`,
+  `anndata:write` and the AnnData steps listed in its README. The core depends on fast-array-utils, numpy,
+  pyyaml and session-info2, not on anndata, pandas or scanpy.

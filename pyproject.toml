@@ -4,7 +4,7 @@ requires = [ "hatch-vcs", "hatchling" ]
 
 [project]
 name = "annchain"
-description = "Chained steps on AnnData that declare the fields they read and write, and write only those"
+description = "Chained steps that declare the fields they read and write"
 readme = "README.md"
 license = { file = "LICENSE" }
 maintainers = [
@@ -24,20 +24,11 @@ classifiers = [
 ]
 dynamic = [ "version" ]
 dependencies = [
-  "anndata>=0.13",
-  "dask[array]>=2026.11",
   "fast-array-utils>=1.5.1",
-  "h5py",
   "numpy",
-  "pandas",
   "pyyaml",
-  "scanpy>=1.11",
-  "scikit-learn>=1.9.1",
-  "scipy",
   # for debug logging (referenced from the issue template)
   "session-info2",
-  "zarr>=3.1.4",
-  "zarrs",
 ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://annchain.readthedocs.io/"
@@ -50,8 +41,12 @@ dev = [
   "twine>=4.0.2",
 ]
 test = [
+  "anndata",
   "coverage>=7.10",
+  "pandas",
   "pytest",
+  "scipy",
+  "zarr",
 ]
 doc = [
   "ipykernel",
@@ -74,6 +69,7 @@ version.source = "vcs"
 build.targets.sdist.exclude = [ "/docs", "/tests" ]
 envs.default.installer = "uv"
 envs.default.dependency-groups = [ "dev" ]
+envs.docs.extra-dependencies = [ "annchain-extra @ git+https://github.com/theislab/annchain-extra.git" ]
 envs.docs.scripts.build = "sphinx-build -M html docs docs/_build -W {args}"
 envs.docs.scripts.clean = "git clean -fdX -- {args:docs}"
 envs.docs.scripts.open = "python -m webbrowser -t docs/_build/html/index.html"
@@ -139,17 +135,13 @@ lint.pydocstyle.convention = "numpy"
 
 [tool.mypy]
 files = [ "src", "tests" ]
-overrides = [ { module = [ "h5py", "scanpy", "scanpy.*", "sklearn", "sklearn.*" ], ignore_missing_imports = true } ]
 
 [tool.pytest]
 addopts = [
   "--import-mode=importlib", # allow using test files with same name
 ]
-filterwarnings = [
-  "error",
-  "ignore::pandas.errors.Pandas4Warning",                                           # anndata sets a deprecated pandas option
-  "ignore:Consolidated metadata is currently not part:zarr.errors.ZarrUserWarning", # zarr's v3 spec note
-]
+filterwarnings = [ "error" ]
+pythonpath = [ "tests" ]
 strict = true
 testpaths = [ "tests" ]
 

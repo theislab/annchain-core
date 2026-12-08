@@ -43,3 +43,6 @@ xref_overrides = {
     # For a missing link that can’t be fixed this way, add it to `nitpick_ignore` instead.
     #     "igraph._igraph.GraphBase": "igraph.GraphBase",
 }
+
+# The bound implementation is inspectable through Declaration.implementation.
+nitpick_ignore = [("py:class", "annchain._step.Implementation")]

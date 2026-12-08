@@ -1,43 +1,71 @@
 # API
 
-## Steps
-
-```{eval-rst}
-.. module:: annchain.steps
-.. currentmodule:: annchain
-
-.. autosummary::
-    :toctree: generated
-
-    steps.add_split_labels
-    steps.add_mask
-    steps.add_normalized
-    steps.add_pca
-    steps.add_zscore
-    steps.add_whitening
-    steps.sort
-    steps.select
-    steps.materialize
-```
-
 ## Declaring steps
 
 ```{eval-rst}
+.. module:: annchain
 .. currentmodule:: annchain
 
 .. autosummary::
     :toctree: generated
 
     step
-    anndata
-    dataframe
-    same_as
-    declare
-    Declaration
+    implementation
+    Step
     get_step
 ```
 
-## Chains
+## Types
+
+```{eval-rst}
+.. currentmodule:: annchain
+
+.. autosummary::
+    :toctree: generated
+
+    register_type
+    register_form
+    InputPaths
+    OutputPath
+```
+
+## Fields
+
+```{eval-rst}
+.. module:: annchain.fields
+.. currentmodule:: annchain.fields
+
+.. autosummary::
+    :toctree: generated
+
+    Field
+    ALL_FIELDS
+    same_fields_as
+    FieldHandler
+    ReadOnlyFieldHandler
+    CollectionHandler
+```
+
+### Field utilities
+
+Helpers for writing a {class}`~annchain.fields.FieldHandler`: matching fields against prefixes, as the planner does,
+and formatting them for messages.
+
+```{eval-rst}
+.. module:: annchain.fields.utils
+.. currentmodule:: annchain.fields.utils
+
+.. autosummary::
+    :toctree: generated
+
+    field_is_under
+    field_is_under_any
+    fields_under_none
+    fields_not_provided
+    format_field
+```
+
+## Plans and chains
 
 ```{eval-rst}
 .. currentmodule:: annchain
@@ -47,20 +75,11 @@
 
     Plan
     PlanStep
-    Target
     Chain
     PlanError
 ```
 
-## Stores
+## AnnData
 
-```{eval-rst}
-.. currentmodule:: annchain
-
-.. autosummary::
-    :toctree: generated
-
-    View
-    open_view
-    run_step
-```
+AnnData’s type and steps are the [annchain-extra](https://github.com/theislab/annchain-extra) package, documented in
+its README.

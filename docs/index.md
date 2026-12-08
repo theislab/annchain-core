@@ -9,7 +9,6 @@
 installation.md
 quickstart.md
 use_cases.md
-design.md
 ```
 
 ```{toctree}
@@ -17,7 +16,8 @@ design.md
 :hidden: true
 :maxdepth: 1
 
-notebooks/example
+typed_implementations.md
+new_type.md
 ```
 
 ```{toctree}

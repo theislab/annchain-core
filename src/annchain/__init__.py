@@ -1,32 +1,23 @@
-"""Chained steps on AnnData and DataFrames that declare the fields they read and write, and write only those.
+"""Chained steps that declare the fields they read and write.
 
-See ``docs/design.md``.
+See ``docs/spec.md``.
 """
 
-from annchain import steps
-from annchain._fields import X
-from annchain._io import View, open_view
-from annchain._plan import Chain, Plan, PlanError, PlanStep, Target
-from annchain._run import run_step
-from annchain._step import ALL, Declaration, anndata, dataframe, declare, get_step, same_as, step
+from annchain._plan import Chain, Plan, PlanError, PlanStep
+from annchain._step import Step, get_step, implementation, step
+from annchain._types import InputPaths, OutputPath, register_form, register_type
 
 __all__ = [
-    "ALL",
     "Chain",
-    "Declaration",
+    "InputPaths",
     "Plan",
     "PlanError",
     "PlanStep",
-    "Target",
-    "View",
-    "X",
-    "anndata",
-    "dataframe",
-    "declare",
+    "Step",
+    "OutputPath",
     "get_step",
-    "open_view",
-    "run_step",
-    "same_as",
+    "implementation",
+    "register_form",
+    "register_type",
     "step",
-    "steps",
 ]
