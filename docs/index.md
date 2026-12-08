@@ -9,7 +9,6 @@
 installation.md
 quickstart.md
 use_cases.md
-design.md
 ```
 
 ```{toctree}

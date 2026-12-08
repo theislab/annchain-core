@@ -4,8 +4,8 @@ Version 0.6, draft, December 2026.
 
 This document states what annchain guarantees and what it requires of the steps it runs: how types, fields and forms
 are declared, where data passes as files and where in memory, in which form a step receives it, who converts it, and
-what an implementation of a step must satisfy. The design document explains why; this one says what must hold. Where
-they disagree, this one wins.
+what an implementation of a step must satisfy. annchain takes data to data; training (which writes model folders)
+and plots and reports are out of scope, a project’s own commands reading what annchain writes.
 
 annchain reuses the scverse stack rather than defining its own: AnnData elements are what anndata reads and writes,
 data on disk reaches streaming steps as dask arrays from anndata’s lazy reader, and steps compute with scanpy,
@@ -13,8 +13,8 @@ fast-array-utils and dask. Where this document leaves something to those librari
 
 ## 1. Conventions
 
-The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Section 9.2 is not normative.
-Appendix A lists the choices this draft makes.
+The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Sections 8.7 and 9.2 are not
+normative. Appendix A lists the choices this draft makes, Appendix B what is still open.
 
 annchain knows no AnnData. AnnData appears here in examples; its fields, load and write are the `annchain-extra`
 package’s, documented in its README.
@@ -192,7 +192,10 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 - Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step, an
   implementation of a step, a form or a type under a name already registered MUST be refused, even by the same
   definition run again. A package exposes its steps through the `annchain.steps` entry point group, each entry point
-  named like its step.
+  named like its step; `annchain list` shows what is installed.
+
+- A step's name SHOULD say what kind of step it is: `add_*` only adds fields; a plain verb (`select`, `concat`,
+  `load`, `write`) makes a new object or moves data in or out.
 
 ### 5.2 Implementations
 
@@ -210,6 +213,8 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   input); an unknown form ID; two entries for one field with different forms; and entries for a field and one under
   it whose forms share none.
 - An input, output or field left out of `accepts` or `produces` takes or makes any form; `accepts={}` checks nothing.
+- An implementation SHOULD be named after the library it calls (`scanpy`, `sklearn`, `numpy`); names are per step, and
+  another package adds its own under its prefix (`rapids:gpu`).
 - The implementation that runs is the one the plan step names (`impl`), else the step's `default`. A package adding
   an implementation to a step therefore changes no plan.
 
@@ -407,6 +412,27 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - A plan whose publishing fails MUST remove every target of that plan already published, and any staged one, before
   raising. Earlier plans of the chain keep their targets.
 
+### 8.7 Workflow engines (not normative)
+
+A Nextflow pipeline of a project, for example:
+
+```text
+CHECK     annchain check chain.yml              in the driver, before any task is submitted
+PREP      annchain chain -f chain.yml --plan P  one task per plan (per dataset or prep variant)
+FIT       <project train command> stores=...    one task per spec and seed
+```
+
+- One task per plan: the data is read once and the plan's steps run in memory; a step is never a task. Split a chain
+  into more plans for other resources or environments, when a step is too expensive to rerun, or to free memory.
+- The driver checks the whole chain; each task checks its plan again on the staged files.
+- Tasks stage bases and stores as symlinks on a filesystem every task sees; bases are never copied. Targets are written
+  once and never changed, so the workflow's default cache keys are safe without hashing large files.
+- The core installs in every model's environment (fast-array-utils, numpy, pyyaml, session-info2); `annchain-extra`
+  adds anndata, pandas, dask, zarr and h5py, and scanpy and scikit-learn with its `scanpy` extra. A plan whose steps
+  need another environment runs there.
+- One generic process running `annchain chain --plan` (with `--input` and `--target` for staged files) covers this;
+  generating Nextflow modules from a chain is worth it only once chains have many plans.
+
 ## 9. Implementations and backends
 
 ### 9.1 Several implementations of one step
@@ -442,3 +468,16 @@ Each could reasonably go the other way.
 - The engine never changes dtype, sparse layout or chunking (§7).
 - The implementation is the plan step's or the step's default, never chosen by what is installed or by the forms a
   load gives (§9.1), and a written plan names it, so a chain gives the same result on every machine.
+
+## Appendix B. Open
+
+- **Inverse transforms**: an `inverse=` function per fitted step, or `annchain.invert(chain, field)`, to map predictions
+  back through whitening, z-score and PCA.
+- **File-valued parameters** (a model folder, a gene-mapping table): declared, so the planner checks they exist and a
+  workflow stages and caches them. Needed for `add_embedding`, which applies a model folder to write `[obsm, out]`.
+- **Resource and environment labels** per plan (`gpu`, `env=concept`) for workflow engines.
+- **Value checks before running**, such as `add_mask` values among a column's categories, read from the file.
+- **Shape checks**: declared shapes (`n_comps`, widths of `use` and `out`).
+- **Writers for opaque values** (a DataFrame, a model): today a project writes one with its own write step.
+- **Loading a collection** from several stores in one step: collections come from Python or from steps today.
+- **The separator of inline chains**: `then`; `!` (as in gst-launch and GDAL) needs quoting in shells.

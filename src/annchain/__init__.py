@@ -1,6 +1,6 @@
 """Chained steps that declare the fields they read and write.
 
-See ``docs/design.md``.
+See ``docs/spec.md``.
 """
 
 from annchain._plan import Chain, Plan, PlanError, PlanStep

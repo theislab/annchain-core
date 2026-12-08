@@ -1,6 +1,6 @@
 # Use cases
 
-Four analyses written as annchain chains, each with what exists today and what it still needs. The pattern is the same
+Five analyses written as annchain chains, each with what exists today and what it still needs. The pattern is the same
 throughout: the project computes its choices (which genes, which groups are held out) from metadata in its own code and
 writes them into the chain; annchain checks the chain before anything runs; data enters each plan through a load step,
 passes between its steps in memory, and leaves through write steps, as stores later plans load.
@@ -141,7 +141,7 @@ the same order. The z-score and whitening statistics are in `uns` under their ke
 predictions back.
 
 - Exists: all of it.
-- Needs: the inverse transforms as a helper (design doc, Open).
+- Needs: the inverse transforms as a helper ([specification](spec.md), Appendix B).
 
 ## 4. A two-pass groupby at scale
 
@@ -193,3 +193,26 @@ within one run, not across nodes. Raw results: annchain-bench’s `results/`.
 
 - Exists: the plan boundary, lazy loads, writes of the partial sums.
 - Needs: the groupby steps are annchain-bench's own, and its chains are not yet written with load and write steps.
+
+## 5. Perturbation models
+
+cf-train trains models of how cells respond to perturbations, and finetunes them. Its prep is project steps, declared
+like any other, replacing scripts that write into data files or produce `.npz` files:
+
+- `add_condition_codes(adata; line, pert, is_control, lines, perts, out)`: `[obsm, out]` holds the line code,
+  perturbation code and control flag of each cell, `[uns, out]` the vocabularies. `preprocess.py` computes the
+  vocabularies and writes them into the chain, so every store and target shares one coding.
+
+- `pseudobulk_deltas(adata; use, line, pert, is_control, mask_obs)`: a new AnnData with one row per line and
+  perturbation, X the difference to that line's control mean, `layers["ctrl_mean"]` the mean (scanpy's `aggregate`).
+  `mask_obs` keeps held-out cells out of the targets.
+
+- `hvg_per_group(adata; use, group, n_top, mask_obs)` and `score_conditions(pred, truth; ...)`: dataframes, opaque
+  values written by the project's own write step.
+
+- Reconstruction targets are `anndata:add_normalized` (`target_sum: 10000`, `log1p: true`).
+
+- Exists: `add_normalized`, `add_split_labels`, `add_mask`, loads and writes.
+
+- Needs: the project steps, in the project. Finetuning and decoder training stay training commands that write model
+  folders.

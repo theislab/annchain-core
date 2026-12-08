@@ -201,7 +201,7 @@ plan.to_yaml("split.yml")  # the plan as a file, its paths relative to the file
 
 `Plan.load("chain.yml")` reads a file of one plan, and `Chain.load("plans.yml")` a file of several.
 
-The {doc}`design <design>` explains the model behind this; the {doc}`API reference <api>` lists every function.
+The {doc}`specification <spec>` states the model behind this; the {doc}`API reference <api>` lists every function.
 
 ## Ordering
 

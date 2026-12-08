@@ -35,7 +35,7 @@ annchain chain --input cells=data/cells.zarr \
   then anndata:write adata=adata target=pca.zarr fields='[[obs, split], [obsm, pca], [varm, pca], [uns, pca]]'
 ```
 
-See the [quickstart][] and the [design][].
+See the [quickstart][] and the [specification][].
 
 ## Getting started
 
@@ -66,7 +66,7 @@ If you found a bug, please use the [issue tracker][].
 > t.b.a
 
 [quickstart]: https://github.com/theislab/annchain/blob/main/docs/quickstart.md
-[design]: https://github.com/theislab/annchain/blob/main/docs/design.md
+[specification]: https://github.com/theislab/annchain/blob/main/docs/spec.md
 [scverse discourse]: https://discourse.scverse.org/
 [issue tracker]: https://github.com/theislab/annchain/issues
 [tests]: https://github.com/theislab/annchain/actions/workflows/test.yaml
