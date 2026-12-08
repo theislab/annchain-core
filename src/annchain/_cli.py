@@ -132,7 +132,3 @@ def main(argv: list[str] | None = None) -> None:
             print("\n".join(installed()))
     except PlanError as e:
         raise SystemExit(f"the chain has problems:\n{e}") from None
-
-
-if __name__ == "__main__":
-    main()
