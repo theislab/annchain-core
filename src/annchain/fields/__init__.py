@@ -35,7 +35,8 @@ class same_fields_as:
 class ReadOnlyFieldHandler(Protocol):
     """What the engine needs of a type made of fields that no step changes, such as files.
 
-    No I/O: loading and writing are steps.
+    No I/O: loading and writing are steps. A handler may also define ``holds(value)``, whether ``value`` is of its type,
+    for a class ``isinstance`` cannot check, such as ``list[ad.AnnData]``; without it, the engine uses ``isinstance``.
     """
 
     def parse(self, f: Any) -> Field:

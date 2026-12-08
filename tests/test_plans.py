@@ -276,7 +276,7 @@ def test_a_plugin_from_an_entry_point_in_its_own_process(stored, tmp_path):
     (info := plugin / "ext-1.0.dist-info").mkdir(parents=True)
     (info / "METADATA").write_text("Name: ext\nVersion: 1.0\n")
     (info / "entry_points.txt").write_text(
-        "[annchain.steps]\next:sum = ext_steps\ntests:load = toy\ntests:save = toy\n"
+        "[annchain.steps]\next = ext_steps\ntests = toy\n"  # one entry point per package, not per step
     )
     (plugin / "ext_steps.py").write_text("""\
 import numpy as np

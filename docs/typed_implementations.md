@@ -235,7 +235,7 @@ add_detected(adata, out=["obs", "n_detected"], min_count=2)
 ```
 
 The command line, and any process that reads a plan file, finds a step through the `annchain.steps` entry points of
-the installed packages. Each entry point is named like the step, and its value is the module that registers it:
+the installed packages. Each entry point’s value is a module that registers steps; its name is free:
 
 ```toml
 # pyproject.toml
@@ -249,12 +249,12 @@ version = "0.1.0"
 dependencies = ["annchain", "annchain-extra"]
 
 [project.entry-points."annchain.steps"]
-"mysteps:add_detected" = "mysteps"
+mysteps = "mysteps"
 ```
 
-A plan naming `mysteps:add_detected` imports `mysteps` through the entry point of that name. `annchain list`, and a
-plan asking for an implementation not registered yet, import every module of the group, so a package that adds an
-implementation to another package’s step lists its module there too. Once the package is installed (`pip install -e .`),
+A plan naming a step not registered yet, `annchain list`, and a plan asking for an implementation not registered yet
+import every module of the group, so a package that adds an implementation to another package’s step lists its module
+there too. Once the package is installed (`pip install -e .`),
 the step runs from a plan file:
 
 ```yaml
