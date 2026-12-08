@@ -47,6 +47,3 @@ xref_overrides = {
     #     "igraph._igraph.GraphBase": "igraph.GraphBase",
     "annchain._step.Step": "annchain.Step",
 }
-
-# The bound implementation is inspectable through Declaration.implementation.
-nitpick_ignore = [("py:class", "annchain._step.Implementation")]

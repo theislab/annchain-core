@@ -341,7 +341,7 @@ def test_a_step_with_no_implementation_says_so():
     def unimplemented(bag: Bag): ...
 
     with pytest.raises(ValueError, match="tests:unimplemented: its default implementation 'x' is not registered"):
-        unimplemented.implementation()
+        unimplemented._implementation()
 
 
 def test_a_name_is_registered_once_even_by_the_same_definition():

@@ -80,7 +80,7 @@ class Step:
     outputs: dict[str, tuple[Any, Any]]
     default: str
     validate_params: Callable[[dict[str, Any]], None] | None = None
-    implementations: dict[str, Implementation] = field(default_factory=dict)
+    _implementations: dict[str, Implementation] = field(default_factory=dict)
 
     @functools.cached_property
     def _hints(self) -> dict[str, Any]:
@@ -171,20 +171,20 @@ class Step:
         new = {o: state[o] for o in self.outputs}
         return None if not new else next(iter(new.values())) if len(new) == 1 else new
 
-    def implementation(self, name: str | None = None) -> Implementation:
+    def _implementation(self, name: str | None = None) -> Implementation:
         """Implementation ``name``; with none, the step's default."""
-        if (name or self.default) not in self.implementations:
+        if (name or self.default) not in self._implementations:
             load_entry_points("annchain.steps")
         if name is None:
-            if self.default not in self.implementations:
+            if self.default not in self._implementations:
                 raise ValueError(
                     f"{self.name}: its default implementation {self.default!r} is not registered; is the package "
-                    f"that provides it installed? available: {list(self.implementations)}"
+                    f"that provides it installed? available: {list(self._implementations)}"
                 )
             name = self.default
-        if name not in self.implementations:
-            raise ValueError(f"{self.name}: unknown implementation {name!r}; available: {list(self.implementations)}")
-        return self.implementations[name]
+        if name not in self._implementations:
+            raise ValueError(f"{self.name}: unknown implementation {name!r}; available: {list(self._implementations)}")
+        return self._implementations[name]
 
 
 def step(
@@ -271,9 +271,9 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
             )
         if any(p.default is not p.empty for p in _signature(fn).parameters.values()):
             raise TypeError(f"{s.name}: implementation {name!r} repeats defaults; they are the step's")
-        if name in s.implementations:
+        if name in s._implementations:
             raise ValueError(f"{s.name}: implementation {name!r} is already registered")
-        s.implementations[name] = Implementation(name, fn, accepts, produces)
+        s._implementations[name] = Implementation(name, fn, accepts, produces)
         return fn
 
     return register
@@ -365,7 +365,7 @@ def bind(
     if missing := [p.name for p in sig if p.default is p.empty and p.name not in params]:
         raise TypeError(f"{s.name} needs the parameters {missing}")
     params = {**{p.name: p.default for p in sig if p.default is not p.empty}, **params}
-    chosen = s.implementation(impl)
+    chosen = s._implementation(impl)
     label = f"{s.name}/{chosen.name}"
 
     entries: list[tuple[Any, ReadOnlyFieldHandler | None]] = [
