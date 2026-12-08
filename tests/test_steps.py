@@ -10,9 +10,15 @@ from annchain._step import bind, get_step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
+class SubBag(Bag):
+    """Of the registered type of Bag."""
+
+
 def test_a_direct_call_adds_the_written_field(bag):
     double(bag, src=["a"], out=["b"])
     np.testing.assert_array_equal(bag["b",], [0, 2, 4])
+    double(sub := SubBag(bag), src=["a"], out=["c"])
+    assert ("c",) in sub
 
 
 def test_a_direct_call_takes_each_input_once(bag):
@@ -58,9 +64,18 @@ def test_a_parameter_typed_as_fields_is_parsed_without_being_read():
         bind(two, {"also": [["a"]]})
 
 
-def test_step_names_are_namespaced():
+@pytest.mark.parametrize(
+    "register",
+    [
+        lambda: step("double", default="x"),
+        lambda: register_type(SubBag, name="subbag"),
+        lambda: register_form("dense", lambda value: True),
+    ],
+    ids=["step", "type", "form"],
+)
+def test_names_are_namespaced(register):
     with pytest.raises(ValueError, match="namespaced"):
-        step("double", default="x")
+        register()
 
 
 def test_an_implementation_takes_the_step_parameters_without_defaults():
@@ -144,24 +159,57 @@ def test_a_prefix_reads_every_field_under_it(bag):
     assert seen == [{("m", "x"), ("m", "y")}]
 
 
+WRITES = {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}
+OUT_K = {"outputs": {"out": (Bag, [["k"]])}}
+
+
 @pytest.mark.parametrize(
-    ("body", "message"),
+    ("declared", "produces", "body", "message"),
     [
-        (lambda bag: (bag.pop(("a",)), bag.__setitem__(("out",), np.ones(3))), "removed"),
-        (lambda bag: bag.update({("a",): np.zeros(3), ("out",): np.ones(3)}), "replaced"),
+        (WRITES, {"bag": "annchain:numpy"}, lambda bag: (bag.pop(("a",)), bag.__setitem__(("out",), 1)), "removed"),
+        (WRITES, {}, lambda bag: bag.update({("a",): np.zeros(3), ("out",): np.ones(3)}), "replaced"),
         (
-            lambda bag: bag.__setitem__(("c",), np.zeros(3)),
+            WRITES,
+            {},
+            lambda bag: bag.__setitem__(("c",), 0),
             r"wrote undeclared \['\[c\]'\], did not write \['\[out\]'\]",
         ),
-        (lambda bag: None, r"did not write \['\[out\]'\]"),
-        (lambda bag: bag.__setitem__(("out",), [1]), r"bag\[out\] is list, expected \('annchain:numpy',\)"),
+        (WRITES, {}, lambda bag: None, r"did not write \['\[out\]'\]"),
+        (
+            WRITES,
+            {"bag": "annchain:numpy"},
+            lambda bag: bag.__setitem__(("out",), [1]),
+            r"bag\[out\] is list, expected",
+        ),
+        (
+            OUT_K,
+            {"out": {("k",): "annchain:dask-numpy"}},
+            lambda bag: Bag({("k",): np.ones(1)}),
+            r"out\[k\] is annchain:numpy, expected \('annchain:dask-numpy',\)",
+        ),
+        (OUT_K, {}, lambda bag: Bag({("j",): np.ones(1)}), r"has \['\[j\]'\] undeclared, lacks \['\[k\]'\]"),
+        ({}, {}, lambda bag: 3, r"returned a int; it declares no new outputs"),
+        ({"outputs": {"x": int, "y": int}}, {}, lambda bag: {"x": 1}, r"returned the outputs \['x'\]; it declares"),
+        ({"outputs": {"n": int}}, {}, lambda bag: "3", r"output 'n' is declared int, got str"),
+    ],
+    ids=[
+        "removes a field",
+        "replaces a field",
+        "writes another field",
+        "writes nothing",
+        "writes another form",
+        "makes another form",
+        "makes other fields",
+        "returns a value it does not declare",
+        "returns fewer outputs",
+        "returns another class",
     ],
 )
-def test_what_a_step_does_to_its_input_is_checked(bag, body, message, request):
-    @step(f"tests:{request.node.name}", default="x", reads={"bag": [["a"]]}, writes={"bag": [["out"]]})
+def test_what_an_implementation_does_is_checked(bag, declared, produces, body, message, request):
+    @step(f"tests:{request.node.callspec.id.replace(' ', '_')}", default="x", **declared)
     def misbehave(bag: Bag): ...
 
-    implementation(misbehave, name="x", accepts={}, produces={"bag": "annchain:numpy"})(body)
+    implementation(misbehave, name="x", accepts={}, produces=produces)(body)
     with pytest.raises((ValueError, TypeError), match=message):
         misbehave(bag)
     assert set(bag) == {("a",), ("m", "x")}
@@ -170,25 +218,6 @@ def test_what_a_step_does_to_its_input_is_checked(bag, body, message, request):
 def test_an_input_of_the_wrong_form_is_refused_before_the_step_runs():
     with pytest.raises(PlanError, match=r"'bag'\[a\] is annchain:scipy-csr, expected \('annchain:numpy',\)"):
         double(Bag({("a",): sp.csr_matrix(np.ones((2, 2)))}), src=["a"], out=["b"])
-
-
-def test_new_outputs_are_checked(bag):
-    @step("tests:make", default="x", outputs={"out": (Bag, [["k"]]), "copy": same_fields_as("bag"), "n": int})
-    def make(bag: Bag): ...
-
-    @implementation(make, name="x", accepts={}, produces={"out": {("k",): "annchain:dask-numpy"}})
-    def _(bag):
-        return {"out": Bag({("k",): np.ones(1)}), "copy": Bag(bag), "n": 3}
-
-    with pytest.raises(TypeError, match=r"out\[k\] is annchain:numpy, expected \('annchain:dask-numpy',\)"):
-        make(bag)
-
-    @step("tests:make_wrong", default="x", outputs={"out": (Bag, [["k"]])})
-    def make_wrong(bag: Bag): ...
-
-    implementation(make_wrong, name="x", accepts={}, produces={})(lambda bag: Bag({("j",): np.ones(1)}))
-    with pytest.raises(ValueError, match=r"has \['\[j\]'\] undeclared, lacks \['\[k\]'\]"):
-        make_wrong(bag)
 
 
 def test_declaration_resolves_parameters_and_templates():

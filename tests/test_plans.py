@@ -5,6 +5,7 @@ import subprocess
 import sys
 import weakref
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -87,11 +88,6 @@ def wants_csr(bag: Bag):
 
 
 implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
-
-
-def test_a_load_gives_forms_checked_against_readers(stored):
-    with pytest.raises(PlanError, match=r"'bag'\[a\] is annchain:numpy, expected \('annchain:scipy-csr',\)"):
-        Plan({"raw": InputPaths(stored)}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]).check()
 
 
 def test_an_implementation_may_produce_the_forms_it_is_given(bag):
@@ -207,24 +203,47 @@ def test_a_step_taking_the_whole_value_keeps_what_earlier_steps_added(bag):
     ).check()
 
 
+@step("tests:either", default="int", outputs={"x": Bag | int})
+def either(bag: Bag):
+    """3, or with ``impl="bag"`` an empty bag."""
+
+
+implementation(either, name="int", accepts={}, produces={})(lambda bag: 3)
+implementation(either, name="bag", accepts={}, produces={})(lambda bag: Bag())
+
+
+def _unsure(p, inputs):
+    raise ValueError("cannot say what it makes")
+
+
+implementation(either, name="unsure", accepts={}, produces=_unsure)(lambda bag: 3)
+
+
+@step("tests:takes_int", default="x", outputs={"got": int})
+def takes_int(n: int):
+    """``n`` back."""
+
+
+implementation(takes_int, name="x", accepts={}, produces={})(lambda n: n)
+
+
+def either_then_int(impl):
+    return [{"step": either, "inputs": {"bag": "bag"}, "impl": impl}, {"step": takes_int, "inputs": {"n": "x"}}]
+
+
 def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
-    @step("tests:either", default="x", outputs={"x": Bag | int})
-    def either(bag: Bag): ...
-
-    @step("tests:takes_int", default="x")
-    def takes_int(n: int): ...
-
-    seen: list[int] = []
-    implementation(either, name="x", accepts={}, produces={})(lambda bag: 3)
-    implementation(takes_int, name="x", accepts={}, produces={})(lambda n: seen.append(n))
-    Plan({"bag": bag}, [{"step": either, "inputs": {"bag": "bag"}}, {"step": takes_int, "inputs": {"n": "x"}}]).run()
-    assert seen == [3]
+    assert Plan({"bag": bag}, either_then_int("int")).run() == {"got": 3}
 
 
-def test_cli_runs_one_plan_with_staged_paths(stored, tmp_path, monkeypatch):
+def test_cli_runs_one_plan_with_staged_paths(stored, tmp_path, monkeypatch, capsys):
     chain(stored, tmp_path).to_yaml(f := tmp_path / "chain.yml")
     monkeypatch.chdir(tmp_path)
     main(["check", str(f)])
+    main(["list"])
+    main(["bind", "tests:double", "--set", "src=[a]", "--set", "out=[b]"])
+    shown = capsys.readouterr().out
+    assert '"plan": "prep", "step": "tests:load/json"' in shown  # check: what each step reads and writes
+    assert "\ntests:double\n" in shown and '"step": "tests:double"' in shown  # list, then bind
     main(["chain", "-f", str(f), "--plan", "prep", "--target", "b.json=staged.json"])
     assert read(tmp_path / "staged.json") == {"b": [2.0, 4.0, 6.0]}
     main(["chain", "-f", str(f), "--plan", "use", "--input", f"raw=[{stored}, staged.json]"])
@@ -245,8 +264,6 @@ def test_cli_runs_one_plan_with_staged_paths(stored, tmp_path, monkeypatch):
         ]
     )
     assert read(tmp_path / "inline.json") == {"a": [1.0, 2.0, 3.0]}
-    with pytest.raises(SystemExit, match="writes no target"):
-        main(["chain", "-f", str(f), "--plan", "prep", "--target", "nope.json=x.json"])
 
 
 def test_a_plugin_from_an_entry_point_in_its_own_process(stored, tmp_path):
@@ -318,11 +335,9 @@ def _shout(word):
     return word.upper()
 
 
-def test_a_string_in_python_is_a_value_and_a_path_is_given_as_input_paths(stored):
+def test_a_string_in_python_is_a_value(stored):
     assert shout("world") == "WORLD"
     assert Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}]).run()["loud"] == "WORLD"
-    with pytest.raises(PlanError, match=r"is of type str; the step takes tests:bag-paths; give a path as InputPaths"):
-        toy.load(str(stored))
 
 
 @step("tests:take_whole", default="py", outputs={"n": int})
@@ -333,11 +348,6 @@ def take_whole(thing: object):
 @implementation(take_whole, name="py", accepts={"thing": "annchain:numpy"}, produces={})
 def _take_whole(thing):
     return 1
-
-
-def test_a_fielded_value_taken_whole_is_checked_whole(bag):
-    with pytest.raises(PlanError, match=r"'b' is Bag, expected \('annchain:numpy',\)"):
-        Plan({"b": bag}, [{"step": take_whole, "inputs": {"thing": "b"}}]).check()
 
 
 @step("tests:write_dir", default="py")
@@ -405,16 +415,6 @@ def test_a_produces_callable_is_not_called_while_its_input_fields_are_unknown(st
     Chain({"first": first, "later": later}).check()  # the fields of out.json are known once first has run
 
 
-def test_an_output_path_inside_an_input_or_another_output_is_refused(bag, tmp_path):
-    (store := tmp_path / "store").mkdir()
-    with pytest.raises(PlanError, match=r"is inside input 'store'"):
-        Plan({"bag": bag, "store": InputPaths(store)}, [save_step(store / "new.json", [["a"]])]).check()
-    with pytest.raises(PlanError, match=r"out/x.json and \S*out, also written, are nested"):
-        Plan(
-            {"bag": bag}, [save_step(tmp_path / "out", [["a"]]), save_step(tmp_path / "out" / "x.json", [["a"]])]
-        ).check()
-
-
 def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, monkeypatch):
     monkeypatch.chdir(stored.parent)
     plan = Plan({"raw": InputPaths("in.json")}, [load_step(), save_step("o.json", [["a"]])])
@@ -434,15 +434,6 @@ def _copy_read(bag):
     return Bag(bag)
 
 
-def test_a_same_fields_output_has_the_fields_read(bag):
-    assert set(copy_read(bag)) == {("a",)}
-    plan = Plan(
-        {"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, save_step("o.json", [["m", "x"]], "copy")]
-    )
-    with pytest.raises(PlanError, match=r"reads \['\[m, x\]'\] of 'copy'"):
-        plan.check()
-
-
 @pytest.mark.parametrize(
     ("argv", "message"),
     [
@@ -451,18 +442,24 @@ def test_a_same_fields_output_has_the_fields_read(bag):
         (["chain", "--target", "a=b", "then", "tests:load"], r"--plan and --target choose in a chain file"),
         (["bind", "nosuch:step"], r"no step 'nosuch:step'"),
         (["bind", "tests:double", "--set", "src=[a]"], r"needs the parameters \['out'\]"),
+        (["bind", "tests:double", "--set", "src"], r"--set takes KEY=VALUE, got 'src'"),
+        (["chain", "then", "then", "tests:load"], r"an empty step between 'then's"),
+        (["chain", "-f", "{chain}", "then", "tests:load"], r"give a chain file \(-f\) or inline steps .*, not both"),
+        (["chain", "-f", "{chain}", "--input", "raw=x"], r"--input and --target replace one plan's"),
+        (["chain", "-f", "{chain}", "--plan", "nope"], r"no plan 'nope'"),
+        (["chain", "-f", "{chain}", "--plan", "prep", "--input", "zz=x"], r"plan 'prep' has no inputs \['zz'\]"),
+        (["chain", "-f", "{chain}", "--plan", "prep", "--target", "nope.json=x.json"], r"writes no target"),
+        (["check", "{broken}"], r"the chain has problems:\n.*do not exist"),
     ],
 )
-def test_the_cli_says_what_is_wrong(argv, message):
+def test_the_cli_says_what_is_wrong(argv, message, stored, tmp_path):
+    files = {
+        "chain": tmp_path / "chain.yml",
+        "broken": write(tmp_path / "b.yml", "inputs: {raw: gone.json}\nsteps: []"),
+    }
+    chain(stored, tmp_path).to_yaml(files["chain"])
     with pytest.raises(SystemExit, match=message):
-        main(argv)
-
-
-def test_an_empty_plan_file_is_refused(tmp_path):
-    (f := tmp_path / "plan.yml").write_text("")
-    for load in (Plan.load, Chain.load):
-        with pytest.raises(ValueError, match="holds no plan"):
-            load(f)
+        main([a.format(**files) for a in argv])
 
 
 def test_a_field_written_in_unknown_forms_is_checked_when_its_reader_runs(bag):
@@ -568,14 +565,10 @@ def test_a_written_plan_names_every_implementation_and_parameter(stored, tmp_pat
         {"step": "tests:load", "inputs": {"source": "raw"}, "impl": "json", "fields": [[]]},
         {"step": "tests:double", "inputs": {"bag": "bag"}, "impl": "numpy", "src": ["a"], "out": ["b"]},
     ]
-
-    @step("tests:odd_default", default="x")
-    def odd_default(bag: Bag, *, how: object = object()): ...
-
-    implementation(odd_default, name="x", accepts={}, produces={})(lambda bag, *, how: None)
-    odd = Plan({"raw": InputPaths(stored)}, [load_step(), {"step": odd_default, "inputs": {"bag": "bag"}}])
-    with pytest.raises(ValueError, match="tests:odd_default: the default of how, <object .*>, cannot be written"):
-        odd.to_dict()
+    plain = Plan({"n": 3}, [{"step": options, "inputs": {"bag": "n"}, "rename": {"a": "b"}, "k": np.int64(2)}])
+    written = plain.steps[0].to_dict()  # a mapping and a numpy number, as YAML holds them
+    assert (written["rename"], written["k"], type(written["k"])) == ({"a": "b"}, 2, int)
+    assert Plan.from_dict({"inputs": {"n": 3}, "steps": []}).inputs == {"n": 3}  # a value that is no path stays one
 
 
 def test_a_plan_returns_what_its_last_step_makes_and_frees_each_object_after_its_last_reader():
@@ -605,3 +598,168 @@ def test_check_returns_nothing(bag):
     plan = Plan({"bag": bag}, [double_step(["a"], ["b"])])
     assert plan.check() is None
     assert Chain({"only": plan}).check() is None
+
+
+@step("tests:pair", default="x")
+def pair(a: Bag, b: Bag):
+    """Takes two bags."""
+
+
+implementation(pair, name="x", accepts={}, produces={})(lambda a, b: None)
+
+
+@step("tests:two_out", default="x", outputs={"x": int, "y": int})
+def two_out(bag: Bag):
+    """Two numbers."""
+
+
+implementation(two_out, name="x", accepts={}, produces={})(lambda bag: {"x": 1, "y": 2})
+
+
+@step("tests:count", default="x", outputs={"n": int})
+def count(xs: list[int]):
+    """How many."""
+
+
+implementation(count, name="x", accepts={}, produces={})(lambda xs: len(xs))
+
+
+@step("tests:odd_default", default="x")
+def odd_default(bag: Bag, *, how: object = object()):
+    """A default no plan file can hold."""
+
+
+implementation(odd_default, name="x", accepts={}, produces={})(lambda bag, *, how: None)
+
+
+@step("tests:options", default="x")
+def options(bag: object, *, rename: dict | None = None, k: int = 0):
+    """Takes a mapping and a number."""
+
+
+implementation(options, name="x", accepts={}, produces={})(lambda bag, *, rename, k: None)
+
+
+def write(path, text):
+    path.write_text(text)
+    return path
+
+
+REFUSED = {
+    "a load's forms against a reader": (
+        lambda e: Plan({"raw": InputPaths(e.stored)}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]),
+        r"'bag'\[a\] is annchain:numpy, expected \('annchain:scipy-csr',\)",
+    ),
+    "a fielded value taken whole": (
+        lambda e: Plan({"b": e.bag}, [{"step": take_whole, "inputs": {"thing": "b"}}]),
+        r"'b' is Bag, expected \('annchain:numpy',\)",
+    ),
+    "a copy has only the fields read": (
+        lambda e: Plan(
+            {"bag": e.bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, save_step("o", [["m", "x"]], "copy")]
+        ),
+        r"reads \['\[m, x\]'\] of 'copy'",
+    ),
+    "a target inside an input": (
+        lambda e: Plan({"bag": e.bag, "store": InputPaths(e.tmp_path)}, [save_step(e.tmp_path / "new.json", [["a"]])]),
+        r"is inside input 'store'",
+    ),
+    "nested targets": (
+        lambda e: Plan(
+            {"bag": e.bag}, [save_step(e.tmp_path / "out", [["a"]]), save_step(e.tmp_path / "out" / "x.json", [["a"]])]
+        ),
+        r"out/x.json and \S*out, also written, are nested",
+    ),
+    "an input the step does not have": (
+        lambda e: Plan({"bag": e.bag}, [{**double_step(["a"], ["b"]), "inputs": {"bag": "bag", "other": "bag"}}]),
+        r"has no inputs \['other'\]; its inputs are \['bag'\]",
+    ),
+    "an output the step does not have": (
+        lambda e: Plan({"bag": e.bag}, [{"step": copy_read, "inputs": {"bag": "bag"}, "outputs": {"nope": "x"}}]),
+        r"has no new outputs \['nope'\]; they are \['copy'\]",
+    ),
+    "one object for two inputs": (
+        lambda e: Plan({"bag": e.bag}, [{"step": pair, "inputs": {"a": "bag", "b": "bag"}}]),
+        "binds one object to two of its inputs",
+    ),
+    "two outputs under one name": (
+        lambda e: Plan({"bag": e.bag}, [{"step": two_out, "inputs": {"bag": "bag"}, "outputs": {"x": "n", "y": "n"}}]),
+        "binds two outputs to one object",
+    ),
+    "a new output named like an object": (
+        lambda e: Plan({"bag": e.bag, "copy": e.bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}]),
+        r"new objects \['copy'\] would reuse names in use",
+    ),
+    "an unbound input": (
+        lambda e: Plan({"bag": e.bag}, [{**double_step(["a"], ["b"]), "inputs": {}}]),
+        r"input 'bag' is not bound to an object",
+    ),
+    "a value of another generic": (
+        lambda e: Plan({"xs": "s"}, [{"step": count, "inputs": {"xs": "xs"}}]),
+        r"'xs' is of type str; the step takes list",
+    ),
+    "a produces function that raises": (
+        lambda e: Plan({"bag": e.bag}, either_then_int("unsure")),
+        "cannot say what it",
+    ),
+    "an unknown plan": (lambda e: Chain({}), r"no plan 'x'", {"only": "x"}),
+}
+
+
+@pytest.fixture
+def e(bag, stored, tmp_path):
+    return SimpleNamespace(bag=bag, stored=stored, tmp_path=tmp_path)
+
+
+@pytest.mark.parametrize(("make", "message", "kw"), [(*v, {})[:3] for v in REFUSED.values()], ids=list(REFUSED))
+def test_the_planner_refuses(e, make, message, kw):
+    with pytest.raises(PlanError, match=message):
+        make(e).check(**kw)
+
+
+FAILS = {
+    "a path given as a string": (
+        lambda e: toy.load(str(e.stored)),
+        PlanError,
+        r"is of type str; the step takes tests:bag-paths; give a path as InputPaths",
+    ),
+    "a value of the wrong class at run time": (
+        lambda e: Plan({"bag": e.bag}, either_then_int("bag")).run(),
+        TypeError,
+        r"input 'n' takes int, got Bag",
+    ),
+    "a plan dict with other keys": (
+        lambda e: Plan.from_dict({"inputs": {}, "steps": [], "extra": 1}),
+        ValueError,
+        r"a plan has inputs and steps, not \['extra'\]",
+    ),
+    "a file of several plans loaded as one": (
+        lambda e: Plan.load(write(e.tmp_path / "c.yml", "plans: {}")),
+        ValueError,
+        "holds several plans; load it with annchain.Chain.load",
+    ),
+    "a chain file with other keys": (
+        lambda e: Chain.load(write(e.tmp_path / "c.yml", "plans: {}\nextra: 1")),
+        ValueError,
+        r"has only 'plans', not \['extra'\]",
+    ),
+    "an empty plan file": (lambda e: Plan.load(write(e.tmp_path / "p.yml", "")), ValueError, "holds no plan"),
+    "an empty chain file": (lambda e: Chain.load(write(e.tmp_path / "p.yml", "")), ValueError, "holds no plan"),
+    "writing an in-memory input": (
+        lambda e: Plan({"bag": e.bag}, []).to_dict(),
+        ValueError,
+        r"input 'bag' is an in-memory Bag; write it to a path first",
+    ),
+    "writing a default no file holds": (
+        lambda e: Plan({"bag": e.bag}, [{"step": odd_default, "inputs": {"bag": "bag"}}]).steps[0].to_dict(),
+        ValueError,
+        r"tests:odd_default: the default of how, <object .*>, cannot be written",
+    ),
+    "the one path of several": (lambda e: InputPaths([e.stored, e.stored]).path, ValueError, "has several paths"),
+}
+
+
+@pytest.mark.parametrize(("do", "error", "message"), list(FAILS.values()), ids=list(FAILS))
+def test_a_mistake_fails_with_what_is_wrong(e, do, error, message):
+    with pytest.raises(error, match=message):
+        do(e)
