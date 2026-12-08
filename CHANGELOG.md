@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning][].
 
 - Steps that declare the fields they read and add, checked as a whole plan before anything runs. A step is a contract
   (`@annchain.step`, its body a docstring): data inputs are its annotated positional parameters, `reads` / `writes` /
-  `outputs` its fields, `check` its parameter checks. Step names are namespaced
-  (`package:name`) and found through the `annchain.steps` entry points.
+  `outputs` its fields, `validate_params` its parameter checks. Step names are namespaced (`package:name`) and found
+  through the `annchain.steps` entry points: `get_step(name)` loads one, `installed_steps()` lists them, and
+  `Step.describe(params)` shows what a step reads and writes with those parameters.
 - Implementations (`@annchain.implementation(step, name=, accepts=, produces=)`) declare the forms they take and make
   per field (`annchain:*` in-memory, dask and backed forms; `register_form` for more); a plan picks one with
   `impl:`. The planner checks every handoff, and the engine checks the values.
@@ -23,13 +24,15 @@ and this project adheres to [Semantic Versioning][].
   points). `annchain.fields.FieldHandler` (`parse`, `fields`, `select`, `put`) is the only type protocol; a step gets
   only the fields it reads, arrays shared read-only. Fields are tuple paths and a prefix holds what is under it. Other
   classes are opaque, passed whole. Collections of a fielded type are registered explicitly with `CollectionHandler`.
-- Load steps read `InputPaths` inputs; their `stored=` hook gives their fields and forms at check time. Write steps
+- Load steps read `InputPaths` inputs. A path type, an `InputPaths` subclass registered with a field handler, lists
+  the fields its files hold from metadata, so a load is checked like any other step. Write steps
   take `OutputPath` parameters: a target is written once, and a plan's targets are published together once every step
   has run.
 - Plans (`annchain.Plan`) and chains of plans linked by paths (`annchain.Chain`, `plans:` in a chain file); the whole
-  chain is checked before any plan runs. Reruns and provenance are the workflow's (`annchain chain --plan` per task,
-  `--input` / `--target` for staged files).
-- The `annchain` command: `decl`, `check`, `chain` (from a file or inline) and `list`.
+  chain is checked before any plan runs; `check()` returns what each step reads and writes. A step in Python is
+  `PlanStep(step, inputs=, outputs=, impl=, params=)`. Reruns and provenance are the workflow's (`annchain chain
+  --plan` per task, `--input` / `--target` for staged files).
+- The `annchain` command: `bind`, `check`, `chain` (from a file or inline) and `list`. It uses only the public API.
 - AnnData support is the separate `annchain-extra` package: the `anndata:anndata` type, `anndata:load`,
   `anndata:write` and the AnnData steps listed in its README. The core depends on fast-array-utils, numpy,
   pyyaml and session-info2, not on anndata, pandas or scanpy.
