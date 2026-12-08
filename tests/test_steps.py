@@ -3,10 +3,9 @@ from typing import Any
 import numpy as np
 import pytest
 import scipy.sparse as sp
-from toy import Bag, BagPaths, double
+from toy import Bag, BagPaths, bound, double
 
-from annchain import InputPaths, PlanError, implementation, register_form, register_type, step
-from annchain._step import bind, get_step
+from annchain import InputPaths, PlanError, PlanStep, implementation, register_form, register_type, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
@@ -45,23 +44,26 @@ def _union(bag: Bag | int): ...
 def _later(bag: "NotImportedYet"): ...  # type: ignore[name-defined]  # noqa: F821
 
 
-def test_a_parameter_typed_as_fields_is_parsed_without_being_read():
+def test_a_parameter_typed_as_fields_is_parsed_without_being_read(bag):
     @step("tests:typed_fields", default="x", reads={"bag": ["src"]})
     def typed(bag: Bag, *, src: Field, also: list[Field], one: Field | None = None, keys: tuple[str, ...] = ()): ...
 
-    implementation(typed, name="x", accepts={}, produces={})(lambda bag, *, src, also, one, keys: None)
-    bound = bind(typed, {"src": ["a"], "also": [["m", "x"]], "one": ["a"], "keys": ["k"]})
-    assert [bound.params[k] for k in ("also", "one", "keys")] == [(("m", "x"),), ["a"], ["k"]]  # one field: in reads
-    assert bound.reads == {"bag": (("a",),)}
+    seen = []
+    implementation(typed, name="x", accepts={}, produces={})(
+        lambda bag, *, src, also, one, keys: seen.append((also, one, keys))
+    )
+    typed(bag, src=["a"], also=[["m", "x"]], one=["a"], keys=["k"])
+    assert seen == [((("m", "x"),), ["a"], ["k"])]  # a field not read stays as given
+    assert bound(typed, src=["a"], also=[["m", "x"]])["reads"] == {"bag": [["a"]]}
     with pytest.raises(TypeError, match=r"also is a list of fields, got 'a'"):
-        bind(typed, {"src": ["a"], "also": "a"})
+        PlanStep(typed, inputs={}, src=["a"], also="a").to_dict()
 
     @step("tests:two_types", default="x")
     def two(bag: Bag, files: BagPaths, *, also: list[Field]): ...
 
     implementation(two, name="x", accepts={}, produces={})(lambda bag, files, *, also: None)
     with pytest.raises(TypeError, match=r"also is typed as fields, of inputs of two types; list it in reads or writes"):
-        bind(two, {"also": [["a"]]})
+        PlanStep(two, inputs={}, also=[["a"]]).to_dict()
 
 
 @pytest.mark.parametrize(
@@ -130,7 +132,7 @@ def test_invalid_forms_fail_when_bound(accepts, message):
 
     implementation(bad, name="x", accepts=accepts, produces={})(lambda bag, n, *, src: None)
     with pytest.raises((TypeError, ValueError), match=message):
-        bind(bad, {"src": ["a"]})
+        PlanStep(bad, inputs={}, src=["a"]).to_dict()
 
 
 def test_the_step_gets_only_its_reads_read_only(bag):
@@ -225,14 +227,12 @@ def test_declaration_resolves_parameters_and_templates():
     def templates(bag: Bag, *, out): ...
 
     implementation(templates, name="x", accepts={}, produces={})(lambda bag, *, out: None)
-    bound = bind(templates, {"out": ["pca"]})
-    assert bound.reads == {"bag": (ALL_FIELDS,)}
-    assert bound.writes == {"bag": (("pca",), ("pca", "info"))}
-    assert bound.to_json()["writes"] == {"bag": [["pca"], ["pca", "info"]]}
+    shown = bound(templates, out=["pca"])
+    assert (shown["reads"], shown["writes"]) == ({"bag": [[]]}, {"bag": [["pca"], ["pca", "info"]]})
     with pytest.raises(TypeError, match="needs the parameters"):
-        bind(templates, {})
+        PlanStep(templates, inputs={}).to_dict()
     with pytest.raises(TypeError, match="takes no parameter"):
-        bind(templates, {"out": ["x"], "typo": 1})
+        PlanStep(templates, inputs={}, out=["x"], typo=1).to_dict()
 
 
 def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
@@ -245,7 +245,7 @@ def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
 
     implementation(formatted, name="x", accepts={}, produces={})(lambda bag, *, keys: None)
     with pytest.raises(ValueError, match="keys is empty"):
-        bind(formatted, {"keys": ()})
+        PlanStep(formatted, inputs={}, keys=()).to_dict()
 
 
 def _takes_bag(bag: Bag): ...
@@ -334,7 +334,7 @@ def _takes_sealed(sealed: Sealed): ...
             r"output 'o' is same_fields_as\('bg'\), which is not an input",
         ),
         (
-            lambda: get_step(_takes_bag),  # type: ignore[arg-type]
+            lambda: implementation(_takes_bag, name="y", accepts={}, produces={}),  # type: ignore[arg-type]
             r"is not declared with @annchain\.step",
         ),
         (
@@ -388,7 +388,7 @@ def test_a_name_is_registered_once_even_by_the_same_definition():
 
     class Again: ...
 
-    for register in (declare, lambda: add(get_step("tests:again")), form, lambda: register_type(Again, name="tests:a")):
+    for register in (declare, lambda: add("tests:again"), form, lambda: register_type(Again, name="tests:a")):
         register()
         with pytest.raises(ValueError, match="already registered"):
             register()
@@ -418,4 +418,4 @@ def test_produces_for_a_copy_names_only_fields_it_copies():
 
     implementation(copy_a, name="x", accepts={}, produces={"c": {("zzz",): "annchain:numpy"}})(lambda bag: None)
     with pytest.raises(ValueError, match=r"produces 'c'\.\[zzz\] is outside the step contract"):
-        bind(copy_a, {})
+        PlanStep(copy_a, inputs={}).to_dict()

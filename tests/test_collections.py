@@ -1,11 +1,9 @@
 import numpy as np
 import pytest
-from toy import Bag, double
+from toy import Bag, bound, double
 
 from annchain import Plan, PlanError, PlanStep, implementation, step
-from annchain._step import bind
 from annchain.fields import CollectionHandler
-from annchain.fields.utils import EVERY_MEMBER, field_is_under
 
 
 @step("tests:total_each", default="numpy", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
@@ -49,11 +47,6 @@ def _total_first(bags):
     bags[0]["total",] = np.ones(1)
 
 
-def test_a_member_named_star_is_one_member():
-    assert field_is_under((0, "a"), (EVERY_MEMBER, "a"))
-    assert not field_is_under((0, "a"), ("*", "a"))
-
-
 @step("tests:copy_each", default="numpy", reads={"bags": ["src"]}, writes={"bags": ["out"]})
 def copy_each(bags: list[Bag], *, src, out):
     """``src`` into ``out``, for every member."""
@@ -70,10 +63,9 @@ def test_a_collection_step_is_written_and_shown_as_given():
     step = PlanStep(copy_each, inputs={"bags": "bags"}, src=["a"], out=["b"])
     written = step.to_dict()
     assert {k: written[k] for k in ("src", "out")} == {"src": ["a"], "out": ["b"]}
-    again = bind(copy_each, {k: written[k] for k in ("src", "out")})
-    assert again.reads == bind(copy_each, step.params).reads == {"bags": ((EVERY_MEMBER, "a"),)}
-    assert again.to_json()["writes"] == {"bags": [["*", "b"]]}
-    assert bind(total_each, {}).to_json()["reads"] == {"bags": [["*", "a"]]}
+    again = bound(copy_each, **{k: written[k] for k in ("src", "out")})
+    assert (again["reads"], again["writes"]) == ({"bags": [["*", "a"]]}, {"bags": [["*", "b"]]})
+    assert bound(total_each)["reads"] == {"bags": [["*", "a"]]}
 
 
 @step("tests:spread", default="numpy", reads={"bag": ["src"], "bags": ["src"]})
@@ -109,7 +101,7 @@ def one(a=1.0):
             r"would overwrite \['\[\*, total\]'\]",
         ),
         (lambda: total_first([one(), one()]), ValueError, r"did not write \['\[1, total\]'\]"),
-        (lambda: bind(spread, {"src": ["a"]}), TypeError, "src names fields of two types"),
+        (lambda: PlanStep(spread, inputs={}, src=["a"]).to_dict(), TypeError, "src names fields of two types"),
         (lambda: CollectionHandler(list, int).parse(["a"]), TypeError, "int has no registered fields"),
         (lambda: CollectionHandler(list, Bag).select([Bag()], [(0, "a")]), KeyError, r"\[0\] has no \['\[a\]'\]"),
     ],

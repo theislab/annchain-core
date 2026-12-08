@@ -1,5 +1,7 @@
 """A toy type made of fields, and steps on it: the core is tested without any real data library."""
 
+import contextlib
+import io
 import json
 
 import numpy as np
@@ -11,8 +13,17 @@ from annchain import (
     register_type,
     step,
 )
+from annchain._cli import main
 from annchain.fields import ALL_FIELDS, CollectionHandler, Field, same_fields_as
 from annchain.fields.utils import field_is_under_any
+
+
+def bound(step, **params) -> dict:
+    """What ``annchain bind`` shows of ``step`` with ``params``: its parameters, reads and writes."""
+    argv = ["bind", step if isinstance(step, str) else step.name]
+    with contextlib.redirect_stdout(out := io.StringIO()):
+        main(argv + [a for k, v in params.items() for a in ("--set", f"{k}={json.dumps(v)}")])
+    return json.loads(out.getvalue())
 
 
 class Bag(dict):

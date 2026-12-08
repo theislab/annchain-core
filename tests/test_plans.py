@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import weakref
@@ -291,7 +292,7 @@ def _(bag):
     tests = os.path.dirname(__file__)
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(plugin), tests, *sys.path])}
     run = subprocess.run(
-        [sys.executable, "-m", "annchain._cli", "chain", "-f", str(f)],
+        [shutil.which("annchain", path=os.path.dirname(sys.executable)), "chain", "-f", str(f)],  # the command
         env=env,
         capture_output=True,
         text=True,
@@ -365,7 +366,7 @@ def _write_dir(*, target, squat):
 
 @pytest.mark.parametrize("seen_by_the_check", [True, False])
 def test_no_target_is_published_when_one_cannot_be(seen_by_the_check, tmp_path, monkeypatch):
-    if not seen_by_the_check:  # b is made after the check: the first target is published, then removed
+    if not seen_by_the_check:  # a concurrent writer makes b after the check: a is published, then removed
         monkeypatch.setattr("annchain._plan._taken", lambda path: False)
     a, b = tmp_path / "a", tmp_path / "b"
     plan = Plan({}, [{"step": write_dir, "target": str(a)}, {"step": write_dir, "target": str(b), "squat": str(b)}])
