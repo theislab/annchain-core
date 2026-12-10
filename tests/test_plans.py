@@ -147,14 +147,70 @@ def test_a_target_made_after_the_check_is_not_overwritten(stored, tmp_path):
 def test_an_overwrite_target_is_replaced_when_its_step_runs(stored, tmp_path):
     (target := tmp_path / "o.json").write_text("old")
     save = {"step": "tests:save", "inputs": {"bag": "bag"}, "target": {"path": str(target), "overwrite": True}}
-    fail = {"step": "tests:fail", "inputs": {"bag": "bag"}}
+    failing = {"step": "tests:fail", "inputs": {"bag": "bag"}}
     with pytest.raises(RuntimeError, match="boom"):
-        Plan({"raw": InputPaths(stored)}, [load_step(), fail, {**save, "fields": [["a"]]}]).run()
+        Plan({"raw": InputPaths(stored)}, [load_step(), failing, {**save, "fields": [["a"]]}]).run()
     assert target.read_text() == "old"  # removed only just before its step
     plan = Plan({"raw": InputPaths(stored)}, [load_step(), {**save, "fields": [["a"]]}])
     plan.to_yaml(f := tmp_path / "plan.yml")
     Plan.load(f).run()
     assert read(target) == {"a": [1.0, 2.0, 3.0]}
+
+
+@step("tests:write_dirs", default="py")
+def write_dirs(*, target: OutputPath, other: OutputPath | None = None):
+    """A folder at ``target``, and at ``other`` if given."""
+
+
+@implementation(write_dirs, name="py", accepts={}, produces={})
+def _write_dirs(*, target, other):
+    for t in (target, other):
+        if t is not None:
+            t.path.mkdir()
+            (t.path / "new").write_text("1")
+
+
+def test_an_overwrite_folder_is_replaced_whole(tmp_path):
+    (target := tmp_path / "d").mkdir()
+    (target / "old").write_text("1")
+    Plan({}, [{"step": write_dirs, "target": {"path": str(target), "overwrite": True}}]).run()
+    assert [p.name for p in target.iterdir()] == ["new"]
+
+
+def test_an_overwrite_target_stays_when_another_target_of_its_step_is_taken(tmp_path):
+    (a := tmp_path / "a").mkdir()
+    b = tmp_path / "b"
+    plan = Plan(
+        {},
+        [
+            {"step": squat, "path": str(b)},
+            {"step": write_dirs, "target": {"path": str(a), "overwrite": True}, "other": str(b)},
+        ],
+    )
+    with pytest.raises(FileExistsError, match="b exists"):
+        plan.run()
+    assert a.is_dir()
+
+
+def test_an_overwrite_target_may_not_hold_an_input(stored, tmp_path):
+    plan = Plan(
+        {"raw": InputPaths(stored)}, [{"step": write_dirs, "target": {"path": str(tmp_path), "overwrite": True}}]
+    )
+    with pytest.raises(PlanError, match="holds input 'raw'"):
+        plan.check()
+
+
+@pytest.mark.parametrize(
+    ("target", "match"),
+    [
+        ({"overwrite": True}, "a target is a path or"),
+        ({"path": "o", "overwrite": True, "mode": "w"}, r"not \['mode'\]"),
+        ({"path": "o", "overwrite": "yes"}, "true or false"),
+    ],
+)
+def test_a_target_mapping_is_a_path_and_overwrite(target, match, tmp_path):
+    with pytest.raises(PlanError, match=match):
+        Plan({}, [{"step": write_dirs, "target": target}], folder=tmp_path).check()
 
 
 def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
@@ -285,6 +341,12 @@ def test_cli_runs_one_plan_with_staged_paths(stored, tmp_path, monkeypatch, caps
     main(["chain", "-f", str(f), "--plan", "prep", "--target", "b.json=staged.json"])
     assert read(tmp_path / "staged.json") == {"b": [2.0, 4.0, 6.0]}
     main(["chain", "-f", str(f), "--plan", "use", "--input", f"raw=[{stored}, staged.json]"])
+    Plan({}, [{"step": write_dirs, "target": {"path": "w", "overwrite": True}}], folder=tmp_path).to_yaml(
+        g := tmp_path / "w.yml"
+    )
+    (tmp_path / "moved").mkdir()
+    main(["chain", "-f", str(g), "--target", "w=moved"])  # the new path is an overwrite target too
+    assert [p.name for p in (tmp_path / "moved").iterdir()] == ["new"]
     assert read(tmp_path / "c.json") == {"c": [4.0, 8.0, 12.0]}
     main(
         [
@@ -355,7 +417,8 @@ def test_an_optional_output_path_is_written_when_given(bag, tmp_path):
     @implementation(maybe_save, name="json", accepts={}, produces={})
     def _(bag, *, fields, report):
         if report is not None:
-            report.path.write_text(json.dumps(sorted("/".join(k) for k in bag)))
+            with report.path.open("x") as f:
+                json.dump(sorted("/".join(k) for k in bag), f)
 
     maybe_save(bag, fields=[["a"]], report=tmp_path / "r.json")
     assert read(tmp_path / "r.json") == ["a"]

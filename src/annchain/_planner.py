@@ -208,7 +208,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
             given[inp].known = Known(old.fields | _forms(ws, bound.produces.get(inp, {})), old.unlisted)
 
     for k, path in bound.targets.items():
-        if _taken(path) and k not in bound.overwrite:
+        if _taken(path) and k not in bound.overwrite_targets:
             errors.append(f"{k}: {path} exists; targets are written once, unless marked overwrite")
         elif path in pending or path in written:
             errors.append(f"{k}: {path} is written twice")
@@ -216,6 +216,8 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
             errors.append(f"{k}: {path} and {nested[0]}, also written, are nested")
         elif inside := [n for n, o in objs.items() if o.ref and any(path.is_relative_to(p) for p in o.ref.paths)]:
             errors.append(f"{k}: {path} is inside input {inside[0]!r}; a plan does not write to its inputs")
+        elif holds := [n for n, o in objs.items() if o.ref and any(p.is_relative_to(path) for p in o.ref.paths)]:
+            errors.append(f"{k}: {path} holds input {holds[0]!r}; a plan does not write to its inputs")
         read = [obj.known.taken(bound.reads[i]) for i, obj in given.items() if type_of(st.inputs[i]).handler]
         fields = {f: None for r in read for f in r.fields}  # forms on disk are the load's to say
         unlisted = frozenset().union(*(r.unlisted for r in read))

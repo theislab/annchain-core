@@ -67,7 +67,7 @@ class PlanStep:
         out |= {"outputs": self.outputs} if self.outputs else {}
         out["impl"] = bound.impl.name
         for p in s._params:
-            if p.name in bound.overwrite:
+            if p.name in bound.overwrite_targets:
                 out[p.name] = {"path": where(bound.targets[p.name]), "overwrite": True}
             elif p.name in bound.targets:
                 out[p.name] = where(bound.targets[p.name])
@@ -170,14 +170,18 @@ class Plan:
         last = {name: i for i, s in enumerate(self.steps) for name in s.inputs.values()}
         state, new = dict(self.inputs), {}
         for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
-            for k, p in bound.targets.items():
-                if _taken(p) and k in bound.overwrite:
-                    shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink()
-                elif _taken(p):  # made since the plan was checked
-                    raise FileExistsError(f"{bound.label}: {p} exists; targets are written once")
+            taken = {k: p for k, p in bound.targets.items() if _taken(p)}
+            if made := [str(p) for k, p in taken.items() if k not in bound.overwrite_targets]:  # since the check
+                raise FileExistsError(f"{bound.label}: {made[0]} exists; targets are written once")
+            for p in taken.values():  # only overwrite targets are left, removed now that every target is clear
+                if p.is_dir() and not p.is_symlink():
+                    shutil.rmtree(p)
+                else:
+                    p.unlink()
+            for p in bound.targets.values():
                 p.parent.mkdir(parents=True, exist_ok=True)
             values = {inp: state[s.inputs[inp]] for inp in bound.step.inputs}
-            targets = {k: OutputPath(p, k in bound.overwrite) for k, p in bound.targets.items()}
+            targets = {k: OutputPath(p) for k, p in bound.targets.items()}
             new = {s.outputs.get(o, o): v for o, v in call(bound, values, targets).items()}
             if missing := [str(p) for p in bound.targets.values() if not _taken(p)]:
                 raise ValueError(f"{bound.label}: nothing was written to {missing}")
