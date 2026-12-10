@@ -9,7 +9,7 @@ write steps that bring a frame in and out of a plan, stored in zarr as anndata w
 - The load reads a `FramePaths`, a path type: an `InputPaths` subclass registered with a read-only handler, one
   without `put`, whose `fields` lists a store's columns from its metadata. The planner refuses a plan reading a column that is not there before anything
   runs, and the load's output is `same_fields_as` its input: the columns it reads.
-- The write takes an `OutputPath`: a path that must not exist, published once every step of the plan has run.
+- The write takes an `OutputPath`: a path that must not exist.
 
 ```{literalinclude} ../tests/frames.py
 :language: python

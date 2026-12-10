@@ -167,7 +167,8 @@ def save_total(total: float, *, target: OutputPath):
 
 @implementation(save_total, name="json", accepts={}, produces={})
 def _(total, *, target):
-    target.path.write_text(json.dumps(total))
+    with target.path.open("x") as f:  # "x": fails if the path exists
+        json.dump(total, f)
 ```
 
 ```yaml
@@ -179,8 +180,7 @@ steps:
 ```
 
 `example:open_array` declares that it produces a zarr array, so the planner checks that `example:total` accepts one
-before anything is opened. The write step writes to a staged path; the plan publishes `total.json` once every step has
-run, and refuses to run if it exists.
+before anything is opened. The write step writes `total.json`; the plan refuses to run if it exists.
 
 ## Your own step on the command line
 

@@ -104,24 +104,113 @@ def test_an_implementation_may_produce_the_forms_it_is_given(bag):
         copy_a(bag)  # given numpy, it makes a csr
 
 
-def test_a_failing_step_publishes_no_target(stored, tmp_path):
-    @step("tests:fail", default="x", reads={"bag": [["a"]]})
-    def fail(bag: Bag): ...
+@step("tests:fail", default="x", reads={"bag": [["a"]]})
+def fail(bag: Bag): ...
 
-    @implementation(fail, name="x", accepts={}, produces={})
-    def _(bag):
-        raise RuntimeError("boom")
 
+@implementation(fail, name="x", accepts={}, produces={})
+def _fail(bag):
+    raise RuntimeError("boom")
+
+
+def test_a_target_left_by_a_failed_run_is_refused(stored, tmp_path):
+    plan = Plan(
+        {"raw": InputPaths(stored)},
+        [load_step(), save_step(tmp_path / "new" / "early.json", [["a"]]), {"step": fail, "inputs": {"bag": "bag"}}],
+    )
     with pytest.raises(RuntimeError, match="boom"):
-        Plan(
-            {"raw": InputPaths(stored)},
-            [
-                load_step(),
-                save_step(tmp_path / "new" / "early.json", [["a"]]),
-                {"step": fail, "inputs": {"bag": "bag"}},
-            ],
-        ).run()
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["in.json"]
+        plan.run()
+    with pytest.raises(PlanError, match="early.json exists; targets are written once"):
+        plan.run()
+
+
+@step("tests:squat", default="py")
+def squat(*, path: str):
+    """Writes ``path`` without declaring it a target."""
+
+
+@implementation(squat, name="py", accepts={}, produces={})
+def _squat(*, path):
+    Path(path).write_text("theirs")
+
+
+def test_a_target_made_after_the_check_is_not_overwritten(stored, tmp_path):
+    target = tmp_path / "o.json"
+    plan = Plan(
+        {"raw": InputPaths(stored)}, [load_step(), {"step": squat, "path": str(target)}, save_step(target, [["a"]])]
+    )
+    with pytest.raises(FileExistsError, match="o.json exists"):
+        plan.run()
+    assert target.read_text() == "theirs"
+
+
+def test_an_overwrite_target_is_replaced_when_its_step_runs(stored, tmp_path):
+    (target := tmp_path / "o.json").write_text("old")
+    save = {"step": "tests:save", "inputs": {"bag": "bag"}, "target": {"path": str(target), "overwrite": True}}
+    failing = {"step": "tests:fail", "inputs": {"bag": "bag"}}
+    with pytest.raises(RuntimeError, match="boom"):
+        Plan({"raw": InputPaths(stored)}, [load_step(), failing, {**save, "fields": [["a"]]}]).run()
+    assert target.read_text() == "old"  # removed only just before its step
+    plan = Plan({"raw": InputPaths(stored)}, [load_step(), {**save, "fields": [["a"]]}])
+    plan.to_yaml(f := tmp_path / "plan.yml")
+    Plan.load(f).run()
+    assert read(target) == {"a": [1.0, 2.0, 3.0]}
+
+
+@step("tests:write_dirs", default="py")
+def write_dirs(*, target: OutputPath, other: OutputPath | None = None):
+    """A folder at ``target``, and at ``other`` if given."""
+
+
+@implementation(write_dirs, name="py", accepts={}, produces={})
+def _write_dirs(*, target, other):
+    for t in (target, other):
+        if t is not None:
+            t.path.mkdir()
+            (t.path / "new").write_text("1")
+
+
+def test_an_overwrite_folder_is_replaced_whole(tmp_path):
+    (target := tmp_path / "d").mkdir()
+    (target / "old").write_text("1")
+    Plan({}, [{"step": write_dirs, "target": {"path": str(target), "overwrite": True}}]).run()
+    assert [p.name for p in target.iterdir()] == ["new"]
+
+
+def test_an_overwrite_target_stays_when_another_target_of_its_step_is_taken(tmp_path):
+    (a := tmp_path / "a").mkdir()
+    b = tmp_path / "b"
+    plan = Plan(
+        {},
+        [
+            {"step": squat, "path": str(b)},
+            {"step": write_dirs, "target": {"path": str(a), "overwrite": True}, "other": str(b)},
+        ],
+    )
+    with pytest.raises(FileExistsError, match="b exists"):
+        plan.run()
+    assert a.is_dir()
+
+
+def test_an_overwrite_target_may_not_hold_an_input(stored, tmp_path):
+    plan = Plan(
+        {"raw": InputPaths(stored)}, [{"step": write_dirs, "target": {"path": str(tmp_path), "overwrite": True}}]
+    )
+    with pytest.raises(PlanError, match="holds input 'raw'"):
+        plan.check()
+
+
+@pytest.mark.parametrize(
+    ("target", "match"),
+    [
+        ({"overwrite": True}, "a target is a path or"),
+        ({"path": "o", "overwrite": True, "mode": "w"}, "a target is a path or"),
+        ({"path": "o", "overwrite": "yes"}, "true or false"),
+    ],
+)
+def test_a_target_mapping_is_a_path_and_overwrite(target, match, tmp_path):
+    with pytest.raises(PlanError, match=match):
+        Plan({}, [{"step": write_dirs, "target": target}], folder=tmp_path).check()
 
 
 def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
@@ -240,6 +329,21 @@ def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
     assert Plan({"bag": bag}, either_then_int("int")).run() == {"got": 3}
 
 
+def test_cli_target_keeps_overwrite(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Plan({}, [{"step": write_dirs, "target": {"path": "w", "overwrite": True}}], folder=tmp_path).to_yaml(
+        g := tmp_path / "w.yml"
+    )
+    (tmp_path / "moved").mkdir()
+    main(["chain", "-f", str(g), "--target", "w=moved"])
+    assert [p.name for p in (tmp_path / "moved").iterdir()] == ["new"]
+
+
+def test_check_shows_an_overwrite_target(tmp_path):
+    target = {"path": str(tmp_path / "d"), "overwrite": True}
+    assert Plan({}, [{"step": write_dirs, "target": target}]).check()[0]["params"]["target"] == target
+
+
 def test_cli_runs_one_plan_with_staged_paths(stored, tmp_path, monkeypatch, capsys):
     chain(stored, tmp_path).to_yaml(f := tmp_path / "chain.yml")
     monkeypatch.chdir(tmp_path)
@@ -315,15 +419,15 @@ def test_a_target_may_be_given_as_a_target(bag, tmp_path):
     assert read(tmp_path / "o.json") == {"a": [0.0, 1.0, 2.0]}
 
 
-def test_an_optional_output_path_is_staged_and_published(bag, tmp_path):
+def test_an_optional_output_path_is_written_when_given(bag, tmp_path):
     @step("tests:maybe_save", default="json", reads={"bag": ["fields"]})
     def maybe_save(bag: Bag, *, fields: list[Field] | None = None, report: OutputPath | None = None): ...
 
     @implementation(maybe_save, name="json", accepts={}, produces={})
     def _(bag, *, fields, report):
         if report is not None:
-            assert report.path != tmp_path / "r.json"  # the staged path, not the final one
-            report.path.write_text(json.dumps(sorted("/".join(k) for k in bag)))
+            with report.path.open("x") as f:
+                json.dump(sorted("/".join(k) for k in bag), f)
 
     maybe_save(bag, fields=[["a"]], report=tmp_path / "r.json")
     assert read(tmp_path / "r.json") == ["a"]
@@ -353,31 +457,6 @@ def take_whole(thing: object):
 @implementation(take_whole, name="py", accepts={"thing": "annchain:numpy"}, produces={})
 def _take_whole(thing):
     return 1
-
-
-@step("tests:write_dir", default="py")
-def write_dir(*, target: OutputPath, squat: str = ""):
-    """A directory at ``target``; meanwhile someone else makes ``squat``."""
-
-
-@implementation(write_dir, name="py", accepts={}, produces={})
-def _write_dir(*, target, squat):
-    target.path.mkdir()
-    (target.path / "x").write_text("1")
-    if squat:
-        Path(squat).mkdir()
-
-
-@pytest.mark.parametrize("seen_by_the_check", [True, False])
-def test_no_target_is_published_when_one_cannot_be(seen_by_the_check, tmp_path, monkeypatch):
-    if not seen_by_the_check:  # a concurrent writer makes b after the check: a is published, then removed
-        monkeypatch.setattr("annchain._plan._taken", lambda path: False)
-    a, b = tmp_path / "a", tmp_path / "b"
-    plan = Plan({}, [{"step": write_dir, "target": str(a)}, {"step": write_dir, "target": str(b), "squat": str(b)}])
-    with pytest.raises(FileExistsError):
-        plan.run()
-    assert not a.exists()
-    assert list(b.iterdir()) == []
 
 
 @step("tests:load_unseen", default="json", outputs={"bag": (Bag, [ALL_FIELDS])})

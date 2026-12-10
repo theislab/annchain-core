@@ -15,7 +15,7 @@ Chained steps that declare the fields they read and write, checked as a whole be
   a SciPy CSR matrix in memory, a dask array, an array left on disk.
 - A step gets only the fields it reads, its arrays read-only, and may add only the fields it declares.
 - Data enters a **plan**, a list of steps over named objects, through a load step and leaves through a write step. The
-  paths write steps write to, the **targets**, are published together once every step has run, and never overwritten.
+  paths write steps write to, the **targets**, are written once, unless marked `overwrite`.
 - A plan, or a **chain** of plans linked by paths, is checked as a whole before anything runs: every read provided,
   every **handoff** (a field one step makes and a later step reads) in a form the reader takes, nothing overwritten, no
   unknown parameter.

@@ -96,4 +96,4 @@ def write_frame(frame: pd.DataFrame, *, target: OutputPath, fields: list[Field] 
 
 @implementation(write_frame, name="anndata", accepts={}, produces={})
 def _write_frame(frame, *, target, fields):
-    ad.io.write_elem(zarr.open_group(target.path, mode="w"), "/", frame)
+    ad.io.write_elem(zarr.open_group(target.path, mode="w-"), "/", frame)  # "w-": fails if the path exists

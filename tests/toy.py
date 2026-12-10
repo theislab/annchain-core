@@ -100,4 +100,5 @@ def save(bag: Bag, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  
 
 @implementation(save, name="json", accepts={}, produces={})
 def _save(bag, *, target, fields):
-    target.path.write_text(json.dumps({"/".join(k): v.tolist() for k, v in bag.items()}))
+    with target.path.open("x") as f:  # "x": fails if the path exists
+        json.dump({"/".join(k): v.tolist() for k, v in bag.items()}, f)

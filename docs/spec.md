@@ -40,8 +40,6 @@ package’s, documented in its README.
   loads what an earlier plan writes. **Target**: a path a write step writes, its `OutputPath` parameter.
   **Intermediate**: a field or object a plan makes that no write step writes.
 - **In-memory input**: a plan input given as a Python value rather than as paths (§8.1).
-- **Staged path**: where a write step writes a target while its plan runs, next to the target's path. **Publishing**:
-  moving every staged target to its path once the plan's last step has succeeded (§4, §8.6).
 - **Engine**: the code that runs steps: a plan run, or a direct call of a step (a plan of that one step). **Planner**:
   the code that checks a plan or chain before anything runs.
 
@@ -125,10 +123,10 @@ The engine knows no storage format: how a path is read or written is a step’s.
   also take in-memory inputs (§8.1). The engine reads and writes no data itself.
 - A path reaches a step as an `InputPaths`, or as the path type the step's input is annotated with (§3.1): one path,
   or several read as one. The step opens it, so how it is opened is a step parameter.
-- A target MUST NOT exist when the plan is checked. Every target is written once and never changed. A plan MUST NOT
-  write to its inputs.
-- The engine MUST stage each target next to its path and publish it only once the plan's last step has succeeded
-  (§8.6).
+- A target MUST NOT exist when the plan is checked, unless it is marked `overwrite` (`{path: ..., overwrite: true}`,
+  `OutputPath(path, overwrite=True)`): then the engine removes what is there just before the step that writes it runs,
+  never earlier, so a plan that fails before that step leaves it as it was. Every other target is written once and
+  never changed. A plan MUST NOT write to its inputs.
 
 ## 5. Steps
 
@@ -226,7 +224,7 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 
 An implementation is called as `fn(*inputs, **params)`: the inputs positionally, in the step’s order, then the
 parameters, defaults filled in, field parameters parsed to fields and each `OutputPath` parameter as an `OutputPath`
-whose `path` is the staged path. A field parameter holding several fields arrives as a tuple.
+whose `path` is the target. A field parameter holding several fields arrives as a tuple.
 
 - A fielded input is a new value holding only the input's declared reads (§5.4). An AnnData input holds the input's
   obs and var names and exactly those fields. The implementation adds each declared write by assigning into it:
@@ -282,9 +280,8 @@ the new fields are added back. 5 cannot be checked.
   | two steps of one plan  | in memory: the plan’s objects, given to each step as in §5.4 | the engine            |
   | a load and its readers | in memory, in the forms the load reports (§6.2)              | the load’s parameters |
 
-- A plan MUST write nothing but its targets, and those only after its last step has succeeded. Intermediates are not
-  written. While it runs, a plan creates staging folders next to its targets (`.<name>.partial-*`) and the missing
-  parent folders of its targets; on failure it removes both.
+- A plan MUST write nothing but its targets, and the missing parent folders of its targets. Intermediates are not
+  written.
 - A later plan reads an earlier plan's results only through the earlier plan's targets. Where data passes as a file is
   therefore decided by where the chain's plans begin and end.
 - A field passed across a plan boundary comes back as anndata's reader returns it, which may differ in type from what
@@ -328,8 +325,11 @@ A load step’s (§2) input is a path type (§3.1), and its new output `same_fie
 
 ### 6.5 Writing
 
-- A write step writes its target to the staged path it is given, in the format it documents; the engine MUST NOT
+- A write step writes its target to the path it is given, in the format it documents; the engine MUST NOT
   convert elements on the way.
+- A write step MUST NOT replace an existing path: it creates its target so that an existing one fails, e.g. with
+  `os.mkdir` or `open(path, "x")`. The engine checks each target again just before its step runs, and removes an
+  `overwrite` target there; only the write itself can close the gap between that check and the write.
 - Write steps run in plan order like any other step; a lazy field is computed when a write step writes it, so its
   sources MUST stay readable until then.
 
@@ -412,9 +412,10 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 
 ### 8.6 Failure
 
-- A plan whose step fails publishes nothing; its staged targets are removed.
-- A plan whose publishing fails MUST remove every target of that plan already published, and any staged one, before
-  raising. Earlier plans of the chain keep their targets.
+- A plan whose step fails raises. Targets its earlier steps wrote stay, and a rerun refuses them until they are
+  removed: cleaning up and retrying are the workflow engine's (a Nextflow task whose `--target` points into its work
+  directory starts each retry in a fresh one).
+  Earlier plans of the chain keep their targets.
 
 ### 8.7 Workflow engines (not normative)
 
@@ -460,9 +461,9 @@ FIT       <project train command> stores=...    one task per spec and seed
   the device". Read-only cannot be enforced on device.
 - **Compiled code in the same process** (Rust through PyO3 and rust-numpy, C++): the Python function is the
   implementation and receives the forms of §3.3; borrowing arrays read-only and releasing the GIL is its business.
-- **A separate program** fits as a step that takes paths and `OutputPath` parameters and runs the program on them. Since
-  targets are published only when a plan ends, it reads only paths that exist when its plan starts, so within a chain
-  it starts a plan.
+- **A separate program** fits as a step that takes paths and `OutputPath` parameters and runs the program on them. Since a
+  plan's inputs must exist when it starts, it reads only paths written by an earlier plan, so within a chain it starts
+  a plan.
 
 ## Appendix A. Choices this draft makes
 
