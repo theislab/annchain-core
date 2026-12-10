@@ -141,8 +141,7 @@ def coerce_paths(t: RegisteredType, value: Any) -> Any:
 class OutputPath:
     """Where a step writes.
 
-    A step parameter annotated ``OutputPath`` takes a path that must not exist. The step writes to a staged path,
-    published with the plan's other targets only once every step has run.
+    A step parameter annotated ``OutputPath`` takes a path that must not exist; the step writes there.
     """
 
     path: Path

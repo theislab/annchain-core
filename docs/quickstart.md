@@ -93,8 +93,7 @@ steps:
 
 Each step binds its inputs to named objects: `inputs: {adata: adata}` gives the step’s `adata` input the object called
 `adata`, which the load made (a step’s new output is named after it, unless `outputs:` renames it). `[obs, is_fit]` is
-an intermediate: used, never written. A target is written once: a plan whose target exists is refused before it runs,
-and every target of a plan is published only once all its steps have run.
+an intermediate: used, never written. A target is written once: a plan whose target exists is refused before it runs.
 
 ```bash
 annchain check chain.yml
@@ -199,7 +198,7 @@ plan = Plan(
     ],
 )
 plan.check()  # raises PlanError listing every problem; else what each step reads and writes
-plan.run()  # checks again, runs, publishes the targets; returns what the last step makes, here nothing
+plan.run()  # checks again, runs, writes the targets; returns what the last step makes, here nothing
 plan.to_yaml("split.yml")  # the plan as a file, its paths relative to the file
 ```
 

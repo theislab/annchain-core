@@ -179,8 +179,8 @@ steps:
 ```
 
 `example:open_array` declares that it produces a zarr array, so the planner checks that `example:total` accepts one
-before anything is opened. The write step writes to a staged path; the plan publishes `total.json` once every step has
-run, and refuses to run if it exists.
+before anything is opened. The write step writes `total.json`; the plan refuses to run if it
+exists.
 
 ## Your own step on the command line
 

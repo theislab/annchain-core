@@ -1,19 +1,16 @@
 """Plans and chains.
 
 A :class:`Plan` is steps over named objects, checked as a whole before anything runs, then run in memory in one process.
-Data enters through steps that read paths (loads) and leaves through steps that write :class:`OutputPath` paths; targets
-are published together once every step has run. A :class:`Chain` is plans in order, linked by paths: a later plan reads
+Data enters through steps that read paths (loads) and leaves through steps that write :class:`OutputPath` paths, the
+targets. A :class:`Chain` is plans in order, linked by paths: a later plan reads
 what an earlier one writes, so each plan can be its own process.
 """
 
 from __future__ import annotations
 
 import os
-import shutil
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack, contextmanager, suppress
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 import yaml
@@ -160,7 +157,7 @@ class Plan:
         return [b.to_json() for b in checked(self)]
 
     def run(self) -> dict[str, Any]:
-        """Check, then run every step in memory and publish the targets.
+        """Check, then run every step in memory, each write step writing its target.
 
         Returns the new outputs of the last step. Every other object is dropped after the last step that reads it, so
         what nothing else holds is freed as the plan runs. In-memory inputs get
@@ -169,15 +166,18 @@ class Plan:
         bound_steps = checked(self)
         last = {name: i for i, s in enumerate(self.steps) for name in s.inputs.values()}
         state, new = dict(self.inputs), {}
-        with _staging() as stage:
-            for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
-                targets = {k: OutputPath(stage(p)) for k, p in bound.targets.items()}
-                values = {inp: state[s.inputs[inp]] for inp in bound.step.inputs}
-                new = {s.outputs.get(o, o): v for o, v in call(bound, values, targets).items()}
-                state.update(new)
-                del values
-                for name in [n for n in state if last.get(n, -1) <= i]:
-                    del state[name]
+        for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
+            for p in bound.targets.values():
+                p.parent.mkdir(parents=True, exist_ok=True)
+            values = {inp: state[s.inputs[inp]] for inp in bound.step.inputs}
+            targets = {k: OutputPath(p) for k, p in bound.targets.items()}
+            new = {s.outputs.get(o, o): v for o, v in call(bound, values, targets).items()}
+            if missing := [str(p) for p in bound.targets.values() if not _taken(p)]:
+                raise ValueError(f"{bound.label}: nothing was written to {missing}")
+            state.update(new)
+            del values
+            for name in [n for n in state if last.get(n, -1) <= i]:
+                del state[name]
         return new
 
 
@@ -189,52 +189,6 @@ def _read_yaml(path: str | Path) -> dict:
 
 def _write_yaml(path: str | Path, d: dict) -> None:
     Path(path).write_text(yaml.safe_dump(d, sort_keys=False))
-
-
-@contextmanager
-def _staging() -> Iterator[Callable[[Path], Path]]:
-    """Stage targets next to their paths; publish them all when the block succeeds, else leave nothing."""
-    staged: dict[Path, Path] = {}
-    made: list[Path] = []  # folders made for targets
-    try:
-        with ExitStack() as stack:
-
-            def stage(path: Path) -> Path:
-                made.extend(p for p in path.parents if not p.exists())
-                path.parent.mkdir(parents=True, exist_ok=True)
-                folder = stack.enter_context(TemporaryDirectory(prefix=f".{path.name}.partial-", dir=path.parent))
-                staged[path] = Path(folder) / path.name
-                return staged[path]
-
-            yield stage
-            _publish(staged)
-    except BaseException:
-        for p in sorted(made, key=lambda p: -len(p.parts)):
-            with suppress(OSError):  # not empty: someone else wrote there
-                p.rmdir()
-        raise
-
-
-def _publish(staged: Mapping[Path, Path]) -> None:
-    for final, tmp in staged.items():
-        if tmp.is_symlink() or not (tmp.is_file() or tmp.is_dir()):
-            raise ValueError(f"nothing was written to {final}")
-        if _taken(final):
-            raise FileExistsError(f"{final} exists")
-    published: list[Path] = []
-    try:  # link and mkdir fail on an existing path: a concurrent writer's result is never replaced
-        for final, tmp in staged.items():
-            if tmp.is_file():
-                os.link(tmp, final)
-                published.append(final)
-            else:
-                os.mkdir(final)
-                published.append(final)
-                tmp.rename(final)
-    except BaseException:
-        for p in published:
-            shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
-        raise
 
 
 class Chain:
