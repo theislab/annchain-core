@@ -14,8 +14,8 @@
     Step
     get_step
     installed_steps
-    StepDescription
-    OutputDescription
+    BoundStepJSON
+    BoundOutputJSON
 ```
 
 ## Types

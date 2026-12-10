@@ -123,8 +123,8 @@ class Step:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}, which has no fields")
         return out
 
-    def describe(self, params: Mapping[str, Any] | None = None, impl: str | None = None) -> StepDescription:
-        """What the step does with ``params``, as plain data: its implementation, parameters, reads, writes and outputs.
+    def bind(self, params: Mapping[str, Any] | None = None, impl: str | None = None) -> BoundStepJSON:
+        """The step bound to ``params``, as plain data: its implementation, parameters, reads, writes and outputs.
 
         ``impl`` names the implementation, else the default. Raises as a plan would on parameters it refuses.
         """
@@ -285,8 +285,8 @@ def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) 
     return register
 
 
-class OutputDescription(TypedDict):
-    """A new output in a :class:`StepDescription`."""
+class BoundOutputJSON(TypedDict):
+    """A new output in a :class:`BoundStepJSON`."""
 
     type: str
     """The registered type's name."""
@@ -294,8 +294,8 @@ class OutputDescription(TypedDict):
     """Its fields as JSON lists, ``{"same_fields_as": input}``, or ``None`` for a type without fields."""
 
 
-class StepDescription(TypedDict):
-    """What a step does with its parameters, as plain data: what :meth:`Step.describe` and the plans' ``check`` return."""
+class BoundStepJSON(TypedDict):
+    """A step bound to its parameters, as plain data: what :meth:`Step.bind` and the plans' ``check`` return."""
 
     step: str
     """The step's name."""
@@ -307,7 +307,7 @@ class StepDescription(TypedDict):
     """Input -> the fields it reads, as JSON lists."""
     writes: dict[str, list[list[Any]]]
     """Input -> the fields it writes in place, as JSON lists."""
-    outputs: dict[str, OutputDescription]
+    outputs: dict[str, BoundOutputJSON]
     """New output -> its type and fields."""
 
 
@@ -356,7 +356,7 @@ class BoundStep:
     def targets(self) -> dict[str, Path]:
         return {k: self.params[k] for k in self.step.targets if self.params[k] is not None}
 
-    def to_json(self) -> StepDescription:
+    def to_json(self) -> BoundStepJSON:
         fields = lambda fs: (
             {"same_fields_as": fs.name} if isinstance(fs, same_fields_as) else None if fs is None else _plain(fs)
         )
