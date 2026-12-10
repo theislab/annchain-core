@@ -171,9 +171,9 @@ class Plan:
         state, new = dict(self.inputs), {}
         for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
             taken = {k: p for k, p in bound.targets.items() if _taken(p)}
-            if made := [str(p) for k, p in taken.items() if k not in bound.overwrite_targets]:  # since the check
-                raise FileExistsError(f"{bound.label}: {made[0]} exists; targets are written once")
-            for p in taken.values():  # only overwrite targets are left, removed now that every target is clear
+            if existing := [str(p) for k, p in taken.items() if k not in bound.overwrite_targets]:
+                raise FileExistsError(f"{bound.label}: {existing[0]} exists; targets are written once")
+            for p in taken.values():
                 if p.is_dir() and not p.is_symlink():
                     shutil.rmtree(p)
                 else:

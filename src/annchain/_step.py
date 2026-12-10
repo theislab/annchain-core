@@ -376,9 +376,7 @@ class BoundStep:
 def _target(v: Any) -> tuple[Any, bool]:
     """A target as given (a path, an :class:`OutputPath` or ``{path:, overwrite:}``): its path and ``overwrite``."""
     if isinstance(v, Mapping):
-        if extra := set(v) - {"path", "overwrite"}:
-            raise ValueError(f"a target is a path or {{path:, overwrite:}}, not {sorted(extra)}")
-        if "path" not in v:
+        if "path" not in v or set(v) - {"path", "overwrite"}:
             raise ValueError(f"a target is a path or {{path:, overwrite:}}, got {dict(v)!r}")
         if not isinstance(overwrite := v.get("overwrite", False), bool):
             raise TypeError(f"a target's overwrite is true or false, got {overwrite!r}")

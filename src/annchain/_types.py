@@ -141,8 +141,9 @@ def coerce_paths(t: RegisteredType, value: Any) -> Any:
 class OutputPath:
     """Where a step writes.
 
-    A step parameter annotated ``OutputPath`` takes a path that must not exist; the step writes there. With
-    ``overwrite``, what is there is removed just before the step runs, not before the plan. In a plan file it is
+    A step parameter annotated ``OutputPath`` takes a path that must not exist; the step writes there.
+    ``overwrite`` is for the engine: what is there is removed just before the step runs, not before the plan, so the
+    step always gets a path that does not exist (and ``overwrite`` false). In a plan file it is
     ``{path: ..., overwrite: true}``.
     """
 

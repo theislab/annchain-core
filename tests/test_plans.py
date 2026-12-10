@@ -204,7 +204,7 @@ def test_an_overwrite_target_may_not_hold_an_input(stored, tmp_path):
     ("target", "match"),
     [
         ({"overwrite": True}, "a target is a path or"),
-        ({"path": "o", "overwrite": True, "mode": "w"}, r"not \['mode'\]"),
+        ({"path": "o", "overwrite": True, "mode": "w"}, "a target is a path or"),
         ({"path": "o", "overwrite": "yes"}, "true or false"),
     ],
 )
@@ -329,6 +329,21 @@ def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
     assert Plan({"bag": bag}, either_then_int("int")).run() == {"got": 3}
 
 
+def test_cli_target_keeps_overwrite(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Plan({}, [{"step": write_dirs, "target": {"path": "w", "overwrite": True}}], folder=tmp_path).to_yaml(
+        g := tmp_path / "w.yml"
+    )
+    (tmp_path / "moved").mkdir()
+    main(["chain", "-f", str(g), "--target", "w=moved"])
+    assert [p.name for p in (tmp_path / "moved").iterdir()] == ["new"]
+
+
+def test_check_shows_an_overwrite_target(tmp_path):
+    target = {"path": str(tmp_path / "d"), "overwrite": True}
+    assert Plan({}, [{"step": write_dirs, "target": target}]).check()[0]["params"]["target"] == target
+
+
 def test_cli_runs_one_plan_with_staged_paths(stored, tmp_path, monkeypatch, capsys):
     chain(stored, tmp_path).to_yaml(f := tmp_path / "chain.yml")
     monkeypatch.chdir(tmp_path)
@@ -341,12 +356,6 @@ def test_cli_runs_one_plan_with_staged_paths(stored, tmp_path, monkeypatch, caps
     main(["chain", "-f", str(f), "--plan", "prep", "--target", "b.json=staged.json"])
     assert read(tmp_path / "staged.json") == {"b": [2.0, 4.0, 6.0]}
     main(["chain", "-f", str(f), "--plan", "use", "--input", f"raw=[{stored}, staged.json]"])
-    Plan({}, [{"step": write_dirs, "target": {"path": "w", "overwrite": True}}], folder=tmp_path).to_yaml(
-        g := tmp_path / "w.yml"
-    )
-    (tmp_path / "moved").mkdir()
-    main(["chain", "-f", str(g), "--target", "w=moved"])  # the new path is an overwrite target too
-    assert [p.name for p in (tmp_path / "moved").iterdir()] == ["new"]
     assert read(tmp_path / "c.json") == {"c": [4.0, 8.0, 12.0]}
     main(
         [
