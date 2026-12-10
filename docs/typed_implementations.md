@@ -64,7 +64,7 @@ Implementation names are per step; a package adding one to another package’s s
 
 ```python
 from annchain import InputPaths
-from annchain_extra import load
+from annchain_anndata import load
 
 adata = load(InputPaths("cells.zarr"), fields=[X])
 add_filtered(adata, impl="scipy")
@@ -87,7 +87,7 @@ each field’s forms with what every later step accepts for it, before any data 
 
 `anndata:load` reads each field into memory unless its `lazy` list names it (a dask array) or its
 `backed` list does (left on disk); which fields can be read which way is in the
-[annchain-extra](https://github.com/theislab/annchain-extra#bases-and-stores) README. This plan loads X lazily, as a dask
+[annchain-anndata](https://github.com/theislab/annchain-anndata#bases-and-stores) README. This plan loads X lazily, as a dask
 array of CSR blocks, and runs the `dask` implementation:
 
 ```yaml
@@ -227,7 +227,7 @@ From Python, the step is a function:
 
 ```python
 from annchain import InputPaths
-from annchain_extra import load
+from annchain_anndata import load
 from mysteps import add_detected
 
 adata = load(InputPaths("data/cells.zarr"), fields=[["layers", None]])
@@ -246,7 +246,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mysteps"
 version = "0.1.0"
-dependencies = ["annchain", "annchain-extra"]
+dependencies = ["annchain", "annchain-anndata"]
 
 [project.entry-points."annchain.steps"]
 mysteps = "mysteps"

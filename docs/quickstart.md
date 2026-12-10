@@ -5,11 +5,11 @@ annchain runs **steps**: functions that declare which fields of their input they
 X. The engine gives a step only the fields it reads, read-only, and keeps only the fields it declared. Steps are chained
 into a **plan**, which is checked as a whole before anything runs.
 
-AnnData support (its type, `anndata:load`, `anndata:write` and the analysis steps) is the `annchain-extra` package; see
+AnnData support (its type, `anndata:load`, `anndata:write` and the analysis steps) is the `annchain-anndata` package; see
 {doc}`installation`. `annchain list` shows the installed steps. `annchain bind STEP` names a step’s required parameters,
 and `annchain bind STEP --set KEY=VALUE ...` shows all its parameters with their defaults and the fields it reads and
 writes with those values. The parameters of every AnnData step are listed in the
-[annchain-extra README](https://github.com/theislab/annchain-extra#steps).
+[annchain-anndata README](https://github.com/theislab/annchain-anndata#steps).
 
 ## Bases and stores
 
@@ -31,7 +31,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
-from annchain_extra import write
+from annchain_anndata import write
 
 rng = np.random.default_rng(0)
 n_cells, n_genes = 200, 50
@@ -54,7 +54,7 @@ In Python, relative paths are relative to the working directory. In a plan file 
 A step called on an AnnData adds its fields to it, like scanpy:
 
 ```python
-from annchain_extra import add_mask, add_pca, add_split_labels
+from annchain_anndata import add_mask, add_pca, add_split_labels
 
 add_mask(adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])
 add_split_labels(
@@ -106,7 +106,7 @@ implementation, and the fields it reads and writes, per input.
 
 A load tells the planner, from metadata alone, which fields its output has and in which form, so each reader is checked
 before anything runs. For what `anndata:load` reads and how (`lazy: [[layers, null]]` for a PCA that streams X), see the
-[annchain-extra](https://github.com/theislab/annchain-extra#bases-and-stores) README.
+[annchain-anndata](https://github.com/theislab/annchain-anndata#bases-and-stores) README.
 
 ## Load a base and its stores
 
@@ -115,7 +115,7 @@ array:
 
 ```python
 from annchain import InputPaths
-from annchain_extra import load
+from annchain_anndata import load
 
 adata = load(
     InputPaths(["data/cells.zarr", "prep/pca.zarr"]),
