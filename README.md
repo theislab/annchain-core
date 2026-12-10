@@ -21,7 +21,7 @@ Chained steps that declare the fields they read and write, checked as a whole be
   unknown parameter.
 - The same step runs in Python (in memory, like scanpy), from the `annchain` command, or as a workflow task.
 
-Types and steps are registered by plugins: `annchain-extra` makes AnnData a type whose fields are named by JSON lists
+Types and steps are registered by plugins: `annchain-anndata` makes AnnData a type whose fields are named by JSON lists
 (`[obsm, pca]`, `[layers, null]` for X), with its load, write, select, sort, concat and analysis steps. `anndata:load`
 reads a **base**, any AnnData file, together with the **stores** `anndata:write` wrote for it. `anndata:write` writes a
 new store: every field of its input, or only those its `fields` lists.
@@ -44,11 +44,12 @@ in particular, the [API documentation][].
 
 ## Installation
 
-<!-- TODO  - replace dev version with PyPI version once released -->
-Add `git+https://github.com/theislab/annchain.git` to your dependencies. AnnData support (its type, load and write, and
-steps such as `anndata:add_pca`) is the `annchain-extra` package: add `annchain-extra[scanpy] @
-git+https://github.com/theislab/annchain-extra.git` too, in the same command, so that it does not take the older
-`annchain` release from PyPI.
+```bash
+pip install annchain
+```
+
+AnnData support (its type, load and write, and steps such as `anndata:add_pca`) is the `annchain-anndata` package:
+`pip install "annchain-anndata[scanpy]"` installs annchain with it.
 
 For more details, see the [installation][] section in the docs.
 

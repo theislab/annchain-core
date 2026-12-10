@@ -40,7 +40,7 @@ in Python:
 
 ```python
 from annchain import InputPaths, Plan
-from annchain_extra import load
+from annchain_anndata import load
 
 X = ["layers", None]
 plates = {

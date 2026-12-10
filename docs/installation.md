@@ -3,47 +3,41 @@
 annchain needs Python {{ requires_python }}.
 We recommend [uv][], which installs Python for you and keeps each project’s dependencies in their own virtual environment.
 
-<!--
 ## PyPI
 
-Install the latest release from [PyPI][]:
+Install annchain and, for AnnData, its [annchain-anndata](https://github.com/theislab/annchain-anndata) plugin from
+[PyPI][]. The plugin registers the AnnData type and its load, write and analysis steps, and installs annchain with it.
 
 :::::{tab-set}
 ::::{tab-item} uv
 :sync: uv
 
 ```bash
-uv add annchain
+uv add "annchain-anndata[scanpy]"
 ```
-
 ::::
 
 ::::{tab-item} Pip
 :sync: pip
 
 ```bash
-pip install annchain
+pip install "annchain-anndata[scanpy]"
 ```
-
 ::::
 :::::
 
-[pypi]: https://pypi.org/project/annchain
--->
+[pypi]: https://pypi.org/project/annchain-anndata
 
 ## Development version
 
-annchain is not released yet; install it from GitHub. For AnnData, also install the
-[annchain-extra](https://github.com/theislab/annchain-extra) plugin: it registers the AnnData type and its load, write
-and analysis steps. Install both from GitHub in one command. annchain-extra depends on `annchain`, and installed alone
-it would take the older `annchain` 0.1.0 from PyPI, whose API differs.
+Install both from GitHub in one command, so annchain-anndata does not take annchain from PyPI:
 
 :::::{tab-set}
 ::::{tab-item} uv
 :sync: uv
 
 ```bash
-uv add git+https://github.com/theislab/annchain.git "annchain-extra[scanpy] @ git+https://github.com/theislab/annchain-extra.git"
+uv add git+https://github.com/theislab/annchain.git "annchain-anndata[scanpy] @ git+https://github.com/theislab/annchain-anndata.git"
 ```
 ::::
 
@@ -51,18 +45,18 @@ uv add git+https://github.com/theislab/annchain.git "annchain-extra[scanpy] @ gi
 :sync: pip
 
 ```bash
-pip install git+https://github.com/theislab/annchain.git "annchain-extra[scanpy] @ git+https://github.com/theislab/annchain-extra.git"
+pip install git+https://github.com/theislab/annchain.git "annchain-anndata[scanpy] @ git+https://github.com/theislab/annchain-anndata.git"
 ```
 ::::
 :::::
 
 The `scanpy` extra adds scanpy and scikit-learn, which `anndata:add_normalized`, `anndata:add_pca` and
-`anndata:add_zscore` need; loading, writing, reshaping and labels work without it. Without annchain-extra, annchain has
+`anndata:add_zscore` need; loading, writing, reshaping and labels work without it. Without annchain-anndata, annchain has
 no AnnData type and no steps: `annchain list` prints nothing.
 
 ## Zarr writes
 
-[annchain-extra](https://github.com/theislab/annchain-extra)’s `anndata:write` writes Zarr v3, and AnnData chooses
+[annchain-anndata](https://github.com/theislab/annchain-anndata)’s `anndata:write` writes Zarr v3, and AnnData chooses
 chunks and shards for eligible arrays, sparse matrix components included. Its `anndata:load` and `anndata:write` read
 and write with the [zarrs](https://github.com/zarrs/zarrs-python) codec pipeline.
 

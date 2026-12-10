@@ -16,7 +16,7 @@ fast-array-utils and dask. Where this document leaves something to those librari
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Sections 8.7 and 9.2 are not
 normative. Appendix A lists the choices this draft makes, Appendix B what is still open.
 
-annchain knows no AnnData. AnnData appears here in examples; its fields, load and write are the `annchain-extra`
+annchain knows no AnnData. AnnData appears here in examples; its fields, load and write are the `annchain-anndata`
 package’s, documented in its README.
 
 ## 2. Terms
@@ -75,7 +75,7 @@ Three things describe what a step gets, at two levels:
   It MAY also define `holds(value)`, whether a value is of the type, for classes `isinstance` cannot check. The
   protocol does no I/O: loading and writing are steps.
 
-- A **path type** is a subclass of `InputPaths` registered with a handler, such as `annchain-extra`'s `AnnDataPaths`.
+- A **path type** is a subclass of `InputPaths` registered with a handler, such as `annchain-anndata`'s `AnnDataPaths`.
   Its `fields(paths)` lists the fields the files hold, each element saying how the field is stored, from metadata
   only; it raises on files that cannot be read as one value (for AnnData, a store of another shape than
   its base, or a field in two stores). Its `select(paths, fields)` returns the paths, and raises on a read the files
@@ -432,7 +432,7 @@ FIT       <project train command> stores=...    one task per spec and seed
 - The driver checks the whole chain; each task checks its plan again on the staged files.
 - Tasks stage bases and stores as symlinks on a filesystem every task sees; bases are never copied. Targets are written
   once and never changed, so the workflow's default cache keys are safe without hashing large files.
-- The core installs in every model's environment (fast-array-utils, numpy, pyyaml, session-info2); `annchain-extra`
+- The core installs in every model's environment (fast-array-utils, numpy, pyyaml, session-info2); `annchain-anndata`
   adds anndata, pandas, dask, zarr and h5py, and scanpy and scikit-learn with its `scanpy` extra. A plan whose steps
   need another environment runs there.
 - One generic process running `annchain chain --plan` (with `--input` and `--target` for staged files) covers this;
