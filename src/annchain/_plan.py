@@ -2,8 +2,8 @@
 
 A :class:`Plan` is steps over named objects, checked as a whole before anything runs, then run in memory in one process.
 Data enters through steps that read paths (loads) and leaves through steps that write :class:`OutputPath` paths, the
-targets. A :class:`Chain` is plans in order, linked by paths: a later plan reads
-what an earlier one writes, so each plan can be its own process.
+targets. A :class:`Chain` is plans in order, linked by paths: a later plan reads what an earlier one writes, so each
+plan can be its own process.
 """
 
 from __future__ import annotations
@@ -168,6 +168,8 @@ class Plan:
         state, new = dict(self.inputs), {}
         for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
             for p in bound.targets.values():
+                if _taken(p):  # made since the plan was checked
+                    raise FileExistsError(f"{bound.label}: {p} exists; targets are written once")
                 p.parent.mkdir(parents=True, exist_ok=True)
             values = {inp: state[s.inputs[inp]] for inp in bound.step.inputs}
             targets = {k: OutputPath(p) for k, p in bound.targets.items()}

@@ -325,6 +325,9 @@ A load step’s (§2) input is a path type (§3.1), and its new output `same_fie
 
 - A write step writes its target to the path it is given, in the format it documents; the engine MUST NOT
   convert elements on the way.
+- A write step MUST NOT replace an existing path: it creates its target so that an existing one fails, e.g. with
+  `os.mkdir` or `open(path, "x")`. The engine checks each target again just before its step runs; only the write
+  itself can close the gap between that check and the write.
 - Write steps run in plan order like any other step; a lazy field is computed when a write step writes it, so its
   sources MUST stay readable until then.
 
@@ -408,7 +411,8 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 ### 8.6 Failure
 
 - A plan whose step fails raises. Targets its earlier steps wrote stay, and a rerun refuses them until they are
-  removed: cleaning up and retrying are the workflow engine's (a Nextflow task runs in a fresh work directory).
+  removed: cleaning up and retrying are the workflow engine's (a Nextflow task whose `--target` points into its work
+  directory starts each retry in a fresh one).
   Earlier plans of the chain keep their targets.
 
 ### 8.7 Workflow engines (not normative)

@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import weakref
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -119,6 +120,26 @@ def test_a_target_left_by_a_failed_run_is_refused(stored, tmp_path):
         plan.run()
     with pytest.raises(PlanError, match="early.json exists; targets are written once"):
         plan.run()
+
+
+@step("tests:squat", default="py")
+def squat(*, path: str):
+    """Writes ``path`` without declaring it a target."""
+
+
+@implementation(squat, name="py", accepts={}, produces={})
+def _squat(*, path):
+    Path(path).write_text("theirs")
+
+
+def test_a_target_made_after_the_check_is_not_overwritten(stored, tmp_path):
+    target = tmp_path / "o.json"
+    plan = Plan(
+        {"raw": InputPaths(stored)}, [load_step(), {"step": squat, "path": str(target)}, save_step(target, [["a"]])]
+    )
+    with pytest.raises(FileExistsError, match="o.json exists"):
+        plan.run()
+    assert target.read_text() == "theirs"
 
 
 def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
