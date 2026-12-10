@@ -104,14 +104,16 @@ def test_an_implementation_may_produce_the_forms_it_is_given(bag):
         copy_a(bag)  # given numpy, it makes a csr
 
 
+@step("tests:fail", default="x", reads={"bag": [["a"]]})
+def fail(bag: Bag): ...
+
+
+@implementation(fail, name="x", accepts={}, produces={})
+def _fail(bag):
+    raise RuntimeError("boom")
+
+
 def test_a_target_left_by_a_failed_run_is_refused(stored, tmp_path):
-    @step("tests:fail", default="x", reads={"bag": [["a"]]})
-    def fail(bag: Bag): ...
-
-    @implementation(fail, name="x", accepts={}, produces={})
-    def _(bag):
-        raise RuntimeError("boom")
-
     plan = Plan(
         {"raw": InputPaths(stored)},
         [load_step(), save_step(tmp_path / "new" / "early.json", [["a"]]), {"step": fail, "inputs": {"bag": "bag"}}],
@@ -140,6 +142,19 @@ def test_a_target_made_after_the_check_is_not_overwritten(stored, tmp_path):
     with pytest.raises(FileExistsError, match="o.json exists"):
         plan.run()
     assert target.read_text() == "theirs"
+
+
+def test_an_overwrite_target_is_replaced_when_its_step_runs(stored, tmp_path):
+    (target := tmp_path / "o.json").write_text("old")
+    save = {"step": "tests:save", "inputs": {"bag": "bag"}, "target": {"path": str(target), "overwrite": True}}
+    fail = {"step": "tests:fail", "inputs": {"bag": "bag"}}
+    with pytest.raises(RuntimeError, match="boom"):
+        Plan({"raw": InputPaths(stored)}, [load_step(), fail, {**save, "fields": [["a"]]}]).run()
+    assert target.read_text() == "old"  # removed only just before its step
+    plan = Plan({"raw": InputPaths(stored)}, [load_step(), {**save, "fields": [["a"]]}])
+    plan.to_yaml(f := tmp_path / "plan.yml")
+    Plan.load(f).run()
+    assert read(target) == {"a": [1.0, 2.0, 3.0]}
 
 
 def test_a_target_the_step_did_not_write_fails(bag, tmp_path):

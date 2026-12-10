@@ -141,10 +141,13 @@ def coerce_paths(t: RegisteredType, value: Any) -> Any:
 class OutputPath:
     """Where a step writes.
 
-    A step parameter annotated ``OutputPath`` takes a path that must not exist; the step writes there.
+    A step parameter annotated ``OutputPath`` takes a path that must not exist; the step writes there. With
+    ``overwrite``, what is there is removed just before the step runs, not before the plan. In a plan file it is
+    ``{path: ..., overwrite: true}``.
     """
 
     path: Path
+    overwrite: bool = False
 
 
 def _dask_blocks(value: Any, block_type: type | UnionType) -> bool:

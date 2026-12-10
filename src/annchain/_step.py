@@ -330,6 +330,8 @@ class BoundStep:
     produces: dict[str, dict[Field, tuple[str, ...]]]
     """Empty while the implementation's ``produces`` waits for the inputs' forms: see :meth:`with_input_forms`."""
     _produce: Callable[[Mapping[str, Any]], dict[str, dict[Field, tuple[str, ...]]]] = field(repr=False, compare=False)
+    overwrite: frozenset[str] = frozenset()
+    """The targets whose existing path is removed just before the step runs."""
 
     def with_input_forms(self, inputs: Mapping[str, Mapping[Field, Any]]) -> BoundStep:
         """The step with what it produces for inputs of these forms (input -> field -> forms, ``None`` unknown).
@@ -366,6 +368,17 @@ class BoundStep:
             "writes": {k: _plain(v) for k, v in self.writes.items()},
             "outputs": {k: {"type": type_of(cls).name, "fields": fields(fs)} for k, (cls, fs) in self.outputs.items()},
         }
+
+
+def _target(v: Any) -> tuple[Any, bool]:
+    """A target as given (a path, an :class:`OutputPath` or ``{path:, overwrite:}``): its path and ``overwrite``."""
+    if isinstance(v, Mapping):
+        if extra := set(v) - {"path", "overwrite"}:
+            raise ValueError(f"a target is a path or {{path:, overwrite:}}, not {sorted(extra)}")
+        if not isinstance(overwrite := v.get("overwrite", False), bool):
+            raise TypeError(f"a target's overwrite is true or false, got {overwrite!r}")
+        return v["path"], overwrite
+    return v, isinstance(v, OutputPath) and v.overwrite
 
 
 def _path(p: str | Path | OutputPath, folder: str | Path | None) -> Path:
@@ -426,9 +439,12 @@ def bind(
         by_param[k] = [] if v is None else [fs.parse(f) for f in v] if k in s.lists else [fs.parse(v)]
         member = [f[1:] if len(f) > 0 and f[0] is EVERY_MEMBER else f for f in by_param[k]]  # members are not named
         params[k] = None if v is None else tuple(member) if k in s.lists else member[0]
+    overwrite = set()
     for k in s.targets:
         if params[k] is not None:
-            params[k] = _path(params[k], folder)
+            given, again = _target(params[k])
+            params[k] = _path(given, folder)
+            overwrite |= {k} if again else set()
     if s.validate_params is not None:  # before fields are formatted with the parameters
         s.validate_params(params)
 
@@ -513,7 +529,7 @@ def bind(
         chosen.produces(params, inputs) if callable(chosen.produces) else chosen.produces, outs, "produces"
     )
     produces = {} if callable(chosen.produces) else produce({})
-    return BoundStep(s, chosen, params, reads, writes, new, accepts, produces, produce)
+    return BoundStep(s, chosen, params, reads, writes, new, accepts, produces, produce, frozenset(overwrite))
 
 
 def get_step(name_or_step: str | Step) -> Step:

@@ -93,7 +93,8 @@ steps:
 
 Each step binds its inputs to named objects: `inputs: {adata: adata}` gives the step’s `adata` input the object called
 `adata`, which the load made (a step’s new output is named after it, unless `outputs:` renames it). `[obs, is_fit]` is
-an intermediate: used, never written. A target is written once: a plan whose target exists is refused before it runs.
+an intermediate: used, never written. A target is written once: a plan whose target exists is refused before it runs, unless the target is marked
+`{path: ..., overwrite: true}`, which replaces it when its step runs.
 
 ```bash
 annchain check chain.yml

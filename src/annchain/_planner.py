@@ -208,8 +208,8 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
             given[inp].known = Known(old.fields | _forms(ws, bound.produces.get(inp, {})), old.unlisted)
 
     for k, path in bound.targets.items():
-        if _taken(path):
-            errors.append(f"{k}: {path} exists; targets are written once")
+        if _taken(path) and k not in bound.overwrite:
+            errors.append(f"{k}: {path} exists; targets are written once, unless marked overwrite")
         elif path in pending or path in written:
             errors.append(f"{k}: {path} is written twice")
         elif nested := [p for p in (*pending, *written) if path.is_relative_to(p) or p.is_relative_to(path)]:

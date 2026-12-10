@@ -123,8 +123,10 @@ The engine knows no storage format: how a path is read or written is a step’s.
   also take in-memory inputs (§8.1). The engine reads and writes no data itself.
 - A path reaches a step as an `InputPaths`, or as the path type the step's input is annotated with (§3.1): one path,
   or several read as one. The step opens it, so how it is opened is a step parameter.
-- A target MUST NOT exist when the plan is checked. Every target is written once and never changed. A plan MUST NOT
-  write to its inputs.
+- A target MUST NOT exist when the plan is checked, unless it is marked `overwrite` (`{path: ..., overwrite: true}`,
+  `OutputPath(path, overwrite=True)`): then the engine removes what is there just before the step that writes it runs,
+  never earlier, so a plan that fails before that step leaves it as it was. Every other target is written once and
+  never changed. A plan MUST NOT write to its inputs.
 
 ## 5. Steps
 
@@ -326,8 +328,8 @@ A load step’s (§2) input is a path type (§3.1), and its new output `same_fie
 - A write step writes its target to the path it is given, in the format it documents; the engine MUST NOT
   convert elements on the way.
 - A write step MUST NOT replace an existing path: it creates its target so that an existing one fails, e.g. with
-  `os.mkdir` or `open(path, "x")`. The engine checks each target again just before its step runs; only the write
-  itself can close the gap between that check and the write.
+  `os.mkdir` or `open(path, "x")`. The engine checks each target again just before its step runs, and removes an
+  `overwrite` target there; only the write itself can close the gap between that check and the write.
 - Write steps run in plan order like any other step; a lazy field is computed when a write step writes it, so its
   sources MUST stay readable until then.
 
