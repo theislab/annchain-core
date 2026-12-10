@@ -96,10 +96,10 @@ def main(argv: list[str] | None = None) -> None:
         if a.command == "bind":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
             try:
-                described = get_step(a.step).describe(params, a.impl)
+                bound = get_step(a.step).bind(params, a.impl)
             except (KeyError, TypeError, ValueError) as e:
                 raise SystemExit(e.args[0] if e.args else str(e)) from None
-            print(json.dumps(described, indent=2))
+            print(json.dumps(bound, indent=2))
         elif a.command == "check":
             for plan_name, steps in Chain.load(a.chain).check().items():
                 for d in steps:

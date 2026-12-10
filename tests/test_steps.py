@@ -16,14 +16,14 @@ class SubBag(Bag):
 
 def test_a_step_is_found_by_name():
     assert annchain.get_step("tests:double") is double and "tests:double" in annchain.installed_steps()
-    assert double.describe({"src": ["a"], "out": ["b"]}, impl="numpy")["impl"] == "numpy"
+    assert double.bind({"src": ["a"], "out": ["b"]}, impl="numpy")["impl"] == "numpy"
 
 
 def test_a_description_has_the_keys_its_type_declares():
-    described = load.describe()
-    assert described.keys() == annchain.StepDescription.__annotations__.keys()
-    for output in described["outputs"].values():
-        assert output.keys() == annchain.OutputDescription.__annotations__.keys()
+    bound = load.bind()
+    assert bound.keys() == annchain.BoundStepJSON.__annotations__.keys()
+    for output in bound["outputs"].values():
+        assert output.keys() == annchain.BoundOutputJSON.__annotations__.keys()
 
 
 def test_a_direct_call_adds_the_written_field(bag):
@@ -67,16 +67,16 @@ def test_a_parameter_typed_as_fields_is_parsed_without_being_read(bag):
     )
     typed(bag, src=["a"], also=[["m", "x"]], one=["a"], keys=["k"])
     assert seen == [((("m", "x"),), ["a"], ["k"])]  # a field not read stays as given
-    assert typed.describe({"src": ["a"], "also": [["m", "x"]]})["reads"] == {"bag": [["a"]]}
+    assert typed.bind({"src": ["a"], "also": [["m", "x"]]})["reads"] == {"bag": [["a"]]}
     with pytest.raises(TypeError, match=r"also is a list of fields, got 'a'"):
-        typed.describe({"src": ["a"], "also": "a"})
+        typed.bind({"src": ["a"], "also": "a"})
 
     @step("tests:two_types", default="x")
     def two(bag: Bag, files: BagPaths, *, also: list[Field]): ...
 
     implementation(two, name="x", accepts={}, produces={})(lambda bag, files, *, also: None)
     with pytest.raises(TypeError, match=r"also is typed as fields, of inputs of two types; list it in reads or writes"):
-        two.describe({"also": [["a"]]})
+        two.bind({"also": [["a"]]})
 
 
 @pytest.mark.parametrize(
@@ -145,7 +145,7 @@ def test_invalid_forms_fail_when_bound(accepts, message):
 
     implementation(bad, name="x", accepts=accepts, produces={})(lambda bag, n, *, src: None)
     with pytest.raises((TypeError, ValueError), match=message):
-        bad.describe({"src": ["a"]})
+        bad.bind({"src": ["a"]})
 
 
 def test_the_step_gets_only_its_reads_read_only(bag):
@@ -240,12 +240,12 @@ def test_declaration_resolves_parameters_and_templates():
     def templates(bag: Bag, *, out): ...
 
     implementation(templates, name="x", accepts={}, produces={})(lambda bag, *, out: None)
-    shown = templates.describe({"out": ["pca"]})
+    shown = templates.bind({"out": ["pca"]})
     assert (shown["reads"], shown["writes"]) == ({"bag": [[]]}, {"bag": [["pca"], ["pca", "info"]]})
     with pytest.raises(TypeError, match="needs the parameters"):
-        templates.describe()
+        templates.bind()
     with pytest.raises(TypeError, match="takes no parameter"):
-        templates.describe({"out": ["x"], "typo": 1})
+        templates.bind({"out": ["x"], "typo": 1})
 
 
 def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
@@ -258,7 +258,7 @@ def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
 
     implementation(formatted, name="x", accepts={}, produces={})(lambda bag, *, keys: None)
     with pytest.raises(ValueError, match="keys is empty"):
-        formatted.describe({"keys": ()})
+        formatted.bind({"keys": ()})
 
 
 def _takes_bag(bag: Bag): ...
@@ -383,7 +383,7 @@ def test_a_step_with_no_implementation_says_so():
     def unimplemented(bag: Bag): ...
 
     with pytest.raises(ValueError, match="tests:unimplemented: its default implementation 'x' is not registered"):
-        unimplemented.describe()
+        unimplemented.bind()
 
 
 def test_a_name_is_registered_once_even_by_the_same_definition():
@@ -431,4 +431,4 @@ def test_produces_for_a_copy_names_only_fields_it_copies():
 
     implementation(copy_a, name="x", accepts={}, produces={"c": {("zzz",): "annchain:numpy"}})(lambda bag: None)
     with pytest.raises(ValueError, match=r"produces 'c'\.\[zzz\] is outside the step contract"):
-        copy_a.describe()
+        copy_a.bind()

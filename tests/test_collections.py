@@ -64,9 +64,9 @@ def test_a_collection_step_is_written_and_shown_as_given():
     step = PlanStep(copy_each, inputs={"bags": "bags"}, params={"src": ["a"], "out": ["b"]})
     written = step.to_dict()
     assert {k: written[k] for k in ("src", "out")} == {"src": ["a"], "out": ["b"]}
-    again = copy_each.describe({k: written[k] for k in ("src", "out")})
+    again = copy_each.bind({k: written[k] for k in ("src", "out")})
     assert (again["reads"], again["writes"]) == ({"bags": [["*", "a"]]}, {"bags": [["*", "b"]]})
-    assert total_each.describe()["reads"] == {"bags": [["*", "a"]]}
+    assert total_each.bind()["reads"] == {"bags": [["*", "a"]]}
 
 
 @step("tests:spread", default="numpy", reads={"bag": ["src"], "bags": ["src"]})
@@ -102,7 +102,7 @@ def one(a=1.0):
             r"would overwrite \['\[\*, total\]'\]",
         ),
         (lambda: total_first([one(), one()]), ValueError, r"did not write \['\[1, total\]'\]"),
-        (lambda: spread.describe({"src": ["a"]}), TypeError, "src names fields of two types"),
+        (lambda: spread.bind({"src": ["a"]}), TypeError, "src names fields of two types"),
         (lambda: CollectionHandler(list, int).parse(["a"]), TypeError, "int has no registered fields"),
         (lambda: CollectionHandler(list, Bag).select([Bag()], [(0, "a")]), KeyError, r"\[0\] has no \['\[a\]'\]"),
     ],

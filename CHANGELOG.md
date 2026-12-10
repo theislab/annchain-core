@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning][].
 [keep a changelog]: https://keepachangelog.com/
 [semantic versioning]: https://semver.org/
 
-## [Unreleased]
+## [0.2.0] - 2026-12-10
 
 ### Added
 
@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning][].
   (`@annchain.step`, its body a docstring): data inputs are its annotated positional parameters, `reads` / `writes` /
   `outputs` its fields, `validate_params` its parameter checks. Step names are namespaced (`package:name`) and found
   through the `annchain.steps` entry points: `get_step(name)` loads one, `installed_steps()` lists them, and
-  `Step.describe(params)` shows what a step reads and writes with those parameters, as a `StepDescription`.
+  `Step.bind(params)` shows what a step reads and writes with those parameters, as a `BoundStepJSON`.
 - Implementations (`@annchain.implementation(step, name=, accepts=, produces=)`) declare the forms they take and make
   per field (`annchain:*` in-memory, dask and backed forms; `register_form` for more); a plan picks one with
   `impl:`. The planner checks every handoff, and the engine checks the values.

@@ -193,7 +193,7 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   definition run again. A package exposes its steps through the `annchain.steps` entry point group, each entry point
   a module that registers steps or implementations; `annchain list` (`installed_steps()`) shows what is installed,
   and `get_step(name)` finds one, loading the group if the step is not registered yet.
-  The CLI uses only the public API: `annchain bind` prints `Step.describe(params, impl)`, and `annchain check` prints
+  The CLI uses only the public API: `annchain bind` prints `Step.bind(params, impl)`, and `annchain check` prints
   what each step reads and writes, from `Chain.check()`.
 
 - A step's name SHOULD say what kind of step it is: `add_*` only adds fields; a plain verb (`select`, `concat`,
