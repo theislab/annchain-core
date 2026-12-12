@@ -82,27 +82,17 @@ def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
     assert not (tmp_path / "twice.json").exists()
 
 
-@step(
-    "tests:wants_csr", reads={"bag": [["a"]]}, check=lambda params, inputs: expect(inputs, "bag", "annchain:scipy-csr")
-)
+@step("tests:wants_csr", reads={"bag": [["a"]]}, check=lambda params, inputs: expect(inputs, "bag", sp.csr_matrix))
 def wants_csr(bag: Bag):
     """Reads ``a`` as CSR."""
+    raise AssertionError("its check refuses what these tests give it")
 
 
-def test_a_check_may_give_the_forms_it_is_given(bag):
-    as_given = lambda p, inputs: {"copy": {f: forms for f, forms in inputs["bag"].items() if forms is not None}}
-
-    @step("tests:copy_a", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")}, check=as_given)
-    def copy_a(bag: Bag):
-        return Bag({("a",): sp.csr_matrix(bag["a",])})
-
-    copy, read = {"step": copy_a, "inputs": {"bag": "bag"}}, {"step": wants_csr, "inputs": {"bag": "copy"}}
-    with pytest.raises(
-        PlanError, match=r"step 2 \(tests:wants_csr\): bag\[a\] is annchain:numpy, expected annchain:sci"
-    ):
-        Plan({"bag": bag}, [copy, read]).check()
-    with pytest.raises(TypeError, match=r"copy\[a\] is annchain:scipy-csr, expected \('annchain:numpy',\)"):
-        copy_a(bag)  # given numpy, it makes a csr
+def test_a_check_runs_again_on_the_values_when_the_planner_did_not_see_them(stored):
+    plan = Plan({"raw": InputPaths(stored)}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}])
+    plan.check()  # what a load makes is seen only once it runs
+    with pytest.raises(TypeError, match=r"bag\[a\] is ndarray, expected csr_matrix"):
+        plan.run()
 
 
 @step("tests:fail", reads={"bag": [["a"]]})
@@ -266,9 +256,9 @@ def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
         c.check()
 
 
-def test_a_same_as_output_has_the_forms_its_check_gives(bag):
+def test_a_check_sees_the_elements_of_in_memory_inputs_only(bag):
     reader = {"step": wants_csr, "inputs": {"bag": "copy"}}
-    Plan({"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, reader]).check()  # a copy may be in any form
+    Plan({"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, reader]).check()  # a copy is seen when it runs
     with pytest.raises(PlanError, match="expected"):
         Plan({"copy": bag}, [reader]).check()
 
@@ -415,7 +405,7 @@ def test_a_string_in_python_is_a_value(stored):
     assert Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}]).run()["loud"] == "WORLD"
 
 
-@step("tests:take_whole", outputs={"n": int}, check=lambda params, inputs: expect(inputs, "thing", "annchain:numpy"))
+@step("tests:take_whole", outputs={"n": int}, check=lambda params, inputs: expect(inputs, "thing", np.ndarray))
 def take_whole(thing: object):
     """1, for a numpy array."""
     return 1
@@ -446,7 +436,7 @@ def load_checked(check):
     )(toy.load.fn)
 
 
-def test_a_load_is_told_how_its_files_hold_each_field_not_their_forms(stored):
+def test_a_load_is_told_how_its_files_hold_each_field(stored):
     told = []
     load = load_checked(lambda p, inputs: told.append(inputs["source"]))
     Plan({"raw": InputPaths(stored)}, [{"step": load, "inputs": {"source": "raw"}}]).run()
@@ -454,13 +444,15 @@ def test_a_load_is_told_how_its_files_hold_each_field_not_their_forms(stored):
 
 
 def test_a_check_is_given_no_fields_while_its_input_fields_are_unknown(stored, tmp_path):
-    load = load_checked(lambda p, inputs: {"bag": {(f[0],): "annchain:numpy" for f in inputs["source"]}})
+    told = []
+    load = load_checked(lambda p, inputs: told.append(inputs["source"]))
     first = Plan(
         {"raw": InputPaths(stored)},
         [{"step": load_unseen, "inputs": {"source": "raw"}}, save_step(out := tmp_path / "out.json", [ALL_FIELDS])],
     )
     later = Plan({"saved": InputPaths(out)}, [{"step": load, "inputs": {"source": "saved"}}])
     Chain({"first": first, "later": later}).check()  # the fields of out.json are known once first has run
+    assert told == [{}]
 
 
 def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, monkeypatch):
@@ -514,8 +506,8 @@ def test_the_cli_says_what_is_wrong(argv, message, stored, tmp_path):
         main([a.format(**files) for a in argv])
 
 
-def test_a_field_written_in_unknown_forms_is_checked_when_its_reader_runs(bag):
-    @step("tests:unsaid", reads={"bag": [["a"]]}, writes={"bag": [["b"]]})  # no check: the forms of [b] are unknown
+def test_a_field_an_earlier_step_writes_may_be_read(bag):
+    @step("tests:unsaid", reads={"bag": [["a"]]}, writes={"bag": [["b"]]})
     def unsaid(bag: Bag):
         bag["b",] = bag["a",] * 2
 
@@ -666,13 +658,13 @@ def write(path, text):
 
 
 REFUSED = {
-    "a load's forms against a reader": (
-        lambda e: Plan({"raw": InputPaths(e.stored)}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]),
-        r"step 2 \(tests:wants_csr\): bag\[a\] is annchain:numpy, expected annchain:scipy-csr",
+    "an in-memory element its reader's check refuses": (
+        lambda e: Plan({"bag": e.bag}, [{"step": wants_csr, "inputs": {"bag": "bag"}}]),
+        r"step 1 \(tests:wants_csr\): bag\[a\] is ndarray, expected csr_matrix",
     ),
     "a fielded value taken whole": (
         lambda e: Plan({"b": e.bag}, [{"step": take_whole, "inputs": {"thing": "b"}}]),
-        r"thing is Bag, expected annchain:numpy",
+        r"thing is Bag, expected ndarray",
     ),
     "a copy has only the fields read": (
         lambda e: Plan(

@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from annchain._step import BoundStep
-from annchain._types import OutputPath, RegisteredType, coerce_paths, forms_of, is_paths, type_of
+from annchain._types import OutputPath, RegisteredType, coerce_paths, is_paths, type_of
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 from annchain.fields.utils import (
     field_is_under,
@@ -22,27 +22,16 @@ def _same(a: Any, b: Any) -> bool:
     return a is b or (type(a) is type(b) and callable(getattr(a, "equals", None)) and bool(a.equals(b)))
 
 
-Forms = Mapping[Field, tuple[str, ...] | None]
-"""Field -> the forms it has; ``None`` while unknown."""
-
-
-def _form_problems(port: str, have: Forms, expected: Mapping[Field, tuple[str, ...]]) -> list[str]:
-    return [
-        f"{port}{format_field(f) if f else ''} is {', '.join(forms)}, expected {ids}"
-        for sel, ids in expected.items()
-        for f, forms in have.items()
-        if field_is_under(f, sel) and forms is not None and not set(forms) & set(ids)
-    ]
-
-
-def input_problems(bound: BoundStep, inp: str, name: str, have: Forms, unlisted: Iterable[Field] = ()) -> list[str]:
+def input_problems(
+    bound: BoundStep, inp: str, name: str, have: Iterable[Field], unlisted: Iterable[Field] = ()
+) -> list[str]:
     """What stops ``bound`` from taking ``have`` as its input ``inp``; the planner and the run both check this.
 
     The planner passes ``unlisted``, prefixes whose fields are not known yet: a read under one, or above one, is checked
     when the step runs.
     """
     reads, writes = bound.reads[inp], bound.writes.get(inp, ())
-    unlisted = list(unlisted)
+    have, unlisted = list(have), list(unlisted)
     out = []
     if lacking := [
         f
@@ -62,10 +51,6 @@ def fields_of(t: RegisteredType, value: Any) -> dict[Field, Any]:
     return t.handler.fields(value) if t.handler is not None else {ALL_FIELDS: value}
 
 
-def forms_by_field(fields: Mapping[Field, Any]) -> dict[Field, tuple[str, ...] | None]:
-    return {f: forms_of(el) for f, el in fields.items()}
-
-
 def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, OutputPath]) -> dict[str, Any]:
     """Run ``bound`` on ``values`` (input -> value), writing to ``targets``; returns the new outputs."""
     s = bound.step
@@ -73,18 +58,16 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
     given: dict[str, Any] = {}
     before: dict[str, dict[Field, Any]] = {}
     problems: list[str] = []
-    forms: dict[str, Mapping[Field, Any]] = {}  # of a path input, its elements
+    elements: dict[str, Mapping[Field, Any]] = {}
     for n, annotation in s.inputs.items():
         value, t = values[n], type_of(annotation)
         if not t.holds(value):
             raise TypeError(f"{bound.name}: input {n!r} takes {t.name}, got {type(value).__name__}")
-        fields = fields_of(t, value)
-        files = is_paths(t.cls)  # have no forms: the check is told how they hold each field
-        forms[n] = fields if files else forms_by_field(fields)
-        problems += input_problems(bound, n, n, dict.fromkeys(fields) if files else forms[n])
+        elements[n] = fields_of(t, value)
+        problems += input_problems(bound, n, n, elements[n])
     if problems:
         raise ValueError(f"{bound.name}: {'; '.join(problems)}")
-    bound = bound.with_input_forms(forms)
+    bound.check(elements)
     for n, annotation in s.inputs.items():
         value, handler = values[n], type_of(annotation).handler
         given[n] = value if handler is None else handler.select(value, bound.reads[n])
@@ -108,7 +91,6 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
         if replaced := sorted(format_field(f) for f in old if not _same(now[f], old[f])):
             raise ValueError(f"{bound.name} replaced {replaced} of {n!r}, which it read; a step only adds fields")
         added[n] = {f: now[f] for f in now.keys() - old.keys()}
-        problems += _form_problems(n, forms_by_field(added[n]), bound.produces.get(n, {}))
 
     names = list(bound.outputs)
     if not names and result is not None:
@@ -134,9 +116,6 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
                     f"{bound.name}: output {o!r} has {sorted(map(format_field, undeclared))} undeclared, "
                     f"lacks {sorted(map(format_field, lacking))}"
                 )
-        problems += _form_problems(o, forms_by_field(have), bound.produces.get(o, {}))
-    if problems:
-        raise TypeError(f"{bound.name}: {'; '.join(problems)}")
     for n, fields in added.items():
         for f, element in fields.items():
             type_of(s.inputs[n]).handler.put(values[n], f, element)  # type: ignore[union-attr]

@@ -104,8 +104,8 @@ annchain chain -f chain.yml
 `annchain check` reports every problem at once, or prints one JSON line per step: the plan, the step, and the
 fields it reads and writes, per input.
 
-A load tells the planner, from metadata alone, which fields its output has and in which form, so each reader is checked
-before anything runs. For what `anndata:load` reads and how (`lazy: [[layers, null]]` for a PCA that streams X), see the
+A load tells the planner, from metadata alone, which fields its output has, so each read is checked before anything
+runs. For what `anndata:load` reads and how (`lazy: [[layers, null]]` for a PCA that streams X), see the
 [annchain-anndata](https://github.com/theislab/annchain-anndata#bases-and-stores) README.
 
 ## Load a base and its stores

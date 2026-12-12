@@ -11,7 +11,7 @@ from annchain.fields.utils import field_is_under
     "tests:total_each",
     reads={"bags": [["a"]]},
     writes={"bags": [["total"]]},
-    check=lambda params, inputs: expect(inputs, "bags", "annchain:numpy"),
+    check=lambda params, inputs: expect(inputs, "bags", np.ndarray),
 )
 def total_each(bags: list[Bag]):
     """The total of ``a`` into ``total``, for every member."""

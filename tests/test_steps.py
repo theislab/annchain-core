@@ -6,7 +6,7 @@ import scipy.sparse as sp
 from toy import Bag, BagPaths, double, expect, load
 
 import annchain
-from annchain import InputPaths, Plan, PlanError, register_form, register_type, step
+from annchain import InputPaths, Plan, PlanError, register_type, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
@@ -74,42 +74,25 @@ def test_a_parameter_typed_as_fields_is_parsed_without_being_read(bag):
     [
         lambda: step("double"),
         lambda: register_type(SubBag, name="subbag"),
-        lambda: register_form("dense", lambda value: True),
     ],
-    ids=["step", "type", "form"],
+    ids=["step", "type"],
 )
 def test_names_are_namespaced(register):
     with pytest.raises(ValueError, match="namespaced"):
         register()
 
 
-@pytest.mark.parametrize(
-    ("made", "message"),
-    [
-        ({"bag": {("b",): "tests:unknown"}}, r"check: bag\[b\]: unknown form IDs \['tests:unknown'\]"),
-        ({"bag": {("b",): ()}}, r"check: bag\[b\] must be one or more form IDs"),
-        ({"other": {("b",): "annchain:numpy"}}, r"check gives forms of \['other'\], which the step does not write"),
-        ({"bag": "annchain:numpy"}, r"check returns \{input or new output: \{field: forms\}\}"),
-        (["annchain:numpy"], r"check returns \{input or new output: \{field: forms\}\}"),
-    ],
-)
-def test_what_a_check_returns_is_checked(bag, made, message):
-    @step("tests:says", writes={"bag": [["b"]]}, check=lambda params, inputs: made)
-    def says(bag: Bag):
-        bag["b",] = np.ones(3)
-
-    with pytest.raises(PlanError, match=r"step 1 \(tests:says\): " + message):
-        says(bag)
-
-
-def test_a_check_gets_the_parameters_and_the_forms_read_and_runs_again_on_the_values(bag):
+def test_a_check_gets_the_parameters_and_the_elements_read_and_runs_again_on_the_values(bag):
     seen = []
 
     @step("tests:looks", reads={"bag": ["src"]}, check=lambda params, inputs: seen.append((params, inputs)))
     def looks(bag: Bag, *, src, k: int = 1): ...
 
     looks(bag, src=["m"])
-    assert seen == [({"src": ("m",), "k": 1}, {"bag": {("m", "x"): ("annchain:numpy",)}})] * 2  # planned, then run
+    assert [(p, {n: list(fs) for n, fs in inputs.items()}) for p, inputs in seen] == [
+        ({"src": ("m",), "k": 1}, {"bag": [("m", "x")]})
+    ] * 2  # planned, then run
+    assert seen[0][1]["bag"]["m", "x"] is bag["m", "x"]  # the planner's are the in-memory input's own elements
 
 
 def test_the_step_gets_only_its_reads_read_only(bag):
@@ -141,56 +124,32 @@ OUT_K = {"outputs": {"out": (Bag, [["k"]])}}
 
 
 @pytest.mark.parametrize(
-    ("declared", "made", "body", "message"),
+    ("declared", "body", "message"),
     [
-        (
-            WRITES,
-            {"bag": {("out",): "annchain:numpy"}},
-            lambda bag: (bag.pop(("a",)), bag.__setitem__(("out",), 1)),
-            "removed",
-        ),
-        (WRITES, {}, lambda bag: bag.update({("a",): np.zeros(3), ("out",): np.ones(3)}), "replaced"),
-        (
-            WRITES,
-            {},
-            lambda bag: bag.__setitem__(("c",), 0),
-            r"wrote undeclared \['\[c\]'\], did not write \['\[out\]'\]",
-        ),
-        (WRITES, {}, lambda bag: None, r"did not write \['\[out\]'\]"),
-        (
-            WRITES,
-            {"bag": {("out",): "annchain:numpy"}},
-            lambda bag: bag.__setitem__(("out",), [1]),
-            r"bag\[out\] is list, expected",
-        ),
-        (
-            OUT_K,
-            {"out": {("k",): "annchain:dask-numpy"}},
-            lambda bag: Bag({("k",): np.ones(1)}),
-            r"out\[k\] is annchain:numpy, expected \('annchain:dask-numpy',\)",
-        ),
-        (OUT_K, {}, lambda bag: Bag({("j",): np.ones(1)}), r"has \['\[j\]'\] undeclared, lacks \['\[k\]'\]"),
-        ({}, {}, lambda bag: 3, r"returned a int; it declares no new outputs"),
-        ({"outputs": {"x": int, "y": int}}, {}, lambda bag: {"x": 1}, r"returned the outputs \['x'\]; it declares"),
-        ({"outputs": {"n": int}}, {}, lambda bag: "3", r"output 'n' is declared int, got str"),
+        (WRITES, lambda bag: (bag.pop(("a",)), bag.__setitem__(("out",), 1)), "removed"),
+        (WRITES, lambda bag: bag.update({("a",): np.zeros(3), ("out",): np.ones(3)}), "replaced"),
+        (WRITES, lambda bag: bag.__setitem__(("c",), 0), r"wrote undeclared \['\[c\]'\], did not write \['\[out\]'\]"),
+        (WRITES, lambda bag: None, r"did not write \['\[out\]'\]"),
+        (OUT_K, lambda bag: Bag({("j",): np.ones(1)}), r"has \['\[j\]'\] undeclared, lacks \['\[k\]'\]"),
+        ({}, lambda bag: 3, r"returned a int; it declares no new outputs"),
+        ({"outputs": {"x": int, "y": int}}, lambda bag: {"x": 1}, r"returned the outputs \['x'\]; it declares"),
+        ({"outputs": {"n": int}}, lambda bag: "3", r"output 'n' is declared int, got str"),
     ],
     ids=[
         "removes a field",
         "replaces a field",
         "writes another field",
         "writes nothing",
-        "writes another form",
-        "makes another form",
         "makes other fields",
         "returns a value it does not declare",
         "returns fewer outputs",
         "returns another class",
     ],
 )
-def test_what_a_step_does_is_checked(bag, declared, made, body, message, request):
+def test_what_a_step_does_is_checked(bag, declared, body, message, request):
     name = f"tests:{request.node.callspec.id.replace(' ', '_')}"
 
-    @step(name, **declared, check=lambda params, inputs: made)
+    @step(name, **declared)
     def misbehave(bag: Bag):
         return body(bag)
 
@@ -199,10 +158,8 @@ def test_what_a_step_does_is_checked(bag, declared, made, body, message, request
     assert set(bag) == {("a",), ("m", "x")}
 
 
-def test_an_input_of_the_wrong_form_is_refused_before_the_step_runs():
-    with pytest.raises(
-        PlanError, match=r"step 1 \(tests:double\): bag\[a\] is annchain:scipy-csr, expected annchain:numpy"
-    ):
+def test_an_input_its_check_refuses_is_refused_before_the_step_runs():
+    with pytest.raises(PlanError, match=r"step 1 \(tests:double\): bag\[a\] is csr_matrix, expected ndarray"):
         double(Bag({("a",): sp.csr_matrix(np.ones((2, 2)))}), src=["a"], out=["b"])
 
 
@@ -337,7 +294,7 @@ def test_a_check_is_given_only_the_fields_read():
         "tests:sum_a",
         reads={"bag": [["a"]]},
         writes={"bag": [["s"]]},
-        check=lambda params, inputs: expect(inputs, "bag", "annchain:numpy"),
+        check=lambda params, inputs: expect(inputs, "bag", np.ndarray),
     )
     def sum_a(bag: Bag):
         bag["s",] = 1
@@ -376,12 +333,9 @@ def test_a_name_is_registered_once_even_by_the_same_definition():
 
         return again
 
-    def form():
-        register_form("tests:again", lambda value: True)
-
     class Again: ...
 
-    for register in (declare, form, lambda: register_type(Again, name="tests:a")):
+    for register in (declare, lambda: register_type(Again, name="tests:a")):
         register()
         with pytest.raises(ValueError, match="already registered"):
             register()

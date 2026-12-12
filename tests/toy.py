@@ -40,19 +40,21 @@ register_type(list[Bag], name="tests:bags", handler=CollectionHandler(list, Bag)
 register_type(dict[str, Bag], name="tests:bag-dict", handler=CollectionHandler(dict, Bag))
 
 
-def expect(inputs, name, *forms):
-    """Refuse an input ``name`` whose fields read have known forms other than ``forms``."""
-    for f, have in inputs[name].items():
-        if have is not None and not set(have) & set(forms):
-            raise ValueError(f"{name}{format_field(f) if f else ''} is {', '.join(have)}, expected {', '.join(forms)}")
+def expect(inputs, name, cls):
+    """Refuse an input ``name`` whose known elements read are not of class ``cls``: a step's own form check."""
+    for f, element in inputs[name].items():
+        if element is not None and not isinstance(element, cls):
+            raise TypeError(
+                f"{name}{format_field(f) if f else ''} is {type(element).__name__}, expected {cls.__name__}"
+            )
 
 
-def _numpy_in_numpy_out(params, inputs):
-    expect(inputs, "bag", "annchain:numpy")
-    return {"bag": {params["out"]: "annchain:numpy"}}
-
-
-@step("tests:double", reads={"bag": ["src"]}, writes={"bag": ["out"]}, check=_numpy_in_numpy_out)
+@step(
+    "tests:double",
+    reads={"bag": ["src"]},
+    writes={"bag": ["out"]},
+    check=lambda params, inputs: expect(inputs, "bag", np.ndarray),
+)
 def double(bag: Bag, *, src, out):
     """``src`` times two, into ``out``."""
     bag[out] = bag[src] * 2
@@ -81,7 +83,6 @@ register_type(BagPaths, name="tests:bag-paths", handler=BagPathsFieldHandler())
     "tests:load",
     reads={"source": ["fields"]},
     outputs={"bag": (Bag, same_fields_as("source"))},
-    check=lambda params, inputs: {"bag": {ALL_FIELDS: "annchain:numpy"}},
 )
 def load(source: BagPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """A bag from JSON files, ``fields`` of them."""

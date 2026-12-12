@@ -22,14 +22,14 @@ import inspect
 import sys
 import typing
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any, TypedDict
 
-from annchain._types import FORMS, OutputPath, RegisteredType, load_entry_points, type_of
+from annchain._types import OutputPath, RegisteredType, load_entry_points, type_of
 from annchain.fields import ALL_FIELDS, Field, ReadOnlyFieldHandler, same_fields_as
-from annchain.fields.utils import EVERY_MEMBER, fields_under, format_field
+from annchain.fields.utils import EVERY_MEMBER, fields_under
 
 STEPS: dict[str, Step] = {}
 
@@ -151,7 +151,7 @@ class Step:
         return None if not new else next(iter(new.values())) if len(new) == 1 else new
 
 
-Check = Callable[[dict[str, Any], dict[str, dict[Field, Any]]], Mapping[str, Mapping[Field, Any]] | None]
+Check = Callable[[dict[str, Any], dict[str, dict[Field, Any]]], object]
 """``check(params, inputs)``: see :func:`step`."""
 
 
@@ -169,11 +169,10 @@ def step(
     ``validate_params`` gets the bound parameters and raises on a bad combination, so the planner reports it before any
     data is read.
 
-    ``check`` gets the bound parameters and the forms of the fields the step reads, ``{input: {field: forms}}`` (forms
-    ``None`` while unknown; of a path input, how its files hold each field). It raises to refuse them, and returns the
-    forms of what the step writes, ``{input or new output: {field: forms}}``, or nothing, so later checks see them. The
-    planner calls it once every input is bound, and the engine again on the values. A step without one takes and makes
-    any form.
+    ``check`` gets the bound parameters and the elements of the fields the step reads, ``{input: {field: element}}``
+    (of a path input, what its type's handler lists, such as how the files hold each field), and raises to refuse them.
+    The planner calls it once every input is bound, with ``None`` for an element it does not know (what an earlier step
+    makes), and the engine again on the values before the step runs. What it returns is ignored.
     """
     if ":" not in name:
         raise ValueError(f"step {name!r}: use a namespaced name, such as 'annchain:select'")
@@ -248,7 +247,7 @@ class BoundStep:
 
     ``params`` are filled in, field parameters parsed and targets as paths; ``reads`` / ``writes`` per input the fields
     it reads and adds; ``outputs`` per new output its class and fields (``None`` for an opaque one, or a
-    :class:`~annchain.fields.same_fields_as`); ``produces`` the forms its ``check`` gives per field.
+    :class:`~annchain.fields.same_fields_as`).
     """
 
     step: Step
@@ -258,28 +257,11 @@ class BoundStep:
     outputs: dict[str, tuple[Any, Any]]
     overwrite_targets: frozenset[str] = frozenset()
     """The targets whose existing path is removed just before the step runs."""
-    produces: dict[str, dict[Field, tuple[str, ...]]] = field(default_factory=dict)
-    """Empty until :meth:`with_input_forms` runs the step's ``check``."""
 
-    def with_input_forms(self, inputs: Mapping[str, Mapping[Field, Any]]) -> BoundStep:
-        """The step checked on inputs of these forms (input -> field -> forms, ``None`` unknown), with what it makes.
-
-        Of a path input, each field's element instead, such as how it is stored: files have no forms.
-        """
-        if self.step.check is None:
-            return self
-        made = self.step.check(self.params, {n: fields_under(have, self.reads[n]) for n, have in inputs.items()})
-        if not isinstance(made := made or {}, Mapping) or not all(isinstance(fs, Mapping) for fs in made.values()):
-            raise TypeError(f"check returns {{input or new output: {{field: forms}}}}, got {made!r}")
-        if extra := set(made) - {*self.writes, *self.outputs}:
-            raise ValueError(f"check gives forms of {sorted(extra)}, which the step does not write")
-        return replace(
-            self,
-            produces={
-                o: {f: _form_ids(ids, f"check: {o}{format_field(f)}") for f, ids in fs.items()}
-                for o, fs in made.items()
-            },
-        )
+    def check(self, inputs: Mapping[str, Mapping[Field, Any]]) -> None:
+        """Run the step's ``check`` on its inputs' elements (input -> field -> element, ``None`` unknown)."""
+        if self.step.check is not None:
+            self.step.check(self.params, {n: fields_under(have, self.reads[n]) for n, have in inputs.items()})
 
     @property
     def name(self) -> str:
@@ -320,15 +302,6 @@ def _path(p: str | Path | OutputPath, folder: str | Path | None) -> Path:
     """``p`` as an absolute path, a relative one taken relative to ``folder`` (else the working directory)."""
     p = p.path if isinstance(p, OutputPath) else Path(p)
     return (p if folder is None or p.is_absolute() else Path(folder) / p).resolve()
-
-
-def _form_ids(ids: Any, where: str) -> tuple[str, ...]:
-    ids = (ids,) if isinstance(ids, str) else ids
-    if not isinstance(ids, tuple | list) or not ids or any(not isinstance(i, str) for i in ids):
-        raise TypeError(f"{where} must be one or more form IDs")
-    if unknown := set(ids) - FORMS.keys():
-        raise ValueError(f"{where}: unknown form IDs {sorted(unknown)}")
-    return tuple(ids)
 
 
 def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | None = None) -> BoundStep:

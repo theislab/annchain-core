@@ -11,14 +11,14 @@
 Chained steps that declare the fields they read and write, checked as a whole before anything runs.
 
 - A step is a function that declares its data inputs and their types, the fields it reads and adds, and its new
-  outputs. An optional check says which **forms** it takes and makes. A form is how a field is held: a SciPy CSR
-  matrix in memory, a dask array, an array left on disk.
+  outputs. An optional check refuses, before it runs, what it cannot take, such as a dask array where it needs one in
+  memory.
 - A step gets only the fields it reads, its arrays read-only, and may add only the fields it declares.
 - Data enters a **plan**, a list of steps over named objects, through a load step and leaves through a write step. The
   paths write steps write to, the **targets**, are written once, unless marked `overwrite`.
-- A plan, or a **chain** of plans linked by paths, is checked as a whole before anything runs: every read provided,
-  every **handoff** (a field one step makes and a later step reads) in a form the reader's check takes, nothing overwritten, no
-  unknown parameter.
+- A plan, or a **chain** of plans linked by paths, is checked as a whole before anything runs: every read provided
+  by an input or an earlier step, nothing overwritten, no unknown parameter, and every check passed on the inputs it
+  can see.
 - The same step runs in Python (in memory, like scanpy), from the `annchain` command, or as a workflow task.
 
 Types and steps are registered by plugins: `annchain-anndata` makes AnnData a type whose fields are named by JSON lists

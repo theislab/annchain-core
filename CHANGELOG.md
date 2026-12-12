@@ -14,14 +14,17 @@ and this project adheres to [Semantic Versioning][].
 
 - A step's body is the code that runs: `@annchain.step` no longer takes `default=`, and a step has no named
   implementations. `Step.bind(params)`, `BoundStepJSON`, plan files and `annchain bind` / `check` have no `impl`.
-- Forms are checked by a step's optional `check(params, inputs)`: it gets the forms of the fields the step reads,
-  raises to refuse them, and returns the forms of what the step writes. The planner reports what it raises as a problem
-  of that step; a step without one takes and makes any form. Field checks are unchanged.
+- A step MAY give `check(params, inputs)`: it gets the elements of the fields the step reads and raises to refuse
+  them. The planner calls it with the elements it has (in-memory inputs, file metadata; `None` for what earlier
+  steps make) and reports what it raises as a problem of that step; the engine calls it again on the values before
+  the step runs. Field checks are unchanged.
+- The core no longer depends on numpy or fast-array-utils.
 
 ### Removed
 
-- `@annchain.implementation`, `accepts` and `produces`. The typed implementations guide is now
-  `docs/forms.md`, forms and checks.
+- Forms: `register_form`, the built-in `annchain:*` forms, and the planner's tracking of forms from step to step. A
+  plugin MAY define its own helpers for its steps' checks.
+- `@annchain.implementation`, `accepts` and `produces`. The typed implementations guide is now `docs/checks.md`.
 
 ## [0.2.0] - 2026-12-10
 

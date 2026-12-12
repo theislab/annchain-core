@@ -26,7 +26,6 @@
     :toctree: generated
 
     register_type
-    register_form
     InputPaths
     OutputPath
 ```

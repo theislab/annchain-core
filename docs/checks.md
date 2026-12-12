@@ -1,15 +1,15 @@
-# Forms and checks
+# Checks
 
-A step declares the fields it reads and adds; its body is the code that runs. How a field is held is its **form**: a
-SciPy CSR matrix in memory, a dask array of CSR blocks, a sparse dataset left on disk. A step that cares gives
-`check=`, a function that refuses the forms it cannot take and says the forms of what it writes. The planner calls it
-with what it knows of each field before anything runs, so a plan that would hand a step the wrong form is refused
-before any data is read.
+A step declares the fields it reads and adds; its body is the code that runs. How a field’s element is held (a SciPy
+CSR matrix in memory, a dask array of CSR blocks, a sparse dataset left on disk) is not part of its type, and annchain
+does not track it. A step that takes only some of these gives `check=`, a function that refuses the elements it cannot
+take. The planner calls it before anything runs with the elements it has, and the engine calls it again on the values
+just before the step runs.
 
-## One step, two forms
+## One step, two kinds of X
 
 `example:add_filtered` sets counts below `min_count` to zero and adds the result as `layers["filtered"]`. It filters a
-CSR matrix in memory, or each CSR block of a dask array with [`map_blocks`][map-blocks]:
+CSR matrix in memory, or each CSR block of a dask array with [`map_blocks`][map-blocks], and refuses anything else:
 
 ```python
 import anndata as ad
@@ -20,17 +20,17 @@ from annchain import step
 
 X = ("layers", None)
 FILTERED = ("layers", "filtered")
-CSR = ("annchain:scipy-csr", "annchain:dask-scipy-csr")
 
 
-def _csr_in_csr_out(params, inputs):
-    """X as CSR, in memory or in dask blocks; the result is in X's form."""
-    forms = inputs["adata"].get(X)
-    if forms is None:  # not known before the step runs: checked again then
-        return {}
-    if not (csr := [f for f in forms if f in CSR]):
-        raise ValueError(f"X is {', '.join(forms)}, expected one of {', '.join(CSR)}")
-    return {"adata": {FILTERED: csr}}
+def _is_csr(x):
+    return isinstance(x, csr_matrix) or (isinstance(x, da.Array) and isinstance(x._meta, csr_matrix))
+
+
+def _csr_only(params, inputs):
+    """X as CSR, in memory or in dask blocks."""
+    x = inputs["adata"].get(X)
+    if x is not None and not _is_csr(x):  # None: not known before the step runs, checked again then
+        raise TypeError(f"X is a {type(x).__name__}; add_filtered takes CSR, in memory or in dask blocks")
 
 
 def _filter(block, min_count):
@@ -40,7 +40,7 @@ def _filter(block, min_count):
     return block
 
 
-@step("example:add_filtered", reads={"adata": [X]}, writes={"adata": [FILTERED]}, check=_csr_in_csr_out)
+@step("example:add_filtered", reads={"adata": [X]}, writes={"adata": [FILTERED]}, check=_csr_only)
 def add_filtered(adata: ad.AnnData, *, min_count: float = 2):
     """X with counts below ``min_count`` set to zero, as ``layers["filtered"]``."""
     x = adata.X
@@ -53,27 +53,17 @@ def add_filtered(adata: ad.AnnData, *, min_count: float = 2):
 `meta` tells dask that each block of the result is a CSR matrix. On a dask array the step adds a dask graph; anndata
 computes it when a write step writes the field.
 
-`check(params, inputs)` gets the bound parameters and, per input, the forms of each field the step reads:
-`{"adata": {("layers", None): ("annchain:dask-scipy-csr",)}}`. Forms are `None` where the planner does not know them.
-It returns the forms of what the step writes, per input written and new output, `{"adata": {FILTERED: forms}}`, or
-nothing: a field without forms is checked by its readers when they run. An opaque input or output is one field,
-`ALL_FIELDS`. A form ID the check returns must be registered. A step without `check` takes and makes any form.
+`check(params, inputs)` gets the bound parameters and, per input, the element of each field the step reads:
+`{"adata": {("layers", None): <the X>}}`. An opaque input is one field, `ALL_FIELDS`. It raises to refuse them; what
+it returns is ignored. A check must not load data: it looks at what a value is, not at what it holds. A step without
+a check takes its inputs as they are.
 
-The planner calls the check once every input of the step is bound, and the engine calls it again on the values when
-the step runs, so what the planner could not see is checked then. After the step runs, the engine checks that what it
-wrote has the forms its check gave.
+## What the planner sees
 
-## Loads decide the form, the planner checks it
-
-A load is a step that reads paths and makes a new object. The paths’ type tells the planner, from metadata alone,
-which fields the files hold and how each is stored; a load’s check is given those elements (files have no forms) and
-says the forms it reads them in, from its parameters. The planner passes each field’s forms on to the checks of later
-steps, before any data is read.
-
-`anndata:load` reads each field into memory unless its `lazy` list names it (a dask array) or its `backed` list does
-(left on disk); which fields can be read which way is in the
-[annchain-anndata](https://github.com/theislab/annchain-anndata#bases-and-stores) README. This plan loads X lazily, as
-a dask array of CSR blocks:
+The planner has the elements of in-memory inputs, and of files what their type’s handler lists from metadata, such as
+how each field is stored. A field an earlier step makes, a load’s output included, is `None`: the planner tracks which
+fields exist, not how they are held. So `add_filtered` on an in-memory AnnData whose X is dense is refused before
+anything runs; after a load, its check runs when the step is about to run, before it computes anything:
 
 ```yaml
 inputs: {cells: cells.zarr}
@@ -83,36 +73,23 @@ steps:
   - {step: "anndata:write", inputs: {adata: adata}, target: filtered.zarr, fields: [[layers, filtered]]}
 ```
 
-With `backed: [[layers, null]]` instead, the plan is refused before anything is read:
-
-```text
-step 2 (example:add_filtered): X is anndata:csr-dataset, expected one of annchain:scipy-csr, annchain:dask-scipy-csr
-```
+With `backed: [[layers, null]]` instead of `lazy`, X stays on disk, and the plan stops at step 2 with the check’s
+message. A load’s own check sees how the files hold each field, so a load can refuse, before anything runs, to read a
+field in a way its storage does not allow.
 
 `example:add_filtered` is defined in a Python module, so this plan runs from Python once the module is imported
 (`Plan.load("chain.yml").run()`). For `annchain chain` to find it, its package registers it; see
 [Your own step on the command line](#your-own-step-on-the-command-line).
 
-A step whose check takes several forms for a field must handle each and give the same result. For readers that need a
-lazy or backed field in memory, `anndata:add_materialized` reads it once into a new field, in the form it is given;
-each such reader then uses that field:
-
-```yaml
-inputs: {cells: cells.zarr}
-steps:
-  - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null]], lazy: [[layers, null]]}
-  - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], out: [obsm, pca], n_comps: 3}
-  - {step: "anndata:add_materialized", inputs: {adata: adata}, use: [layers, null], out: [layers, counts], form: "annchain:scipy-csr"}
-  - {step: "anndata:add_normalized", inputs: {adata: adata}, use: [layers, counts], out: [layers, lognorm]}
-```
-
-The engine itself never converts a value; a step that converts says what it costs.
+A step that takes a field in several representations must handle each and give the same result. The engine itself
+never converts a value; a step that converts says what it costs, and a plan can use one to read a lazy or backed field
+into memory once for several readers.
 
 ## Whole values
 
-A class registered without fields, or not registered at all, is opaque: a step gets the value whole, and its forms are
-those of the field `ALL_FIELDS`. A path reaches a step as an `InputPaths` and the step opens it, so how it is opened is
-a checked parameter. Data leaves through a step with an `OutputPath` parameter:
+A class registered without fields, or not registered at all, is opaque: a step gets the value whole. A path reaches a
+step as an `InputPaths` and the step opens it, so how it is opened is a checked parameter. Data leaves through a step
+with an `OutputPath` parameter:
 
 ```python
 import json
@@ -120,23 +97,15 @@ import json
 import zarr
 
 from annchain import InputPaths, OutputPath, step
-from annchain.fields import ALL_FIELDS
-
-ZARR = "annchain:zarr-array"
 
 
-@step("example:open_array", outputs={"array": zarr.Array}, check=lambda params, inputs: {"array": {ALL_FIELDS: ZARR}})
+@step("example:open_array", outputs={"array": zarr.Array})
 def open_array(source: InputPaths, *, path: str):
     """The array at ``path`` in the zarr file ``source``, read-only."""
     return zarr.open_array(source.path, mode="r", path=path)
 
 
-def _zarr_array(params, inputs):
-    if (forms := inputs["array"][ALL_FIELDS]) is not None and ZARR not in forms:
-        raise ValueError(f"array is {', '.join(forms)}, expected {ZARR}")
-
-
-@step("example:total", outputs={"total": float}, check=_zarr_array)
+@step("example:total", outputs={"total": float})
 def total(array: zarr.Array):
     """The sum of ``array``."""
     return float(array[...].sum())
@@ -157,7 +126,7 @@ steps:
   - {step: "example:save_total", inputs: {total: total}, target: total.json}
 ```
 
-`example:open_array` says it makes a zarr array, so the planner runs the check of `example:total` on that form before
+The planner checks that `example:total` takes what `example:open_array` declares it makes, a `zarr.Array`, before
 anything is opened. The write step writes `total.json`; the plan refuses to run if it exists.
 
 ## Your own step on the command line
@@ -189,8 +158,7 @@ def add_detected(adata: ad.AnnData, *, out: Field, min_count: float = 1):
     adata.obs[out[1]] = np.asarray((adata.X >= min_count).sum(axis=1)).ravel()
 ```
 
-Without `check`, the step takes X in any form, and the planner knows no form for the new column; each reader checks
-the form it gets when it runs.
+Without `check`, the step takes X as it is.
 
 From Python, the step is a function:
 
