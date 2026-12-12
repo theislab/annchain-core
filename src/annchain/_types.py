@@ -5,8 +5,8 @@ A *type* is a Python class. :func:`register_type` names one and, for a type made
 :class:`~annchain.fields.ReadOnlyFieldHandler` that does not add them. Any other class is *opaque*: a step gets the value
 whole. Fields are in :mod:`annchain.fields`.
 
-A *form* is a namespaced ID with a predicate, such as ``annchain:scipy-csr``: what an implementation accepts and
-produces for a field, checked on the value without loading it.
+A *form* is a namespaced ID with a predicate, such as ``annchain:scipy-csr``: how a field's element is held, checked on
+the value without loading it. A step's ``check`` looks at the forms of what it reads and says those of what it writes.
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def register_form(name: str, predicate: Callable[[Any], bool]) -> str:
 
 
 def forms_of(value: Any) -> tuple[str, ...]:
-    """Every registered form ``value`` matches; with none, its type's name, which no step accepts (IDs have a ``:``)."""
+    """Every registered form ``value`` matches; with none, its type's name, which is no form ID (IDs have a ``:``)."""
     return tuple(name for name, m in FORMS.items() if m(value)) or (type(value).__name__,)
 
 

@@ -10,14 +10,14 @@
 
 Chained steps that declare the fields they read and write, checked as a whole before anything runs.
 
-- A step is a contract: its data inputs and their types, the fields it reads and adds, its new outputs. Its code is
-  one or more named implementations, each declaring the **forms** it takes and makes. A form is how a field is held:
-  a SciPy CSR matrix in memory, a dask array, an array left on disk.
+- A step is a function that declares its data inputs and their types, the fields it reads and adds, and its new
+  outputs. An optional check says which **forms** it takes and makes. A form is how a field is held: a SciPy CSR
+  matrix in memory, a dask array, an array left on disk.
 - A step gets only the fields it reads, its arrays read-only, and may add only the fields it declares.
 - Data enters a **plan**, a list of steps over named objects, through a load step and leaves through a write step. The
   paths write steps write to, the **targets**, are written once, unless marked `overwrite`.
 - A plan, or a **chain** of plans linked by paths, is checked as a whole before anything runs: every read provided,
-  every **handoff** (a field one step makes and a later step reads) in a form the reader takes, nothing overwritten, no
+  every **handoff** (a field one step makes and a later step reads) in a form the reader's check takes, nothing overwritten, no
   unknown parameter.
 - The same step runs in Python (in memory, like scanpy), from the `annchain` command, or as a workflow task.
 

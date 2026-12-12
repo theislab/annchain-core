@@ -10,7 +10,6 @@
     :toctree: generated
 
     step
-    implementation
     Step
     get_step
     installed_steps

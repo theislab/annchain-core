@@ -1,30 +1,27 @@
 import numpy as np
 import pytest
-from toy import Bag, double
+from toy import Bag, double, expect
 
-from annchain import Plan, PlanError, PlanStep, implementation, step
+from annchain import Plan, PlanError, PlanStep, step
 from annchain.fields import CollectionHandler
 from annchain.fields.utils import field_is_under
 
 
-@step("tests:total_each", default="numpy", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
+@step(
+    "tests:total_each",
+    reads={"bags": [["a"]]},
+    writes={"bags": [["total"]]},
+    check=lambda params, inputs: expect(inputs, "bags", "annchain:numpy"),
+)
 def total_each(bags: list[Bag]):
     """The total of ``a`` into ``total``, for every member."""
-
-
-@implementation(total_each, name="numpy", accepts={"bags": {("a",): "annchain:numpy"}}, produces={})
-def _total_each(bags):
     for b in bags:
         b["total",] = np.asarray([b["a",].sum()])
 
 
-@step("tests:stack", default="numpy", reads={"bags": [["a"]]}, outputs={"stacked": (Bag, [["a"]])})
+@step("tests:stack", reads={"bags": [["a"]]}, outputs={"stacked": (Bag, [["a"]])})
 def stack(bags: dict[str, Bag]):
     """``a`` of every member, stacked in key order."""
-
-
-@implementation(stack, name="numpy", accepts={}, produces={})
-def _stack(bags):
     assert all(set(b) == {("a",)} for b in bags.values())
     return Bag({("a",): np.concatenate([bags[k]["a",] for k in sorted(bags)])})
 
@@ -38,23 +35,15 @@ def test_a_field_declared_on_a_collection_is_that_field_of_every_member():
     ].tolist() == [0, 1]
 
 
-@step("tests:total_first", default="numpy", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
+@step("tests:total_first", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
 def total_first(bags: list[Bag]):
     """Declares ``total`` of every member, writes only the first."""
-
-
-@implementation(total_first, name="numpy", accepts={}, produces={})
-def _total_first(bags):
     bags[0]["total",] = np.ones(1)
 
 
-@step("tests:copy_each", default="numpy", reads={"bags": ["src"]}, writes={"bags": ["out"]})
+@step("tests:copy_each", reads={"bags": ["src"]}, writes={"bags": ["out"]})
 def copy_each(bags: list[Bag], *, src, out):
     """``src`` into ``out``, for every member."""
-
-
-@implementation(copy_each, name="numpy", accepts={}, produces={})
-def _copy_each(bags, *, src, out):
     assert (src, out) == (("total",), ("t",))  # a member's fields: the planner knows they are every member's
     for b in bags:
         b[out] = b[src].copy()
@@ -69,14 +58,9 @@ def test_a_collection_step_is_written_and_shown_as_given():
     assert total_each.bind()["reads"] == {"bags": [["*", "a"]]}
 
 
-@step("tests:spread", default="numpy", reads={"bag": ["src"], "bags": ["src"]})
+@step("tests:spread", reads={"bag": ["src"], "bags": ["src"]})
 def spread(bag: Bag, bags: list[Bag], *, src):
     """``src`` of one bag and of a list of them: one parameter naming fields of two types."""
-
-
-@implementation(spread, name="numpy", accepts={}, produces={})
-def _spread(bag, bags, *, src):
-    pass
 
 
 def test_the_planner_follows_member_fields():

@@ -1,19 +1,11 @@
-"""Steps are contracts; implementations do the work.
+"""Steps: functions that declare the fields they read and write.
 
 .. code-block:: python
 
-    @step("scanpy:pca", default="scanpy", reads={"adata": ["use"]}, writes={"adata": ["out"]})
+    @step("scanpy:pca", reads={"adata": ["use"]}, writes={"adata": ["out"]})
     def pca(adata: ad.AnnData, *, use, out, n_comps: int = 50):
         "PCA of ``use`` into ``out``."
-
-
-    @implementation(
-        pca,
-        name="scanpy",
-        accepts={"adata": {"use": "annchain:scipy-csr"}},
-        produces={"adata": {"out": "annchain:numpy"}},
-    )
-    def _(adata, *, use, out, n_comps): ...
+        adata.obsm[out[1]] = sc.pp.pca(adata.X, n_comps=n_comps)
 
 A step's positional parameters are its data inputs, typed by their annotations; its keyword-only parameters are its
 parameters, and one annotated :class:`~annchain.OutputPath` is a path it writes. ``reads`` and ``writes`` list per input
@@ -25,7 +17,6 @@ for none, or for a parameter annotated ``list[Field]`` several), literal fields 
 
 from __future__ import annotations
 
-import dis
 import functools
 import inspect
 import sys
@@ -36,19 +27,11 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any, TypedDict
 
-from annchain._types import FORMS, OutputPath, RegisteredType, is_paths, load_entry_points, type_of
+from annchain._types import FORMS, OutputPath, RegisteredType, load_entry_points, type_of
 from annchain.fields import ALL_FIELDS, Field, ReadOnlyFieldHandler, same_fields_as
-from annchain.fields.utils import EVERY_MEMBER, field_is_under, field_is_under_any, fields_under, format_field
+from annchain.fields.utils import EVERY_MEMBER, fields_under, format_field
 
 STEPS: dict[str, Step] = {}
-
-
-@dataclass(frozen=True)
-class Implementation:
-    name: str
-    fn: Callable
-    accepts: Any
-    produces: Any
 
 
 def _signature(fn: Callable) -> inspect.Signature:
@@ -56,15 +39,6 @@ def _signature(fn: Callable) -> inspect.Signature:
     if sys.version_info >= (3, 14):
         return inspect.signature(fn, annotation_format=inspect.Format.FORWARDREF)  # type: ignore[call-arg,attr-defined]
     return inspect.signature(fn)
-
-
-def _is_contract(fn: Callable) -> bool:
-    """Whether ``fn``'s body is only a docstring, ``...`` or ``pass``."""
-    return all(
-        i.opname in ("RESUME", "NOP", "RETURN_CONST", "LOAD_CONST", "RETURN_VALUE", "POP_TOP")
-        and (i.opname not in ("RETURN_CONST", "LOAD_CONST") or i.argval in (None, Ellipsis))
-        for i in dis.get_instructions(fn)
-    )
 
 
 @dataclass(eq=False)
@@ -77,9 +51,8 @@ class Step:
     reads: dict[str, Any]
     writes: dict[str, Any]
     outputs: dict[str, tuple[Any, Any]]
-    default: str
     validate_params: Callable[[dict[str, Any]], None] | None = None
-    _implementations: dict[str, Implementation] = field(default_factory=dict)
+    check: Check | None = None
 
     @functools.cached_property
     def _hints(self) -> dict[str, Any]:
@@ -123,12 +96,12 @@ class Step:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}, which has no fields")
         return out
 
-    def bind(self, params: Mapping[str, Any] | None = None, impl: str | None = None) -> BoundStepJSON:
-        """The step bound to ``params``, as plain data: its implementation, parameters, reads, writes and outputs.
+    def bind(self, params: Mapping[str, Any] | None = None) -> BoundStepJSON:
+        """The step bound to ``params``, as plain data: its parameters, reads, writes and outputs.
 
-        ``impl`` names the implementation, else the default. Raises as a plan would on parameters it refuses.
+        Raises as a plan would on parameters it refuses.
         """
-        return bind(self, params or {}, impl).to_json()
+        return bind(self, params or {}).to_json()
 
     @functools.cached_property
     def targets(self) -> tuple[str, ...]:
@@ -162,7 +135,7 @@ class Step:
         """The keyword-only parameters."""
         return [p for p in _signature(self.fn).parameters.values() if p.kind is p.KEYWORD_ONLY]
 
-    def __call__(self, *args, impl: str | None = None, **kwargs):
+    def __call__(self, *args, **kwargs):
         from annchain._plan import Plan, PlanStep
 
         if len(args) > len(self.input_names):
@@ -173,53 +146,43 @@ class Step:
         values |= {k: kwargs.pop(k) for k in list(kwargs) if k in self.input_names}
         if missing := [n for n in self.input_names if n not in values]:
             raise TypeError(f"{self.name} needs the inputs {missing}")
-        state = Plan(values, [PlanStep(self, inputs={n: n for n in values}, impl=impl, params=kwargs)]).run()
+        state = Plan(values, [PlanStep(self, inputs={n: n for n in values}, params=kwargs)]).run()
         new = {o: state[o] for o in self.outputs}
         return None if not new else next(iter(new.values())) if len(new) == 1 else new
 
-    def _implementation(self, name: str | None = None) -> Implementation:
-        """Implementation ``name``; with none, the step's default."""
-        if (name or self.default) not in self._implementations:
-            load_entry_points("annchain.steps")
-        if name is None:
-            if self.default not in self._implementations:
-                raise ValueError(
-                    f"{self.name}: its default implementation {self.default!r} is not registered; is the package "
-                    f"that provides it installed? available: {list(self._implementations)}"
-                )
-            name = self.default
-        if name not in self._implementations:
-            raise ValueError(f"{self.name}: unknown implementation {name!r}; available: {list(self._implementations)}")
-        return self._implementations[name]
+
+Check = Callable[[dict[str, Any], dict[str, dict[Field, Any]]], Mapping[str, Mapping[Field, Any]] | None]
+"""``check(params, inputs)``: see :func:`step`."""
 
 
 def step(
     name: str,
     *,
-    default: str,
     reads: Mapping[str, Any] | None = None,
     writes: Mapping[str, Any] | None = None,
     outputs: Mapping[str, Any] | None = None,
     validate_params: Callable[[dict[str, Any]], None] | None = None,
+    check: Check | None = None,
 ) -> Callable[[Callable], Step]:
-    """Declare and register a step; see the module docs.
-
-    ``default`` names the implementation a plan step without ``impl`` runs, so a package adding an implementation
-    changes no existing plan.
+    """Declare and register a step; see the module docs. The function's body is what runs.
 
     ``validate_params`` gets the bound parameters and raises on a bad combination, so the planner reports it before any
     data is read.
+
+    ``check`` gets the bound parameters and the forms of the fields the step reads, ``{input: {field: forms}}`` (forms
+    ``None`` while unknown; of a path input, how its files hold each field). It raises to refuse them, and returns the
+    forms of what the step writes, ``{input or new output: {field: forms}}``, or nothing, so later checks see them. The
+    planner calls it once every input is bound, and the engine again on the values. A step without one takes and makes
+    any form.
     """
     if ":" not in name:
         raise ValueError(f"step {name!r}: use a namespaced name, such as 'annchain:select'")
 
     def register(fn: Callable) -> Step:
-        if not _is_contract(fn):
-            raise TypeError(f"step {name!r}: a step is a contract, its body a docstring; add code with @implementation")
         params = _signature(fn).parameters.values()
         names = tuple(p.name for p in params if p.kind is not p.KEYWORD_ONLY)
         keywords = {p.name for p in params if p.kind is p.KEYWORD_ONLY}
-        if reserved := sorted({p.name for p in params} & {"step", "inputs", "outputs", "impl"}):
+        if reserved := sorted({p.name for p in params} & {"step", "inputs", "outputs"}):
             raise TypeError(f"step {name!r}: {reserved} name what a plan step binds; call the parameters otherwise")
         for what, given in (("reads", reads), ("writes", writes)):
             if extra := set(given or {}) - set(names):
@@ -239,7 +202,7 @@ def step(
         if name in STEPS:  # a name is a key: running its definition again is refused too
             old = STEPS[name].fn
             raise ValueError(f"step {name!r} is already registered by {old.__module__}.{old.__qualname__}")
-        s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, default, validate_params)
+        s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, validate_params, check)
         functools.update_wrapper(s, fn)  # type: ignore[arg-type]
         STEPS[name] = s
         return s
@@ -253,36 +216,6 @@ def _check_entries(entries: Any, keywords: set[str], where: str) -> None:
             raise TypeError(f"{where} names fields by parameter names, template lists or ALL_FIELDS, not {e!r}")
         if isinstance(e, str) and e not in keywords:
             raise TypeError(f"{where} names {e!r}, which is not a parameter")
-
-
-def implementation(step: str | Step, *, name: str, accepts: Any, produces: Any) -> Callable[[Callable], Callable]:
-    """Register implementation ``name`` of ``step``.
-
-    It takes the step's parameters, without their defaults. ``accepts`` and ``produces`` map inputs (and new outputs)
-    to forms, per field (``{"adata": {"use": "annchain:scipy-csr"}}``, a key being a field or a field parameter) or for the whole
-    value (``{"runs": RUNS}``). An input, output or field left out takes or makes any form: ``accepts={}`` checks
-    nothing.
-
-    ``accepts`` may be a callable taking the parameters and returning the mapping; ``produces`` one taking the
-    parameters and the inputs' forms, ``{input: {field read: forms}}`` (forms ``None`` while unknown), and returning
-    the mapping: what an implementation makes may follow what it is given.
-    """
-    s = get_step(step)
-
-    def register(fn: Callable) -> Callable:
-        want = [p.replace(default=p.empty, annotation=p.empty) for p in _signature(s.fn).parameters.values()]
-        if [(p.name, p.kind) for p in _signature(fn).parameters.values()] != [(p.name, p.kind) for p in want]:
-            raise TypeError(
-                f"{s.name}: implementation {name!r} must take the step's parameters {inspect.Signature(want)}"
-            )
-        if any(p.default is not p.empty for p in _signature(fn).parameters.values()):
-            raise TypeError(f"{s.name}: implementation {name!r} repeats defaults; they are the step's")
-        if name in s._implementations:
-            raise ValueError(f"{s.name}: implementation {name!r} is already registered")
-        s._implementations[name] = Implementation(name, fn, accepts, produces)
-        return fn
-
-    return register
 
 
 class BoundOutputJSON(TypedDict):
@@ -299,8 +232,6 @@ class BoundStepJSON(TypedDict):
 
     step: str
     """The step's name."""
-    impl: str
-    """The implementation's name."""
     params: dict[str, Any]
     """Every parameter, defaults included, as a plan file holds it."""
     reads: dict[str, list[list[Any]]]
@@ -313,44 +244,46 @@ class BoundStepJSON(TypedDict):
 
 @dataclass(frozen=True)
 class BoundStep:
-    """A step bound to its parameters and an implementation.
+    """A step bound to its parameters.
 
     ``params`` are filled in, field parameters parsed and targets as paths; ``reads`` / ``writes`` per input the fields
     it reads and adds; ``outputs`` per new output its class and fields (``None`` for an opaque one, or a
-    :class:`~annchain.fields.same_fields_as`); ``accepts`` / ``produces`` the implementation's forms per field.
+    :class:`~annchain.fields.same_fields_as`); ``produces`` the forms its ``check`` gives per field.
     """
 
     step: Step
-    impl: Implementation
     params: dict[str, Any]
     reads: dict[str, tuple[Field, ...]]
     writes: dict[str, tuple[Field, ...]]
     outputs: dict[str, tuple[Any, Any]]
-    accepts: dict[str, dict[Field, tuple[str, ...]]]
-    produces: dict[str, dict[Field, tuple[str, ...]]]
-    """Empty while the implementation's ``produces`` waits for the inputs' forms: see :meth:`with_input_forms`."""
-    _produce: Callable[[Mapping[str, Any]], dict[str, dict[Field, tuple[str, ...]]]] = field(repr=False, compare=False)
     overwrite_targets: frozenset[str] = frozenset()
     """The targets whose existing path is removed just before the step runs."""
+    produces: dict[str, dict[Field, tuple[str, ...]]] = field(default_factory=dict)
+    """Empty until :meth:`with_input_forms` runs the step's ``check``."""
 
     def with_input_forms(self, inputs: Mapping[str, Mapping[Field, Any]]) -> BoundStep:
-        """The step with what it produces for inputs of these forms (input -> field -> forms, ``None`` unknown).
+        """The step checked on inputs of these forms (input -> field -> forms, ``None`` unknown), with what it makes.
 
         Of a path input, each field's element instead, such as how it is stored: files have no forms.
         """
-        if not callable(self.impl.produces):
+        if self.step.check is None:
             return self
+        made = self.step.check(self.params, {n: fields_under(have, self.reads[n]) for n, have in inputs.items()})
+        if not isinstance(made := made or {}, Mapping) or not all(isinstance(fs, Mapping) for fs in made.values()):
+            raise TypeError(f"check returns {{input or new output: {{field: forms}}}}, got {made!r}")
+        if extra := set(made) - {*self.writes, *self.outputs}:
+            raise ValueError(f"check gives forms of {sorted(extra)}, which the step does not write")
         return replace(
-            self, produces=self._produce({n: fields_under(have, self.reads[n]) for n, have in inputs.items()})
+            self,
+            produces={
+                o: {f: _form_ids(ids, f"check: {o}{format_field(f)}") for f, ids in fs.items()}
+                for o, fs in made.items()
+            },
         )
 
     @property
     def name(self) -> str:
         return self.step.name
-
-    @property
-    def label(self) -> str:
-        return f"{self.name}/{self.impl.name}"
 
     @property
     def targets(self) -> dict[str, Path]:
@@ -362,7 +295,6 @@ class BoundStep:
         )
         return {
             "step": self.name,
-            "impl": self.impl.name,
             "params": {
                 k: {"path": _plain(v), "overwrite": True} if k in self.overwrite_targets else _plain(v)
                 for k, v in self.params.items()
@@ -399,10 +331,8 @@ def _form_ids(ids: Any, where: str) -> tuple[str, ...]:
     return tuple(ids)
 
 
-def bind(
-    step: str | Step, params: Mapping[str, Any], impl: str | None = None, *, folder: str | Path | None = None
-) -> BoundStep:
-    """Bind ``step`` to ``params`` and implementation ``impl``; unknown or missing parameters raise.
+def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | None = None) -> BoundStep:
+    """Bind ``step`` to ``params``; unknown or missing parameters raise.
 
     Output paths are relative to ``folder``.
     """
@@ -413,8 +343,6 @@ def bind(
     if missing := [p.name for p in sig if p.default is p.empty and p.name not in params]:
         raise TypeError(f"{s.name} needs the parameters {missing}")
     params = {**{p.name: p.default for p in sig if p.default is not p.empty}, **params}
-    chosen = s._implementation(impl)
-    label = f"{s.name}/{chosen.name}"
 
     entries: list[tuple[Any, ReadOnlyFieldHandler | None]] = [
         (e, type_of(s.inputs[n]).handler) for n, e in (*s.reads.items(), *s.writes.items())
@@ -475,65 +403,7 @@ def bind(
         else (cls, e if e is None else resolve(e, type_of(cls).handler))
         for o, (cls, e) in s.outputs.items()
     }
-
-    def bind(
-        spec: Any, ports: Mapping[str, tuple[ReadOnlyFieldHandler | None, tuple[Field, ...] | None]], direction: str
-    ):
-        if not isinstance(spec, Mapping):
-            raise TypeError(f"{label}: {direction} maps inputs to forms")
-        if extra := set(spec) - set(ports):
-            raise ValueError(f"{label}: unknown {direction} ports {sorted(extra)}")
-        out: dict[str, dict[Field, tuple[str, ...]]] = {}
-        for port, forms in spec.items():
-            fs, allowed = ports[port]
-            bound = out[port] = {}
-            if callable(forms):
-                raise TypeError(f"{label}: {direction} {port!r} is a callable; only the whole {direction} may be one")
-            if not isinstance(forms, Mapping):
-                forms = {ALL_FIELDS: forms}
-            elif fs is None:
-                raise TypeError(f"{label}: {direction} {port!r} has no fields; give its forms directly")
-            for sel, ids in forms.items():
-                ids = _form_ids(ids, f"{label}: {direction} {port}.{sel!r}")
-                if isinstance(sel, str):
-                    if sel not in by_param:
-                        raise ValueError(f"{label}: unknown {direction} field parameter {sel!r} on {port!r}")
-                    keys = by_param[sel]
-                else:
-                    keys = [ALL_FIELDS if sel == ALL_FIELDS else fs.parse(sel)]  # type: ignore[union-attr]
-                for k in keys:
-                    if k != ALL_FIELDS and allowed is not None and not field_is_under_any(k, allowed):
-                        raise ValueError(
-                            f"{label}: {direction} {port!r}.{format_field(k)} is outside the step contract"
-                        )
-                    if bound.setdefault(k, ids) != ids:
-                        raise ValueError(f"{label}: conflicting forms for {port!r}.{format_field(k)}")
-            for k, ids in bound.items():  # forms for a field hold for every element under it
-                if any(o != k and field_is_under(k, o) and not set(ids) & set(up) for o, up in bound.items()):
-                    raise ValueError(f"{label}: {direction} no form for {port!r}.{format_field(k)}; its keys disagree")
-        return out
-
-    accepted = chosen.accepts(params) if callable(chosen.accepts) else chosen.accepts
-    if paths := [n for n in accepted if n in types and is_paths(types[n].cls)] if isinstance(accepted, Mapping) else []:
-        raise TypeError(
-            f"{label}: accepts {paths[0]!r}, paths, which have no forms; produces is told how they hold fields"
-        )
-    accepts = bind(
-        accepted,
-        {n: (t.handler, reads[n]) for n, t in types.items()},
-        "accepts",
-    )
-    outs: dict[str, tuple[ReadOnlyFieldHandler | None, tuple[Field, ...] | None]] = {
-        n: (types[n].handler, w) for n, w in writes.items()
-    }
-    for o, (c, declared) in new.items():
-        has = reads[declared.name] if isinstance(declared, same_fields_as) else declared  # a copy: the fields read
-        outs[o] = (type_of(c).handler, None if has is None or ALL_FIELDS in has else has)
-    produce = lambda inputs: bind(
-        chosen.produces(params, inputs) if callable(chosen.produces) else chosen.produces, outs, "produces"
-    )
-    produces = {} if callable(chosen.produces) else produce({})
-    return BoundStep(s, chosen, params, reads, writes, new, accepts, produces, produce, frozenset(overwrite_targets))
+    return BoundStep(s, params, reads, writes, new, frozenset(overwrite_targets))
 
 
 def get_step(name_or_step: str | Step) -> Step:

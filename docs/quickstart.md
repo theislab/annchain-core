@@ -101,8 +101,8 @@ annchain check chain.yml
 annchain chain -f chain.yml
 ```
 
-`annchain check` reports every problem at once, or prints one JSON line per step: the plan, the step and its
-implementation, and the fields it reads and writes, per input.
+`annchain check` reports every problem at once, or prints one JSON line per step: the plan, the step, and the
+fields it reads and writes, per input.
 
 A load tells the planner, from metadata alone, which fields its output has and in which form, so each reader is checked
 before anything runs. For what `anndata:load` reads and how (`lazy: [[layers, null]]` for a PCA that streams X), see the
@@ -165,7 +165,7 @@ A workflow engine that stages files elsewhere replaces a plan’s inputs and tar
 
 - `inputs` maps object names to values. A file is `InputPaths(path)` or `InputPaths([base, *stores])`; a string is
   only a string. In-memory values, such as an AnnData, can be inputs too.
-- `steps` are dicts, as in YAML, or `PlanStep(step, inputs=..., outputs=None, impl=None, params=None)`.
+- `steps` are dicts, as in YAML, or `PlanStep(step, inputs=..., outputs=None, params=None)`.
 - `folder` is what relative paths are relative to; by default the working directory.
 
 ```python

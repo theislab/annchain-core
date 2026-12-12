@@ -120,12 +120,12 @@ def simulate(plan: Plan, pending: Mapping[Path, Known]) -> tuple[list[BoundStep]
     bound_steps = []
     for i, s in enumerate(plan.steps, 1):
         try:
-            bound = bind(s.step, s.params, s.impl, folder=plan.folder)
+            bound = bind(s.step, s.params, folder=plan.folder)
         except Exception as e:  # noqa: BLE001  # a check hook may raise anything: report it with the rest
             errors.append(f"step {i} ({s.name}): {e}")
             continue
         bound_steps.append(bound)
-        errors += [f"step {i} ({bound.label}): {e}" for e in _check_step(s, bound, objs, pending, written)]
+        errors += [f"step {i} ({bound.name}): {e}" for e in _check_step(s, bound, objs, pending, written)]
     return bound_steps, errors, written
 
 
@@ -184,7 +184,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
     if len(forms) == len(st.inputs):
         try:
             bound = bound.with_input_forms(forms)
-        except Exception as e:  # noqa: BLE001  # the implementation's own code: report it with the rest
+        except Exception as e:  # noqa: BLE001  # the step's own check: report it with the rest
             errors.append(str(e))
     for o, (cls, fields) in bound.outputs.items():
         t, produced = type_of(cls), bound.produces.get(o, {})

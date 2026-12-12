@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning][].
 [keep a changelog]: https://keepachangelog.com/
 [semantic versioning]: https://semver.org/
 
+## [Unreleased]
+
+### Changed
+
+- A step's body is the code that runs: `@annchain.step` no longer takes `default=`, and a step has no named
+  implementations. `Step.bind(params)`, `BoundStepJSON`, plan files and `annchain bind` / `check` have no `impl`.
+- Forms are checked by a step's optional `check(params, inputs)`: it gets the forms of the fields the step reads,
+  raises to refuse them, and returns the forms of what the step writes. The planner reports what it raises as a problem
+  of that step; a step without one takes and makes any form. Field checks are unchanged.
+
+### Removed
+
+- `@annchain.implementation`, `accepts` and `produces`. The typed implementations guide is now
+  `docs/forms.md`, forms and checks.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

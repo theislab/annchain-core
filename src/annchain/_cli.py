@@ -1,6 +1,6 @@
 """``annchain``: chains from a shell or a workflow engine.
 
-  annchain bind STEP [--impl NAME] [--set KEY=VALUE ...]
+  annchain bind STEP [--set KEY=VALUE ...]
   annchain check CHAIN.yml
   annchain chain -f CHAIN.yml [--plan PLAN] [--input NAME=PATH ...] [--target PATH=PATH ...]
   annchain chain --input NAME=PATH ... then STEP KEY=VALUE ... then STEP ...
@@ -80,7 +80,6 @@ def main(argv: list[str] | None = None) -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("bind", help="what a step reads and writes with these parameters, as JSON")
     p.add_argument("step")
-    p.add_argument("--impl")
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     p = sub.add_parser("check", help="check a chain, every problem at once")
     p.add_argument("chain", type=Path)
@@ -96,15 +95,15 @@ def main(argv: list[str] | None = None) -> None:
         if a.command == "bind":
             params = {k: yaml.safe_load(v) for k, v in _pairs(a.set, "--set").items()}
             try:
-                bound = get_step(a.step).bind(params, a.impl)
+                bound = get_step(a.step).bind(params)
             except (KeyError, TypeError, ValueError) as e:
                 raise SystemExit(e.args[0] if e.args else str(e)) from None
             print(json.dumps(bound, indent=2))
         elif a.command == "check":
             for plan_name, steps in Chain.load(a.chain).check().items():
                 for d in steps:
-                    step = f"{d['step']}/{d['impl']}"
-                    print(json.dumps({"plan": plan_name, "step": step, "reads": d["reads"], "writes": d["writes"]}))
+                    shown = {"plan": plan_name, "step": d["step"], "reads": d["reads"], "writes": d["writes"]}
+                    print(json.dumps(shown))
         elif a.command == "chain":
             if a.file and tokens:
                 raise SystemExit("give a chain file (-f) or inline steps after 'then', not both")

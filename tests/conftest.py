@@ -14,14 +14,9 @@ installed_steps(), type_of(object)  # every plugin's steps and types, before any
 @pytest.fixture(autouse=True)
 def registries():
     """What a test registers is gone after it: a name is registered once per process."""
-    steps = {name: (s, dict(s._implementations)) for name, s in STEPS.items()}
-    forms, types = dict(FORMS), dict(TYPES)
+    steps, forms, types = dict(STEPS), dict(FORMS), dict(TYPES)
     yield
-    STEPS.clear()
-    for name, (s, implementations) in steps.items():
-        STEPS[name] = s
-        s._implementations.clear()
-        s._implementations.update(implementations)
+    STEPS.clear(), STEPS.update(steps)
     FORMS.clear(), FORMS.update(forms)
     TYPES.clear(), TYPES.update(types)
 

@@ -1,10 +1,10 @@
 # annchain specification
 
-Version 0.6, draft, December 2026.
+Version 0.7, draft, December 2026.
 
 This document states what annchain guarantees and what it requires of the steps it runs: how types, fields and forms
 are declared, where data passes as files and where in memory, in which form a step receives it, who converts it, and
-what an implementation of a step must satisfy. annchain takes data to data; training (which writes model folders)
+what a step must satisfy. annchain takes data to data; training (which writes model folders)
 and plots and reports are out of scope, a project’s own commands reading what annchain writes.
 
 annchain reuses the scverse stack rather than defining its own: AnnData elements are what anndata reads and writes,
@@ -13,7 +13,7 @@ fast-array-utils and dask. Where this document leaves something to those librari
 
 ## 1. Conventions
 
-The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Sections 8.7 and 9.2 are not
+The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Sections 8.7 and 9 are not
 normative. Appendix A lists the choices this draft makes, Appendix B what is still open.
 
 annchain knows no AnnData. AnnData appears here in examples; its fields, load and write are the `annchain-anndata`
@@ -27,15 +27,15 @@ package’s, documented in its README.
 - **Form**: a namespaced ID with a predicate that recognizes one representation of an element or opaque value, such
   as `annchain:scipy-csr` (§3.3).
 - **Object**: a value known in a plan by a name.
-- **Step**: a registered contract: its data inputs and their types, the fields it reads and adds, its new outputs and
-  its parameters (§5.1). **Implementation**: a named function that does the step's work, with the forms it accepts
-  and produces (§5.2).
+- **Step**: a registered function: its data inputs and their types, the fields it reads and adds, its new outputs and
+  its parameters, its body the code that runs (§5.1). **Check**: a step's optional function that refuses the forms of
+  what it reads and gives the forms of what it writes (§5.2).
 - **Load step**: a step whose data inputs are all paths, `InputPaths` or a path type (§3.1), and that makes one new
   output. **Write step**: a step
   with an `OutputPath` parameter, a path it writes.
 - **Field parameter**: a parameter whose value names fields (§5.1). **Bound parameters**: a step's parameters with
   defaults filled in, field parameters parsed to fields and target paths made absolute. A step is **bound** when a
-  plan step's parameters and implementation are resolved this way; that is where declarations are checked.
+  plan step's parameters are resolved this way; that is where declarations are checked.
 - **Plan**: inputs and steps, run in memory in one process. **Chain**: plans in order, linked by paths: a later plan
   loads what an earlier plan writes. **Target**: a path a write step writes, its `OutputPath` parameter.
   **Intermediate**: a field or object a plan makes that no write step writes.
@@ -49,12 +49,11 @@ Three things describe what a step gets, at two levels:
 
 - A **type** is what kind of object a data input is, by its Python class (`ad.AnnData`), named in the step's
   annotation. A type may have **fields**, its parts (X, written `[layers, null]` for AnnData, §3.2), which a step's
-  `reads` and `writes`
-  name. The step, the contract every implementation shares, is written in types and fields.
+  `reads` and `writes` name. A step's declaration is written in types and fields.
 - A **form** is how one field's element, or a whole value without fields, is held when the step gets it: a CSR
   matrix in memory (`annchain:scipy-csr`), a dask array of CSR blocks (`annchain:dask-scipy-csr`), a handle on disk.
-  A form is only an ID and a test on a value; no annotation names it. Implementations of one step differ in the
-  forms they accept and produce, and the planner checks that each field reaches a reader in a form it accepts.
+  A form is only an ID and a test on a value; no annotation names it. A step's check refuses the forms it cannot
+  take and gives the forms of what it writes, and the planner passes them on to the checks of later steps.
 
 `ALL_FIELDS`, the empty field, is a field (the whole value), not a form.
 
@@ -79,12 +78,12 @@ Three things describe what a step gets, at two levels:
   Its `fields(paths)` lists the fields the files hold, each element saying how the field is stored, from metadata
   only; it raises on files that cannot be read as one value (for AnnData, a store of another shape than
   its base, or a field in two stores). Its `select(paths, fields)` returns the paths, and raises on a read the files
-  cannot give (a whole AnnData with `.raw`). Its handler is read-only, with no `put`. Files have no forms: an
-  `accepts` entry for a path input MUST be refused, and a `produces` callable is given the elements instead. An
-  input annotated with a path type takes plain `InputPaths`, as a plan file gives them, as that type.
+  cannot give (a whole AnnData with `.raw`). Its handler is read-only, with no `put`. Files have no forms: a check
+  is given the elements of a path input instead (§5.2). An input annotated with a path type takes plain
+  `InputPaths`, as a plan file gives them, as that type.
 
-- A class registered without `handler`, or not registered, is opaque: a step gets the value whole, and forms apply to
-  the whole value. `pandas.DataFrame`, for example, is opaque unless a package registers it with a handler.
+- A class registered without `handler`, or not registered, is opaque: a step gets the value whole, and its forms are
+  those of the field `ALL_FIELDS`, the whole value. `pandas.DataFrame`, for example, is opaque unless a package registers it with a handler.
 
 - When an annotation is not registered, the `annchain.types` entry points are loaded once, so a package can register
   its types on import.
@@ -107,13 +106,13 @@ Three things describe what a step gets, at two levels:
 - A form is registered with `register_form(name, predicate)`; `name` MUST be namespaced, and registering it again MUST be refused
   (§5.1). The predicate MUST NOT load data; this is not
   checked. A value may match several forms.
-- Forms are written as their IDs, in Python as in YAML: `accepts={"adata": {"use": ("annchain:numpy",
-  "annchain:scipy-csr")}}`. An unknown ID MUST be refused when the step is bound.
+- Forms are written as their IDs, one or a tuple of them: a check returns `{"adata": {("obsm", "pca"):
+  ("annchain:numpy", "annchain:scipy-csr")}}`. An unknown ID a check returns MUST be refused (§5.2).
 - Built-in forms: `annchain:numpy`, `annchain:scipy-csr`, `annchain:scipy-csc` (matrix or array) in memory;
   `annchain:dask-numpy`, `annchain:dask-scipy-csr`, `annchain:dask-scipy-csc`, dask arrays of numpy, CSR or CSC
   blocks; `annchain:zarr-array`. A package registering a type adds its own, such as `anndata:csr-dataset`.
-- Forms are checked per field: an implementation's forms for a field apply to every element under it. Where forms
-  are given both for a field and for one under it, an element under both must match both.
+- Forms a check gives for a field hold for every element under it. The planner gives each field the forms given for
+  its longest prefix; when the step runs, every element under a field given forms MUST have one of them.
 
 ## 4. Storage
 
@@ -141,18 +140,18 @@ from annchain.fields import Field
 
 @step(
     "example:add_pca",
-    default="scanpy",
     reads={"adata": ["use", "mask_obs"]},
     writes={"adata": ["out", ["varm", "{out[1]}"]]},
 )
 def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mask_obs: Field | None = None):
     """PCA of ``use`` fitted on the ``mask_obs`` rows: the projection into ``out``, the loadings into ``varm``."""
+    ...  # the code that runs (§5.3)
 ```
 
-- A step's body MUST be only a docstring (or `...`, `pass`); `@step` refuses any other code.
+- A step's body is the code that runs; there is no other.
 
-- `step`, `inputs`, `outputs` and `impl` are reserved, since a plan step or a call uses them; a contract with a
-  parameter or data input of these names MUST be refused.
+- `step`, `inputs` and `outputs` are reserved, since a plan step or a call uses them; a step with a parameter or data
+  input of these names MUST be refused.
 
 - Its positional parameters are its **data inputs**. Each MUST be annotated with a type; a union is an unregistered
   type, so a step takes it whole. Annotations are evaluated when the step is first checked, so they may name classes
@@ -183,51 +182,43 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   fields: of plain `InputPaths` or an opaque input, `(class, [ALL_FIELDS])` says the fields are known once the step
   runs. A new output MUST NOT be named like an input; a step adds fields to an input with `writes`.
 
-- `default` names the implementation a plan step without `impl` runs (§5.2). It is required.
-
 - `validate_params`, optional, gets the bound parameters before templates are formatted and raises on a bad combination; the
   planner reports whatever it raises as a problem of that step, before any data is read.
 
-- Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step, an
-  implementation of a step, a form or a type under a name already registered MUST be refused, even by the same
-  definition run again. A package exposes its steps through the `annchain.steps` entry point group, each entry point
-  a module that registers steps or implementations; `annchain list` (`installed_steps()`) shows what is installed,
+- `check`, optional, refuses the forms of what the step reads and gives the forms of what it writes (§5.2).
+
+- Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step, a
+  form or a type under a name already registered MUST be refused, even by the same definition run again. A package
+  exposes its steps through the `annchain.steps` entry point group, each entry point a module that registers steps; `annchain list` (`installed_steps()`) shows what is installed,
   and `get_step(name)` finds one, loading the group if the step is not registered yet.
-  The CLI uses only the public API: `annchain bind` prints `Step.bind(params, impl)`, and `annchain check` prints
+  The CLI uses only the public API: `annchain bind` prints `Step.bind(params)`, and `annchain check` prints
   what each step reads and writes, from `Chain.check()`.
 
 - A step's name SHOULD say what kind of step it is: `add_*` only adds fields; a plain verb (`select`, `concat`,
   `load`, `write`) makes a new object or moves data in or out.
 
-### 5.2 Implementations
+### 5.2 Checks
 
-- `@implementation(step, name=..., accepts=..., produces=...)` registers an implementation. Its parameters MUST be
-  the step's, without defaults.
-- `accepts` and `produces` are both required. Each maps inputs (for `produces`, inputs written to and
-  new outputs) to forms: per field (`{"adata": {"use": "annchain:scipy-csr"}}`), or for the whole value
-  (`{"runs": RUNS}`), as one form ID or a tuple of them. A string key is a field parameter's name, any other key a
-  field in the type's notation. The whole mapping, and not one input's entry, MAY be a callable taking the
-  bound parameters and returning it. A whole `produces` callable also takes the inputs' forms, `{input: {field read:
-  forms}}` (of a path input, its elements), forms `None` where not known, so what an implementation makes MAY follow what it is given (a selection
-  holds its input's fields read into memory); the planner calls it once every input of the step is bound, with the
-  fields it lists, and the engine again on the values. When the step is bound, these MUST be refused: an unknown input or output; a field
-  outside the step's reads, writes or new output's fields (a `same_fields_as` output has the fields read of its
-  input); an unknown form ID; two entries for one field with different forms; and entries for a field and one under
-  it whose forms share none.
-- An input, output or field left out of `accepts` or `produces` takes or makes any form; `accepts={}` checks nothing.
-- An implementation SHOULD be named after the library it calls (`scanpy`, `sklearn`, `numpy`); names are per step, and
-  another package adds its own under its prefix (`rapids:gpu`).
-- The implementation that runs is the one the plan step names (`impl`), else the step's `default`. A package adding
-  an implementation to a step therefore changes no plan.
+- `check(params, inputs)` gets the bound parameters and, per data input, the forms of each field the step reads:
+  `{input: {field: forms}}`, forms `None` where not known. Of an opaque input the one field is `ALL_FIELDS`; of a
+  path input it gets each field's element instead (how the files hold it), since files have no forms.
+- It raises to refuse what it is given. It returns the forms of what the step writes, `{input written or new output:
+  {field: forms}}` with forms one ID or a tuple of them, or nothing; what it leaves out has no known form. What a step
+  makes MAY follow what it is given (a selection holds its input's fields read into memory).
+- The planner calls it once every input of the step is bound, and reports whatever it raises as a problem of that
+  step. The engine calls it again on the values before the step runs. A check that returns anything but such a
+  mapping, a key that is neither an input written nor a new output, or an unknown form ID MUST be refused, as a
+  problem of the step.
+- A step without a check takes and makes any form.
 
 ### 5.3 Calling convention
 
-An implementation is called as `fn(*inputs, **params)`: the inputs positionally, in the step’s order, then the
+A step is called as `fn(*inputs, **params)`: the inputs positionally, in the step’s order, then the
 parameters, defaults filled in, field parameters parsed to fields and each `OutputPath` parameter as an `OutputPath`
 whose `path` is the target. A field parameter holding several fields arrives as a tuple.
 
 - A fielded input is a new value holding only the input's declared reads (§5.4). An AnnData input holds the input's
-  obs and var names and exactly those fields. The implementation adds each declared write by assigning into it:
+  obs and var names and exactly those fields. The step adds each declared write by assigning into it:
   `adata.obsm["pca"] = ...`, `adata.X = ...`.
 - An opaque input is the value itself.
 - New outputs are returned: nothing (`None`) when there are none, the object when there is one, a dict from output
@@ -235,28 +226,28 @@ whose `path` is the target. A field parameter holding several fields arrives as 
 
 ### 5.4 What a step is given
 
-Before the call, the engine MUST check that each input is of its declared type, that every declared read exists, that
-no declared write exists yet, and that every element under a field with accepted forms has one of them.
+Before the call, the engine MUST check that each input is of its declared type, that every declared read exists and
+that no declared write exists yet, and run the step’s check on the forms it finds (§5.2).
 
 What a step is given is shared where that is safe and copied where it is not; the type’s handler decides (`select`,
 §3.1). For AnnData:
 
 - NumPy arrays and the buffers of in-memory sparse matrices are shared as read-only views.
 - DataFrames, Series, dicts and lists are deep copies: a change in place is lost rather than refused.
-- Dask arrays, zarr arrays and sparse datasets are passed as they are. Implementations MUST treat them as read-only.
+- Dask arrays, zarr arrays and sparse datasets are passed as they are. Steps MUST treat them as read-only.
 - A whole-object read is the same: the step gets every field, shared or copied as above, not a copy of the object. A
   whole-object read of an AnnData with `.raw` MUST be refused.
 
-### 5.5 What an implementation guarantees
+### 5.5 What a step guarantees
 
-An implementation:
+A step:
 
 1. MUST add exactly its declared writes and nothing else, and return exactly its declared new outputs, each of its
    declared type with exactly its declared fields;
 2. MUST NOT remove or replace an element it was given, or change obs or var names;
 3. MUST NOT change an element it was given in place, including structural changes to a sparse matrix (an assignment
    at a structural zero, sorting its indices); one that needs another layout copies first;
-4. MUST give each written element and new output in a form it declares for it;
+4. MUST give each written element and new output in a form its check gives for it;
 5. MUST read only its inputs and parameters (a load opens the paths it is given, a write writes its targets) and MUST
    NOT keep references to its inputs after returning. A written element or new output MAY share memory with what the
    step was given (an AnnData view of an input, an input array as a new layer).
@@ -295,22 +286,22 @@ A load step’s (§2) input is a path type (§3.1), and its new output `same_fie
   the fields of paths an earlier plan has yet to write from that plan (§8.4). A load reading a field the files lack is
   refused as any read is (§8.2). A load of plain `InputPaths` has fields unknown until it runs, and its readers are
   checked then.
-- The load's parameters decide the forms: its implementation's `produces` maps how each field is stored to the form
-  it is read in, and the planner checks those against later readers (§6.3), choosing nothing for them. A lazy reader
+- The load's parameters decide the forms: its check maps how each field is stored to the form it is read in, and the
+  planner passes those to the checks of later readers (§6.3), choosing nothing for them. A lazy reader
   MAY read its source more than once.
 
 ### 6.3 Forms at handoff
 
 - The planner knows the forms of an in-memory input's elements (by their predicates), of a load's fields (§6.2) and of
-  fields a step declares it produces. It MUST refuse a field whose known forms share none with a later reader's
-  accepted forms.
-- Forms the planner cannot know (a field whose forms an implementation leaves out, fields of an earlier plan's targets) are checked when
-  the reading step runs (§5.4).
-- A field with no declared accepted forms is passed in the form it has, a dask array or a backed handle included.
-- An implementation that declares several forms for a field MUST handle each, and give the same result for each,
-  within the tolerance it documents (for example by using the same solver: scanpy's PCA picks another default solver
-  for dask input than for numpy).
-- Rechunking, like any conversion, is the implementation's (§7). See [typed implementations](typed_implementations.md).
+  fields a step's check gives for what it writes. It MUST pass each reader's check the known forms of the fields it
+  reads, and refuse the plan when the check raises.
+- Forms the planner cannot know (a field whose forms a check leaves out, fields of an earlier plan's targets) are
+  `None`, and checked when the reading step runs (§5.4).
+- A step without a check is passed each field in the form it has, a dask array or a backed handle included.
+- A step whose check takes several forms for a field MUST handle each, and give the same result for each, within the
+  tolerance it documents (for example by using the same solver: scanpy's PCA picks another default solver for dask
+  input than for numpy).
+- Rechunking, like any conversion, is the step's (§7). See [forms and checks](forms.md).
 
 ### 6.4 Lifetime and memory
 
@@ -319,7 +310,7 @@ A load step’s (§2) input is a path type (§3.1), and its new output `same_fie
   after a plan ends, so what nothing else holds is freed as the plan runs.
 - A plan's peak memory is about what it loads, plus what its steps add, plus the largest step's working memory. The
   engine does not bound it; the chain's author bounds it by placing plan boundaries and by loading fields lazily or
-  backed for implementations that accept those forms.
+  backed for steps that take those forms.
 - An in-memory input gets the fields steps add, as a direct call adds them. If a plan fails part-way, earlier additions
   remain in those objects; a rerun needs fresh inputs.
 
@@ -335,7 +326,7 @@ A load step’s (§2) input is a path type (§3.1), and its new output `same_fie
 
 ## 7. Conversions
 
-The engine converts no value, and changes no chunking. Conversion belongs to a step: an implementation MAY convert its own input, or a plan MAY
+The engine converts no value, and changes no chunking. Conversion belongs to a step: a step MAY convert its own input, or a plan MAY
 use a separate step, such as `anndata:add_materialized`, to read a lazy or backed field into memory once for several
 readers. A step that converts SHOULD document the cost, such as loading a whole field or changing its sparse layout.
 
@@ -349,10 +340,10 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - Relative paths of inputs and targets are relative to the plan file; in Python, to the plan's `folder`, by default the
   working directory when the plan is made. No other parameter is resolved as a path.
 - A plan step names its `step`, binds each data input to an object (`inputs`), MAY rename new outputs (`outputs`, by
-  default their own names), MAY name its implementation (`impl`), and gives its parameters.
-- A plan written to YAML names every step's implementation and every parameter, defaults included, so it runs the same
-  after another default appears. Writing MUST refuse in-memory inputs, and steps or implementations defined in
-  `__main__`, since the file could not run elsewhere; a default that YAML cannot hold is refused too.
+  default their own names), and gives its parameters.
+- A plan written to YAML names every parameter, defaults included, so it runs the same after a default changes.
+  Writing MUST refuse in-memory inputs, and steps defined in `__main__`, since the file could not run elsewhere; a
+  default that YAML cannot hold is refused too.
 
 ### 8.2 Checking
 
@@ -361,13 +352,11 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - The planner MUST refuse a plan in which, at least:
   - an input path does not exist and no earlier plan writes it (a path inside an earlier target counts as not
     existing);
-  - a parameter is unknown or missing, or fails the step's `validate_params`, or a path type's handler or a `produces`
-    callable raises;
-  - the named implementation, or with none the step's default, is not registered;
+  - a parameter is unknown or missing, or fails the step's `validate_params`, or a path type's handler raises;
   - a step input is unbound, bound to no object, or bound to an object of another type (such as a path bound to an
     AnnData input), or one object is bound to two inputs of a step;
   - a step reads a field no input or earlier step provides, or writes one that exists;
-  - a known form is not accepted (§6.3);
+  - a step's check raises, or returns what §5.2 refuses (§6.3);
   - a new output takes a name in use, or two of a step's outputs take one name;
   - a target exists, is written twice in the chain, lies inside another target, or lies inside one of the plan's
     inputs.
@@ -387,7 +376,7 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - A chain is plans in order. When the chain is checked as a whole, a plan's input may be a path an earlier plan's
   target will hold. A load of that path sees the fields the target's write step reads; a read of anything else MUST be
   refused. Where the write reads an object whose fields under a prefix are known only once it runs (an object of a
-  load of plain `InputPaths`, or the output of an implementation that says so), a read under that prefix passes and is
+  load of plain `InputPaths`, or a new output declared `(class, [ALL_FIELDS])`), a read under that prefix passes and is
   checked when the later plan runs: a write of `[obsm]` of such an object lets a later load read `[obsm, pca]`.
 - A load of several paths, some existing and some written by an earlier plan, sees both: the pending fields as above,
   and what the path type's handler lists for the paths that exist.
@@ -438,29 +427,15 @@ FIT       <project train command> stores=...    one task per spec and seed
 - One generic process running `annchain chain --plan` (with `--input` and `--target` for staged files) covers this;
   generating Nextflow modules from a chain is worth it only once chains have many plans.
 
-## 9. Implementations and backends
+## 9. Backends (not normative)
 
-### 9.1 Several implementations of one step
-
-- Every implementation of a step shares its contract (inputs, reads, writes, new outputs, parameters and defaults);
-  only the forms differ.
-- A plan step without `impl` runs the step's default implementation, whatever else is installed. When the named or
-  default implementation is not registered, every `annchain.steps` entry point is loaded, once per process, so a
-  package can add implementations to another package's step.
-- The planner MUST refuse an unknown implementation and check forms where they are known (§6.3); the engine MUST check
-  the forms it finds when each step runs. [Typed implementations](typed_implementations.md) shows the forms and checks.
-- Given the same inputs in the same form, an implementation MUST return, for every array it writes, the
-  same element type (dense or sparse, its format) and dtype as the step's other implementations, and values within a tolerance the
-  step documents per field (for PCA: each component equal up to sign, within a stated rtol and atol). A step with
-  several implementations MUST have a test that runs every installed one on the same inputs and checks this.
-
-### 9.2 Expected fit of what is not designed (not normative)
-
-- **GPU**: a device form (CuPy arrays, or dask arrays of CuPy blocks) can be registered, produced by a step and passed
-  to later steps that accept it. This needs the type rule of §9.1 relaxed to "the other implementations' type, on
-  the device". Read-only cannot be enforced on device.
-- **Compiled code in the same process** (Rust through PyO3 and rust-numpy, C++): the Python function is the
-  implementation and receives the forms of §3.3; borrowing arrays read-only and releasing the GIL is its business.
+- A step is one function. One that takes several forms of a field (in memory, dask, backed) handles each in its body,
+  its check saying which; another backend, such as a GPU library, is another step (`rapids:add_pca`), which a plan
+  names. Nothing chooses code by what is installed.
+- **GPU**: a device form (CuPy arrays, or dask arrays of CuPy blocks) can be registered, made by a step and passed to
+  later steps whose checks take it. Read-only cannot be enforced on device.
+- **Compiled code in the same process** (Rust through PyO3 and rust-numpy, C++): the Python function is the step and
+  receives the forms of §3.3; borrowing arrays read-only and releasing the GIL is its business.
 - **A separate program** fits as a step that takes paths and `OutputPath` parameters and runs the program on them. Since a
   plan's inputs must exist when it starts, it reads only paths written by an earlier plan, so within a chain it starts
   a plan.
@@ -471,8 +446,8 @@ Each could reasonably go the other way.
 
 - Data enters and leaves only through steps, so how a path is read or written is a checked parameter.
 - The engine never changes dtype, sparse layout or chunking (§7).
-- The implementation is the plan step's or the step's default, never chosen by what is installed or by the forms a
-  load gives (§9.1), and a written plan names it, so a chain gives the same result on every machine.
+- A step is one function, never chosen by what is installed or by the forms a load gives (§9), so a chain runs the
+  same code on every machine. Forms are checked by a step's own optional check, not declared per field.
 
 ## Appendix B. Open
 

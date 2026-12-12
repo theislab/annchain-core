@@ -16,7 +16,7 @@ use_cases.md
 :hidden: true
 :maxdepth: 1
 
-typed_implementations.md
+forms.md
 new_type.md
 ```
 
