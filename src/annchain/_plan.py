@@ -16,7 +16,7 @@ from typing import Any
 
 import yaml
 
-from annchain._planner import PlanError, _taken, checked, checked_chain
+from annchain._planner import PlanError, _exists, checked, checked_chain, object_names
 from annchain._run import call
 from annchain._step import BoundStepJSON, Step, _path, _plain, bind
 from annchain._types import InputPaths, OutputPath
@@ -33,7 +33,7 @@ class PlanStep:
         self,
         step: str | Step,
         *,
-        inputs: Mapping[str, str],
+        inputs: Mapping[str, str | Mapping[str, str]],
         outputs: Mapping[str, str] | None = None,
         params: Mapping[str, Any] | None = None,
     ):
@@ -153,23 +153,26 @@ class Plan:
         the fields steps add, as a step called directly adds them; pass copies to keep the originals.
         """
         bound_steps = checked(self)
-        last = {name: i for i, s in enumerate(self.steps) for name in s.inputs.values()}
+        last = {name: i for i, s in enumerate(self.steps) for v in s.inputs.values() for name in object_names(v)}
         state, new = dict(self.inputs), {}
         for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
-            taken = {k: p for k, p in bound.targets.items() if _taken(p)}
-            if existing := [str(p) for k, p in taken.items() if k not in bound.overwrite_targets]:
+            on_disk = {k: p for k, p in bound.targets.items() if _exists(p)}
+            if existing := [str(p) for k, p in on_disk.items() if k not in bound.overwrite_targets]:
                 raise FileExistsError(f"{bound.name}: {existing[0]} exists; targets are written once")
-            for p in taken.values():
+            for p in on_disk.values():
                 if p.is_dir() and not p.is_symlink():
                     shutil.rmtree(p)
                 else:
                     p.unlink()
             for p in bound.targets.values():
                 p.parent.mkdir(parents=True, exist_ok=True)
-            values = {inp: state[s.inputs[inp]] for inp in bound.step.inputs}
+            values = {
+                inp: {k: state[v] for k, v in b.items()} if isinstance(b := s.inputs[inp], Mapping) else state[b]
+                for inp in bound.step.inputs
+            }
             targets = {k: OutputPath(p) for k, p in bound.targets.items()}
             new = {s.outputs.get(o, o): v for o, v in call(bound, values, targets).items()}
-            if missing := [str(p) for p in bound.targets.values() if not _taken(p)]:
+            if missing := [str(p) for p in bound.targets.values() if not _exists(p)]:
                 raise ValueError(f"{bound.name}: nothing was written to {missing}")
             state.update(new)
             del values

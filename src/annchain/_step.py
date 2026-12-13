@@ -31,7 +31,6 @@ from typing import Any, TypedDict
 
 from annchain._types import OutputPath, load_entry_points, type_of
 from annchain.fields import Field, ReadOnlyFieldHandler, same_fields_as
-from annchain.fields.utils import EVERY_MEMBER
 
 STEPS: dict[str, Step] = {}
 
@@ -65,13 +64,21 @@ class Step:
             raise TypeError(f"step {self.name!r}: cannot evaluate its annotations: {e}") from e
 
     @functools.cached_property
+    def collections(self) -> frozenset[str]:
+        """Inputs annotated ``dict[str, T]``: several objects of type ``T``, each a member, named in the plan."""
+        return frozenset(n for n in self.input_names if _member(self._hints.get(n)) is not None)
+
+    @functools.cached_property
     def inputs(self) -> dict[str, Any]:
-        """Input name -> its type, from the annotations; checked against ``reads``, ``writes`` and ``outputs``."""
+        """Input name -> its type (of each member, for a collection), from the annotations.
+
+        Checked against ``reads``, ``writes`` and ``outputs``.
+        """
         out = {}
         for n in self.input_names:
             if n not in self._hints:
                 raise TypeError(f"step {self.name!r}: {n!r} is a data input, so a positional parameter with a type")
-            out[n] = self._hints[n]
+            out[n] = _member(self._hints[n]) or self._hints[n]
         for what, given in (("reads", self.reads), ("writes", self.writes)):
             for n in given:
                 if type_of(out[n]).handler is None:
@@ -86,6 +93,10 @@ class Step:
             )
         for o, (cls, e) in self.outputs.items():
             if isinstance(e, same_fields_as):
+                if e.name in self.collections:
+                    raise TypeError(
+                        f"step {self.name!r}: new output {o!r} is same_fields_as({e.name!r}), of several objects"
+                    )
                 if e.drop is not None and (e.drop not in self.typed_as_fields or e.drop in self.nullable):
                     raise TypeError(
                         f"step {self.name!r}: new output {o!r} drops {e.drop!r}, which is not a parameter annotated "
@@ -161,7 +172,15 @@ class Step:
         values |= {k: kwargs.pop(k) for k in list(kwargs) if k in self.input_names}
         if missing := [n for n in self.input_names if n not in values]:
             raise TypeError(f"{self.name} needs the inputs {missing}")
-        state = Plan(values, [PlanStep(self, inputs={n: n for n in values}, params=kwargs)]).run()
+        inputs: dict[str, Any] = {}
+        objects: dict[str, Any] = {}
+        for n, v in values.items():
+            if n in self.collections and isinstance(v, Mapping):  # each member an object
+                inputs[n] = {k: f"{n}[{k}]" for k in v}
+                objects |= {f"{n}[{k}]": x for k, x in v.items()}
+            else:
+                inputs[n], objects[n] = n, v
+        state = Plan(objects, [PlanStep(self, inputs=inputs, params=kwargs)]).run()
         new = {o: state[o] for o in self.outputs}
         return None if not new else next(iter(new.values())) if len(new) == 1 else new
 
@@ -263,7 +282,7 @@ class BoundStep:
     """A step bound to its parameters.
 
     ``params`` are filled in, field parameters parsed and targets as paths; ``reads`` / ``writes`` per input the fields
-    it reads (``whole``: the inputs it reads whole, those fields still required) and adds; ``outputs`` per new output its
+    it reads (``reads_whole``: the inputs it reads whole, those fields still required) and adds; ``outputs`` per new output its
     class and fields (``None``: none, or known once the step runs; or a :class:`~annchain.fields.same_fields_as`).
     """
 
@@ -274,7 +293,7 @@ class BoundStep:
     outputs: dict[str, tuple[Any, Any]]
     overwrite_targets: frozenset[str] = frozenset()
     """The targets whose existing path is removed just before the step runs."""
-    whole: frozenset[str] = frozenset()
+    reads_whole: frozenset[str] = frozenset()
     """The inputs read whole."""
 
     @property
@@ -285,9 +304,13 @@ class BoundStep:
     def targets(self) -> dict[str, Path]:
         return {k: self.params[k] for k in self.step.targets if self.params[k] is not None}
 
-    def dropped(self, fields: same_fields_as) -> tuple[Field, ...]:
+    def selected(self, inp: str) -> tuple[Field, ...] | None:
+        """The fields of ``inp`` the step gets, for a handler's ``select``; ``None``: every field."""
+        return None if inp in self.reads_whole else self.reads[inp]
+
+    def dropped(self, spec: same_fields_as) -> tuple[Field, ...]:
         """The fields an output ``same_fields_as`` an input leaves out: those its ``drop`` parameter names."""
-        return () if fields.drop is None else tuple(self.params[fields.drop])
+        return () if spec.drop is None else tuple(self.params[spec.drop])
 
     def to_json(self) -> BoundStepJSON:
         fields = lambda fs: (
@@ -303,7 +326,7 @@ class BoundStep:
                 k: {"path": _plain(v), "overwrite": True} if k in self.overwrite_targets else _plain(v)
                 for k, v in self.params.items()
             },
-            "reads": {k: None if k in self.whole else _plain(v) for k, v in self.reads.items()},
+            "reads": {k: None if k in self.reads_whole else _plain(v) for k, v in self.reads.items()},
             "writes": {k: _plain(v) for k, v in self.writes.items()},
             "outputs": {k: {"type": type_of(cls).name, "fields": fields(fs)} for k, (cls, fs) in self.outputs.items()},
         }
@@ -366,11 +389,10 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
             by_param[k] = None if k in s.lists else []
             continue
         parsed = [fs.parse(f) for f in v] if k in s.lists else [fs.parse(v)]
-        member = [f[1:] if f[:1] == (EVERY_MEMBER,) else f for f in parsed]  # members are not named
-        if any(len(f) == 0 for f in member):
+        if any(len(f) == 0 for f in parsed):
             raise ValueError(f"{s.name}: {k} names [], which is no field; give None for every field")
         by_param[k] = parsed
-        params[k] = tuple(member) if k in s.lists else member[0]
+        params[k] = tuple(parsed) if k in s.lists else parsed[0]
     overwrite_targets = set()
     for k in s.targets:
         if params[k] is not None:
@@ -396,12 +418,12 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
         return tuple(dict.fromkeys(out))
 
     reads: dict[str, tuple[Field, ...]] = {}
-    whole = set()
+    reads_whole = set()
     for n, a in s.inputs.items():
         handler = type_of(a).handler
         read = resolve(s.reads.get(n, []), handler) if handler is not None else ()
         if read is None or handler is None or n in s.reads_all or n not in s.reads:
-            whole.add(n)
+            reads_whole.add(n)
         reads[n] = read or ()
     writes: dict[str, tuple[Field, ...]] = {}
     for n, e in s.writes.items():
@@ -414,7 +436,7 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
         else (cls, e if e is None else resolve(e, type_of(cls).handler))
         for o, (cls, e) in s.outputs.items()
     }
-    return BoundStep(s, params, reads, writes, new, frozenset(overwrite_targets), frozenset(whole))
+    return BoundStep(s, params, reads, writes, new, frozenset(overwrite_targets), frozenset(reads_whole))
 
 
 def get_step(name_or_step: str | Step) -> Step:
@@ -433,6 +455,12 @@ def get_step(name_or_step: str | Step) -> Step:
     return STEPS[name_or_step]
 
 
+def _member(annotation: Any) -> Any:
+    """``T`` of ``dict[str, T]``, an input of several objects; else ``None``."""
+    args = typing.get_args(annotation)
+    return args[1] if typing.get_origin(annotation) is dict and args[:1] == (str,) else None
+
+
 def installed_steps() -> list[str]:
     """The names of every registered step, the ``annchain.steps`` entry points loaded."""
     load_entry_points("annchain.steps")
@@ -440,9 +468,7 @@ def installed_steps() -> list[str]:
 
 
 def _plain(v: Any) -> Any:
-    """A parameter as YAML holds it: tuples as lists, paths as strings, every member of a collection as ``*``."""
-    if v is EVERY_MEMBER:
-        return "*"
+    """A parameter as YAML holds it: tuples as lists, paths as strings."""
     if isinstance(v, list | tuple):
         return [_plain(x) for x in v]
     if isinstance(v, dict):

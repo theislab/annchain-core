@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning][].
   known once the step runs is its class alone (`outputs={"adata": ad.AnnData}`). `[]` as a field is refused; every
   field is `None`, for a parameter annotated `list[Field] | None`, and a handler's `select` gets `None` for it.
   `Step.bind` shows a whole read as `null`.
+- A data input annotated `dict[str, T]` takes several objects of type `T`: a plan binds it to `{member: object}`, also
+  in YAML, and a direct call takes a dict. `CollectionHandler`, `*` and the `holds` handler hook are gone; nothing is
+  registered for a collection, and there is no list form. Errors name a member as `parts[plate1]`.
 - A plan with a step defined in `__main__` can be written; checking it elsewhere refuses a step it cannot find, and
   says how a step is found.
 - `validate_params` takes the parameters it names as keywords, as the step does (`def _check(out: Field)`), instead

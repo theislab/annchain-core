@@ -52,8 +52,8 @@ package’s, documented in its README.
 ### 3.1 Types
 
 - A type is registered with `register_type(cls, name=..., handler=...)`. `name` MUST be namespaced
-  (`anndata:anndata`); a class MUST NOT be registered under two names, nor a name for two classes (§5.1). `cls` may
-  be a generic alias such as `list[ad.AnnData]`. A subclass of a registered class is of that type.
+  (`anndata:anndata`); a class MUST NOT be registered under two names, nor a name for two classes (§5.1). A subclass
+  of a registered class is of that type.
 
 - `handler` is an object with the `FieldHandler` protocol (from `annchain.fields`):
   - `parse(f)`: a field from the type's notation, such as a JSON list; it raises on anything else;
@@ -63,8 +63,7 @@ package’s, documented in its README.
 
   A `ReadOnlyFieldHandler` has all but `put`. A step MUST NOT write to a type registered with one, such as a path type.
 
-  It MAY also define `holds(value)`, whether a value is of the type, for classes `isinstance` cannot check. The
-  protocol does no I/O: loading and writing are steps.
+  The protocol does no I/O: loading and writing are steps.
 
 - A **path type** is a subclass of `InputPaths` registered with a handler, such as `annchain-anndata`'s `AnnDataPaths`.
   Its `fields(paths)` lists the fields the files hold, each element saying how the field is stored, from metadata
@@ -85,14 +84,13 @@ package’s, documented in its README.
 - A field is a non-empty tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field, and
   MUST be refused when there is none. There is no field for the whole value: `[]` as a field MUST be refused, and
   "every field" is `None` (§4) or `reads_all`. A handler's `select(value, fields)` gets `None` for every field.
-  `Field`, `FieldHandler` and `CollectionHandler` are in `annchain.fields`.
-- **Collections** are registered explicitly:
-  `register_type(list[ad.AnnData], name="anndata:list", handler=CollectionHandler(list, ad.AnnData))`, and the same
-  for a `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member; a single
-  member cannot be addressed, and a write adds the field to every member. A field read of an empty collection MUST be
-  refused. A step on a collection gets the whole collection, and its field parameters as the members' fields, such as
-  `("obsm", "pca")`; the engine never runs a step once per member, and a step taking the member type refuses a
-  collection. An error about a missing field names the member.
+  `Field` and `FieldHandler` are in `annchain.fields`.
+- A data input annotated `dict[str, T]` is a **collection**: it takes several objects of type `T`, its **members**. A
+  plan binds it to `{member: object}`, such as `inputs: {parts: {plate1: p1, plate2: p2}}`; a direct call takes a
+  dict of values. The step gets a dict, member name to value. A field declared on a collection, such as
+  `[obsm, pca]`, is that field of every member, and a write adds it to every member; a single member cannot be
+  addressed. An error about a field names the member, `parts[plate1]`. `same_fields_as` MUST NOT name a
+  collection. Nothing is registered for a collection; there is no list form.
 
 ## 4. Storage
 

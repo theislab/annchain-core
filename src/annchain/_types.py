@@ -29,9 +29,7 @@ class RegisteredType:
     handler: ReadOnlyFieldHandler | None = None
 
     def holds(self, value: Any) -> bool:
-        """Whether ``value`` is of this type: checked by its fields if they can, else with ``isinstance``."""
-        if (holds := getattr(self.handler, "holds", None)) is not None:
-            return holds(value)
+        """Whether ``value`` is of this type, by ``isinstance``."""
         try:
             return isinstance(value, self.cls)
         except TypeError:  # an unregistered generic, such as list[int]: its container only

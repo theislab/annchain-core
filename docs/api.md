@@ -43,7 +43,6 @@
     same_fields_as
     FieldHandler
     ReadOnlyFieldHandler
-    CollectionHandler
 ```
 
 ### Field utilities

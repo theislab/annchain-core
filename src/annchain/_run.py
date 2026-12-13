@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from annchain._step import BoundStep
@@ -22,27 +23,60 @@ def _same(a: Any, b: Any) -> bool:
     return a is b or (type(a) is type(b) and callable(getattr(a, "equals", None)) and bool(a.equals(b)))
 
 
-def input_problems(
-    bound: BoundStep,
-    inp: str,
-    name: str,
-    have: Iterable[Field],
-    unlisted: Iterable[Field] = (),
-    everything: bool = False,
-) -> list[str]:
-    """What stops ``bound`` from taking ``have`` as its input ``inp``; the planner and the run both check this.
+@dataclass(frozen=True)
+class ExpectedFields:
+    """The fields an object is expected to hold, as far as the planner can tell before anything runs.
 
-    The planner passes ``unlisted``, prefixes whose fields are not known yet (``everything``: no field is known yet): a
-    read under one, or above one, is checked when the step runs.
+    ``present`` are there. Under a prefix in ``unknown_under``, what is there is seen only when the plan runs, such as
+    what a step reads of an object loaded by the plan; with ``all_unknown``, nothing is known of the object until then.
+    The run checks with ``present`` alone: every field it has.
+    """
+
+    present: frozenset[Field] = frozenset()
+    unknown_under: frozenset[Field] = frozenset()
+    all_unknown: bool = False
+
+    def select(self, fields: Iterable[Field] | None) -> ExpectedFields:
+        """What a handler's ``select(value, fields)`` would leave; ``None``: every field."""
+        if fields is None:
+            return self
+        fields = list(fields)
+        unknown = {f for f in fields if self.all_unknown or field_is_under_any(f, self.unknown_under)}
+        return ExpectedFields(
+            frozenset(f for f in self.present if field_is_under_any(f, fields)),
+            frozenset(unknown | {u for u in self.unknown_under if field_is_under_any(u, fields)}),
+        )
+
+    def drop(self, fields: Iterable[Field]) -> ExpectedFields:
+        """Without ``fields`` and the fields under them."""
+        fields = list(fields)
+        kept = lambda fs: frozenset(f for f in fs if not field_is_under_any(f, fields))
+        return ExpectedFields(kept(self.present), kept(self.unknown_under), self.all_unknown)
+
+    def __or__(self, other: ExpectedFields) -> ExpectedFields:
+        return ExpectedFields(
+            self.present | other.present,
+            self.unknown_under | other.unknown_under,
+            self.all_unknown or other.all_unknown,
+        )
+
+
+ALL_UNKNOWN = ExpectedFields(all_unknown=True)
+
+
+def input_problems(bound: BoundStep, inp: str, name: str, expected: ExpectedFields) -> list[str]:
+    """What stops ``bound`` from taking an object holding ``expected`` as its input ``inp``; planner and run both ask.
+
+    A read under or above a prefix of ``expected.unknown_under`` is left to the run.
     """
     reads, writes = bound.reads[inp], bound.writes.get(inp, ())
-    have, unlisted = list(have), list(unlisted)
+    have, unknown = expected.present, expected.unknown_under
     out = []
-    if not everything and (
+    if not expected.all_unknown and (
         lacking := [
             f
             for f in fields_not_provided(reads, have)
-            if not field_is_under_any(f, unlisted) and not any(field_is_under(u, f) for u in unlisted)
+            if not field_is_under_any(f, unknown) and not any(field_is_under(u, f) for u in unknown)
         ]
     ):
         out.append(f"reads {list(map(format_field, lacking))} of {name!r}, which no input or earlier step provides")
@@ -57,43 +91,59 @@ def fields_of(t: RegisteredType, value: Any) -> dict[Field, Any]:
 
 
 def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, OutputPath]) -> dict[str, Any]:
-    """Run ``bound`` on ``values`` (input -> value), writing to ``targets``; returns the new outputs."""
+    """Run ``bound`` on ``values`` (input -> value, a dict of members for an input of several), writing to ``targets``.
+
+    Returns the new outputs.
+    """
     s = bound.step
-    values = {n: coerce_paths(type_of(a), values[n]) for n, a in s.inputs.items()}
-    given: dict[str, Any] = {}
-    before: dict[str, dict[Field, Any]] = {}
+    # input -> member -> value; an input of one object is its one member, None
+    each = {
+        n: {
+            k: coerce_paths(type_of(a), v)
+            for k, v in (values[n].items() if n in s.collections else [(None, values[n])])
+        }
+        for n, a in s.inputs.items()
+    }
+    name = lambda n, k: n if k is None else f"{n}[{k}]"
     problems: list[str] = []
-    for n, annotation in s.inputs.items():
-        value, t = values[n], type_of(annotation)
-        if not t.holds(value):
-            raise TypeError(f"{bound.name}: input {n!r} takes {t.name}, got {type(value).__name__}")
-        problems += input_problems(bound, n, n, fields_of(t, value))
+    for n, members in each.items():
+        t = type_of(s.inputs[n])
+        for k, value in members.items():
+            if not t.holds(value):
+                raise TypeError(f"{bound.name}: input {name(n, k)!r} takes {t.name}, got {type(value).__name__}")
+            problems += input_problems(bound, n, name(n, k), ExpectedFields(frozenset(fields_of(t, value))))
     if problems:
         raise ValueError(f"{bound.name}: {'; '.join(problems)}")
-    for n, annotation in s.inputs.items():
-        value, handler = values[n], type_of(annotation).handler
-        given[n] = value if handler is None else handler.select(value, None if n in bound.whole else bound.reads[n])
-        if handler is not None:  # of files, their fields: a path type's select keeps every path
-            have = handler.fields(given[n])
-            before[n] = have if n in bound.whole else fields_under(have, bound.reads[n])
+    given: dict[str, dict[Any, Any]] = {}
+    before: dict[tuple[str, Any], dict[Field, Any]] = {}
+    for n, members in each.items():
+        handler = type_of(s.inputs[n]).handler
+        given[n] = {k: v if handler is None else handler.select(v, bound.selected(n)) for k, v in members.items()}
+        for k, g in given[n].items() if handler is not None else ():  # of files, their fields: select keeps every path
+            have = handler.fields(g)  # type: ignore[union-attr]
+            before[n, k] = have if n in bound.reads_whole else fields_under(have, bound.reads[n])
 
-    result = s.fn(*given.values(), **(bound.params | dict(targets)))
+    result = s.fn(*(g if n in s.collections else g[None] for n, g in given.items()), **(bound.params | dict(targets)))
 
-    added: dict[str, dict[Field, Any]] = {}
-    for n, old in before.items():
+    added: dict[tuple[str, Any], dict[Field, Any]] = {}
+    for (n, k), old in before.items():
         if is_paths(s.inputs[n]):  # files are not changed in place
             continue
-        now = type_of(s.inputs[n]).handler.fields(given[n])  # type: ignore[union-attr]
+        now = type_of(s.inputs[n]).handler.fields(given[n][k])  # type: ignore[union-attr]
         writes = bound.writes.get(n, ())
         if removed := sorted(map(format_field, old.keys() - now.keys())):
-            raise ValueError(f"{bound.name} removed {removed} of {n!r}, which it read; a step only adds fields")
+            raise ValueError(
+                f"{bound.name} removed {removed} of {name(n, k)!r}, which it read; a step only adds fields"
+            )
         extra = sorted(map(format_field, fields_under_none(now.keys() - old.keys(), writes)))
         absent = sorted(map(format_field, fields_not_provided(writes, now)))
         if extra or absent:
-            raise ValueError(f"{bound.name}: wrote undeclared {extra}, did not write {absent}")
+            raise ValueError(f"{bound.name}: wrote undeclared {extra}, did not write {absent} of {name(n, k)!r}")
         if replaced := sorted(format_field(f) for f in old if not _same(now[f], old[f])):
-            raise ValueError(f"{bound.name} replaced {replaced} of {n!r}, which it read; a step only adds fields")
-        added[n] = {f: now[f] for f in now.keys() - old.keys()}
+            raise ValueError(
+                f"{bound.name} replaced {replaced} of {name(n, k)!r}, which it read; a step only adds fields"
+            )
+        added[n, k] = {f: now[f] for f in now.keys() - old.keys()}
 
     names = list(bound.outputs)
     if not names and result is not None:
@@ -109,7 +159,7 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
         if t.handler is not None:
             if isinstance(fields, same_fields_as):
                 drop = bound.dropped(fields)
-                want = {f for f in before[fields.name] if not field_is_under_any(f, drop)}
+                want = {f for f in before[fields.name, None] if not field_is_under_any(f, drop)}
                 undeclared, lacking = have.keys() - want, want - have.keys()
             elif fields is None:  # known once the step runs
                 undeclared, lacking = set(), set()
@@ -120,7 +170,7 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
                     f"{bound.name}: output {o!r} has {sorted(map(format_field, undeclared))} undeclared, "
                     f"lacks {sorted(map(format_field, lacking))}"
                 )
-    for n, fields in added.items():
+    for (n, k), fields in added.items():
         for f, element in fields.items():
-            type_of(s.inputs[n]).handler.put(values[n], f, element)  # type: ignore[union-attr]
+            type_of(s.inputs[n]).handler.put(each[n][k], f, element)  # type: ignore[union-attr]
     return new

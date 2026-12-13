@@ -5,7 +5,7 @@ import json
 import numpy as np
 
 from annchain import InputPaths, OutputPath, register_type, step
-from annchain.fields import CollectionHandler, Field, same_fields_as
+from annchain.fields import Field, same_fields_as
 from annchain.fields.utils import field_is_under_any
 
 
@@ -36,8 +36,6 @@ class BagFieldHandler:
 
 
 register_type(Bag, name="tests:bag", handler=BagFieldHandler())
-register_type(list[Bag], name="tests:bags", handler=CollectionHandler(list, Bag))
-register_type(dict[str, Bag], name="tests:bag-dict", handler=CollectionHandler(dict, Bag))
 
 
 @step(
