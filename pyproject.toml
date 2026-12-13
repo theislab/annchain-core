@@ -24,8 +24,6 @@ classifiers = [
 ]
 dynamic = [ "version" ]
 dependencies = [
-  "fast-array-utils>=1.5.1",
-  "numpy",
   "pyyaml",
   # for debug logging (referenced from the issue template)
   "session-info2",
@@ -43,6 +41,7 @@ dev = [
 test = [
   "anndata",
   "coverage>=7.10",
+  "numpy",
   "pandas",
   "pytest",
   "scipy",

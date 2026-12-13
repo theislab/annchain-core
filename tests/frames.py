@@ -1,7 +1,7 @@
 """A worked example of a type: pandas DataFrames, whose fields are columns, with a load, a write and a step.
 
 Frames are stored in zarr as anndata writes them, so a store's columns are in its metadata. Only the public API:
-``register_type`` with a field handler, for frames and for their stores, ``step`` and ``implementation``, and
+``register_type`` with a field handler, for frames and for their stores, ``step``, and
 ``OutputPath`` for the write. The docs show this file.
 """
 
@@ -12,7 +12,7 @@ import anndata as ad
 import pandas as pd
 import zarr
 
-from annchain import InputPaths, OutputPath, implementation, register_type, step
+from annchain import InputPaths, OutputPath, register_type, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
@@ -64,36 +64,24 @@ register_type(FramePaths, name="example:frame-paths", handler=FramePathsFieldHan
 
 @step(
     "example:read_frame",
-    default="anndata",
     reads={"source": ["fields"]},
     outputs={"frame": (pd.DataFrame, same_fields_as("source"))},
 )
 def read_frame(source: FramePaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of a stored frame."""
-
-
-@implementation(read_frame, name="anndata", accepts={}, produces={})
-def _read_frame(source, *, fields):
     g = zarr.open_group(source.path, mode="r")
     columns = [c for c in _columns(g) if ALL_FIELDS in fields or (c,) in fields]
-    return pd.DataFrame({c: ad.io.read_elem(g[c]) for c in columns}, index=ad.io.read_elem(g[g.attrs["_index"]]))
+    index = cast("pd.Index", ad.io.read_elem(g[cast("str", g.attrs["_index"])]))
+    return pd.DataFrame({c: ad.io.read_elem(g[c]) for c in columns}, index=index)
 
 
-@step("example:add_ratio", default="pandas", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
+@step("example:add_ratio", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
 def add_ratio(frame: pd.DataFrame, *, num: Field, den: Field, out: Field):
     """``num / den``, as column ``out``."""
-
-
-@implementation(add_ratio, name="pandas", accepts={}, produces={})
-def _add_ratio(frame, *, num, den, out):
     frame[out[0]] = frame[num[0]] / frame[den[0]]
 
 
-@step("example:write_frame", default="anndata", reads={"frame": ["fields"]})
+@step("example:write_frame", reads={"frame": ["fields"]})
 def write_frame(frame: pd.DataFrame, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of ``frame`` as a zarr store."""
-
-
-@implementation(write_frame, name="anndata", accepts={}, produces={})
-def _write_frame(frame, *, target, fields):
     ad.io.write_elem(zarr.open_group(target.path, mode="w-"), "/", frame)  # "w-": fails if the path exists

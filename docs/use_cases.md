@@ -42,9 +42,12 @@ in Python:
 from annchain import InputPaths, Plan
 from annchain_anndata import load
 
-X = ["layers", None]
 plates = {
-    p: load(InputPaths([f"plates/{p}.zarr", f"prep/{p}.labels.zarr"]), fields=[X, ["obs", "is_fit"]], lazy=[X])
+    p: load(
+        InputPaths([f"plates/{p}.zarr", f"prep/{p}.labels.zarr"]),
+        fields=[["layers", None], ["obs", "is_fit"]],
+        lazy=[["layers", None]],
+    )
     for p in ["plate1", "plate2"]
 }
 Plan(
@@ -54,7 +57,7 @@ Plan(
         {
             "step": "anndata:add_pca",
             "inputs": {"adata": "adata"},
-            "use": X,
+            "use": ["layers", None],
             "mask_obs": ["obs", "is_fit"],
             "out": ["obsm", "pca"],
             "n_comps": 5,

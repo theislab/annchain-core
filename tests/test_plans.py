@@ -10,7 +10,6 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-import scipy.sparse as sp
 import toy
 from toy import Bag
 
@@ -21,7 +20,6 @@ from annchain import (
     Plan,
     PlanError,
     PlanStep,
-    implementation,
     register_type,
     step,
 )
@@ -83,33 +81,8 @@ def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
     assert not (tmp_path / "twice.json").exists()
 
 
-@step("tests:wants_csr", default="x", reads={"bag": [["a"]]})
-def wants_csr(bag: Bag):
-    """Reads ``a`` as CSR."""
-
-
-implementation(wants_csr, name="x", accepts={"bag": {("a",): "annchain:scipy-csr"}}, produces={})(lambda bag: None)
-
-
-def test_an_implementation_may_produce_the_forms_it_is_given(bag):
-    @step("tests:copy_a", default="x", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
-    def copy_a(bag: Bag): ...
-
-    as_given = lambda p, inputs: {"copy": {f: forms for f, forms in inputs["bag"].items() if forms is not None}}
-    implementation(copy_a, name="x", accepts={}, produces=as_given)(lambda bag: Bag({("a",): sp.csr_matrix(bag["a",])}))
-    copy, read = {"step": copy_a, "inputs": {"bag": "bag"}}, {"step": wants_csr, "inputs": {"bag": "copy"}}
-    with pytest.raises(PlanError, match=r"'copy'\[a\] is annchain:numpy, expected \('annchain:scipy-csr',\)"):
-        Plan({"bag": bag}, [copy, read]).check()
-    with pytest.raises(TypeError, match=r"copy\[a\] is annchain:scipy-csr, expected \('annchain:numpy',\)"):
-        copy_a(bag)  # given numpy, it makes a csr
-
-
-@step("tests:fail", default="x", reads={"bag": [["a"]]})
-def fail(bag: Bag): ...
-
-
-@implementation(fail, name="x", accepts={}, produces={})
-def _fail(bag):
+@step("tests:fail", reads={"bag": [["a"]]})
+def fail(bag: Bag):
     raise RuntimeError("boom")
 
 
@@ -124,13 +97,9 @@ def test_a_target_left_by_a_failed_run_is_refused(stored, tmp_path):
         plan.run()
 
 
-@step("tests:squat", default="py")
+@step("tests:squat")
 def squat(*, path: str):
     """Writes ``path`` without declaring it a target."""
-
-
-@implementation(squat, name="py", accepts={}, produces={})
-def _squat(*, path):
     Path(path).write_text("theirs")
 
 
@@ -157,13 +126,9 @@ def test_an_overwrite_target_is_replaced_when_its_step_runs(stored, tmp_path):
     assert read(target) == {"a": [1.0, 2.0, 3.0]}
 
 
-@step("tests:write_dirs", default="py")
+@step("tests:write_dirs")
 def write_dirs(*, target: OutputPath, other: OutputPath | None = None):
     """A folder at ``target``, and at ``other`` if given."""
-
-
-@implementation(write_dirs, name="py", accepts={}, produces={})
-def _write_dirs(*, target, other):
     for t in (target, other):
         if t is not None:
             t.path.mkdir()
@@ -214,10 +179,9 @@ def test_a_target_mapping_is_a_path_and_overwrite(target, match, tmp_path):
 
 
 def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
-    @step("tests:lazy_writer", default="x")
+    @step("tests:lazy_writer")
     def lazy_writer(bag: Bag, *, target: OutputPath): ...
 
-    implementation(lazy_writer, name="x", accepts={}, produces={})(lambda bag, *, target: None)
     with pytest.raises(ValueError, match="nothing was written"):
         lazy_writer(bag, target=tmp_path / "x.json")
 
@@ -263,9 +227,7 @@ def chain(stored, tmp_path):
 def test_a_chain_links_plans_by_paths(stored, tmp_path):
     c = chain(stored, tmp_path)
     shown = c.check()
-    assert [(d["step"], d["impl"]) for d in shown["use"]] == [("tests:load", "json"), ("tests:double", "numpy")] + [
-        ("tests:save", "json")
-    ]
+    assert [d["step"] for d in shown["use"]] == ["tests:load", "tests:double", "tests:save"]
     assert shown["use"][1]["reads"] == {"bag": [["b"]]} and c.check(only="prep") == {"prep": c.plans["prep"].check()}
     with pytest.raises(PlanError, match="b.json'] do not exist"):
         c.check(only="use")
@@ -280,53 +242,36 @@ def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
         c.check()
 
 
-def test_a_same_as_output_has_the_forms_its_implementation_produces(bag):
-    reader = {"step": wants_csr, "inputs": {"bag": "copy"}}
-    Plan({"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, reader]).check()  # a copy may be in any form
-    with pytest.raises(PlanError, match="expected"):
-        Plan({"copy": bag}, [reader]).check()
-
-
 def test_a_step_taking_the_whole_value_keeps_what_earlier_steps_added(bag):
-    @step("tests:whole", default="x")
+    @step("tests:whole")
     def whole(d: dict): ...
 
-    implementation(whole, name="x", accepts={}, produces={})(lambda d: None)
     Plan(
         {"bag": bag}, [double_step(["a"], ["b"]), {"step": whole, "inputs": {"d": "bag"}}, double_step(["b"], ["c"])]
     ).check()
 
 
-@step("tests:either", default="int", outputs={"x": Bag | int})
-def either(bag: Bag):
-    """3, or with ``impl="bag"`` an empty bag."""
+@step("tests:either", outputs={"x": Bag | int})
+def either(bag: Bag, *, empty_bag: bool = False):
+    """3, or an empty bag."""
+    return Bag() if empty_bag else 3
 
 
-implementation(either, name="int", accepts={}, produces={})(lambda bag: 3)
-implementation(either, name="bag", accepts={}, produces={})(lambda bag: Bag())
-
-
-def _unsure(p, inputs):
-    raise ValueError("cannot say what it makes")
-
-
-implementation(either, name="unsure", accepts={}, produces=_unsure)(lambda bag: 3)
-
-
-@step("tests:takes_int", default="x", outputs={"got": int})
+@step("tests:takes_int", outputs={"got": int})
 def takes_int(n: int):
     """``n`` back."""
+    return n
 
 
-implementation(takes_int, name="x", accepts={}, produces={})(lambda n: n)
-
-
-def either_then_int(impl):
-    return [{"step": either, "inputs": {"bag": "bag"}, "impl": impl}, {"step": takes_int, "inputs": {"n": "x"}}]
+def either_then_int(empty_bag=False):
+    return [
+        {"step": either, "inputs": {"bag": "bag"}, "empty_bag": empty_bag},
+        {"step": takes_int, "inputs": {"n": "x"}},
+    ]
 
 
 def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
-    assert Plan({"bag": bag}, either_then_int("int")).run() == {"got": 3}
+    assert Plan({"bag": bag}, either_then_int()).run() == {"got": 3}
 
 
 def test_cli_target_keeps_overwrite(tmp_path, monkeypatch):
@@ -351,7 +296,7 @@ def test_cli_runs_one_plan_with_staged_paths(stored, tmp_path, monkeypatch, caps
     main(["list"])
     main(["bind", "tests:double", "--set", "src=[a]", "--set", "out=[b]"])
     shown = capsys.readouterr().out
-    assert '"plan": "prep", "step": "tests:load/json"' in shown  # check: what each step reads and writes
+    assert '"plan": "prep", "step": "tests:load"' in shown  # check: what each step reads and writes
     assert "\ntests:double\n" in shown and '"step": "tests:double"' in shown  # list, then bind
     main(["chain", "-f", str(f), "--plan", "prep", "--target", "b.json=staged.json"])
     assert read(tmp_path / "staged.json") == {"b": [2.0, 4.0, 6.0]}
@@ -384,15 +329,12 @@ def test_a_plugin_from_an_entry_point_in_its_own_process(stored, tmp_path):
     )
     (plugin / "ext_steps.py").write_text("""\
 import numpy as np
-from annchain import implementation, step
+from annchain import step
 from toy import Bag
 
-@step("ext:sum", default="numpy", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
+@step("ext:sum", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
 def total(bag: Bag):
     "The sum of a."
-
-@implementation(total, name="numpy", accepts={"bag": "annchain:numpy"}, produces={"bag": "annchain:numpy"})
-def _(bag):
     bag["s",] = np.asarray([bag["a",].sum()])
 """)
     steps = [load_step(), {"step": "ext:sum", "inputs": {"bag": "bag"}}, save_step("s.json", [["s"]])]
@@ -420,11 +362,8 @@ def test_a_target_may_be_given_as_a_target(bag, tmp_path):
 
 
 def test_an_optional_output_path_is_written_when_given(bag, tmp_path):
-    @step("tests:maybe_save", default="json", reads={"bag": ["fields"]})
-    def maybe_save(bag: Bag, *, fields: list[Field] | None = None, report: OutputPath | None = None): ...
-
-    @implementation(maybe_save, name="json", accepts={}, produces={})
-    def _(bag, *, fields, report):
+    @step("tests:maybe_save", reads={"bag": ["fields"]})
+    def maybe_save(bag: Bag, *, fields: list[Field] | None = None, report: OutputPath | None = None):
         if report is not None:
             with report.path.open("x") as f:
                 json.dump(sorted("/".join(k) for k in bag), f)
@@ -434,13 +373,9 @@ def test_an_optional_output_path_is_written_when_given(bag, tmp_path):
     maybe_save(bag)  # neither given: reads the whole bag, writes nothing
 
 
-@step("tests:shout", default="py", outputs={"loud": str})
+@step("tests:shout", outputs={"loud": str})
 def shout(word: str):
     """``word`` in capitals."""
-
-
-@implementation(shout, name="py", accepts={}, produces={})
-def _shout(word):
     return word.upper()
 
 
@@ -449,22 +384,10 @@ def test_a_string_in_python_is_a_value(stored):
     assert Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}]).run()["loud"] == "WORLD"
 
 
-@step("tests:take_whole", default="py", outputs={"n": int})
-def take_whole(thing: object):
-    """1, for any value."""
-
-
-@implementation(take_whole, name="py", accepts={"thing": "annchain:numpy"}, produces={})
-def _take_whole(thing):
-    return 1
-
-
-@step("tests:load_unseen", default="json", outputs={"bag": (Bag, [ALL_FIELDS])})
+@step("tests:load_unseen", outputs={"bag": (Bag, [ALL_FIELDS])})
 def load_unseen(source: InputPaths):
     """A bag from a JSON file; its fields are known only once it is read."""
-
-
-implementation(load_unseen, name="json", accepts={}, produces={})(lambda source: toy._load(source, fields=[ALL_FIELDS]))
+    return toy.load.fn(source, fields=[ALL_FIELDS])
 
 
 def test_what_the_planner_cannot_see_is_checked_when_the_step_runs(stored):
@@ -476,29 +399,6 @@ def test_what_the_planner_cannot_see_is_checked_when_the_step_runs(stored):
         plan.run()
 
 
-def test_a_load_is_told_how_its_files_hold_each_field_not_their_forms(stored):
-    told = []
-    implementation(toy.load, name="told", accepts={}, produces=lambda p, inputs: told.append(inputs["source"]) or {})(
-        toy._load
-    )
-    Plan({"raw": InputPaths(stored)}, [load_step(impl="told")]).run()
-    assert told == [{("a",): [1.0, 2.0, 3.0], ("m", "x"): [1.0, 1.0, 1.0]}] * 2  # the planner's, then the run's
-    implementation(toy.load, name="picky", accepts={"source": "annchain:numpy"}, produces={})(toy._load)
-    with pytest.raises(PlanError, match=r"accepts 'source', paths, which have no forms"):
-        Plan({"raw": InputPaths(stored)}, [load_step(impl="picky")]).check()
-
-
-def test_a_produces_callable_is_not_called_while_its_input_fields_are_unknown(stored, tmp_path):
-    by_key = lambda p, inputs: {"bag": {(f[0],): "annchain:numpy" for f in inputs["source"]}}
-    implementation(toy.load, name="by_key", accepts={}, produces=by_key)(toy._load)
-    first = Plan(
-        {"raw": InputPaths(stored)},
-        [{"step": load_unseen, "inputs": {"source": "raw"}}, save_step(out := tmp_path / "out.json", [ALL_FIELDS])],
-    )
-    later = Plan({"saved": InputPaths(out)}, [load_step("saved", impl="by_key")])
-    Chain({"first": first, "later": later}).check()  # the fields of out.json are known once first has run
-
-
 def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, monkeypatch):
     monkeypatch.chdir(stored.parent)
     plan = Plan({"raw": InputPaths("in.json")}, [load_step(), save_step("o.json", [["a"]])])
@@ -508,13 +408,9 @@ def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, 
     assert read(stored.parent / "o.json") == {"a": [1.0, 2.0, 3.0]}
 
 
-@step("tests:copy_read", default="py", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
+@step("tests:copy_read", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
 def copy_read(bag: Bag):
     """A new bag of the fields read: ``a``."""
-
-
-@implementation(copy_read, name="py", accepts={}, produces={})
-def _copy_read(bag):
     return Bag(bag)
 
 
@@ -554,12 +450,9 @@ def test_the_cli_says_what_is_wrong(argv, message, stored, tmp_path):
         main([a.format(**files) for a in argv])
 
 
-def test_a_field_written_in_unknown_forms_is_checked_when_its_reader_runs(bag):
-    @step("tests:unsaid", default="x", reads={"bag": [["a"]]}, writes={"bag": [["b"]]})
-    def unsaid(bag: Bag): ...
-
-    @implementation(unsaid, name="x", accepts={}, produces={})  # the forms of [b] are left out
-    def _(bag):
+def test_a_field_an_earlier_step_writes_may_be_read(bag):
+    @step("tests:unsaid", reads={"bag": [["a"]]}, writes={"bag": [["b"]]})
+    def unsaid(bag: Bag):
         bag["b",] = bag["a",] * 2
 
     Plan({"bag": bag}, [{"step": unsaid, "inputs": {"bag": "bag"}}, double_step(["b"], ["c"])]).check()
@@ -600,8 +493,8 @@ def test_a_load_of_an_existing_and_a_pending_path_sees_both(stored, tmp_path):
 
 
 def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag, stored):
-    def positive(p):
-        assert p["n"] > 0, "n must be positive"
+    def positive(n):
+        assert n > 0, "n must be positive"
 
     class BrokenPaths(InputPaths):
         pass
@@ -612,16 +505,13 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
 
     register_type(BrokenPaths, name="tests:broken-paths", handler=BrokenFieldHandler())
 
-    @step("tests:checked", default="x", reads={"bag": [["a"]]}, validate_params=positive)
+    @step("tests:checked", reads={"bag": [["a"]]}, validate_params=positive)
     def checked(bag: Bag, *, n: int): ...
 
-    @step(
-        "tests:load_broken", default="x", reads={"source": ["fields"]}, outputs={"bag": (Bag, same_fields_as("source"))}
-    )
-    def load_broken(source: BrokenPaths, *, fields: list[Field] = [ALL_FIELDS]): ...  # noqa: B006
+    @step("tests:load_broken", reads={"source": ["fields"]}, outputs={"bag": (Bag, same_fields_as("source"))})
+    def load_broken(source: BrokenPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+        return Bag()
 
-    implementation(checked, name="x", accepts={}, produces={})(lambda bag, *, n: None)
-    implementation(load_broken, name="x", accepts={}, produces={})(lambda source, *, fields: Bag())
     steps = [
         {"step": checked, "inputs": {"bag": "bag"}, "n": -1},
         {"step": load_broken, "inputs": {"source": "raw"}, "outputs": {"bag": "loaded"}},
@@ -631,31 +521,27 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
         Plan({"bag": bag, "raw": InputPaths(stored)}, steps).check()
     assert re.findall(r"^step \d \(.*?\)", str(e.value), re.MULTILINE) == [
         "step 1 (tests:checked)",
-        "step 2 (tests:load_broken/x)",
-        "step 3 (tests:checked/x)",
+        "step 2 (tests:load_broken)",
+        "step 3 (tests:checked)",
     ]
     assert "n must be positive" in str(e.value) and "cannot read the header" in str(e.value)
 
 
-@pytest.mark.parametrize("what", ["step", "implementation"])
-def test_a_plan_file_refuses_code_defined_in_main(what, bag, tmp_path, monkeypatch):
-    @step("tests:main_only", default="x", reads={"bag": [["a"]]})
+def test_a_plan_file_refuses_code_defined_in_main(bag, tmp_path, monkeypatch):
+    @step("tests:main_only", reads={"bag": [["a"]]})
     def main_only(bag: Bag): ...
 
-    def impl(bag): ...
-
-    implementation(main_only, name="x", accepts={}, produces={})(impl)
-    monkeypatch.setattr(main_only.fn if what == "step" else impl, "__module__", "__main__")
+    monkeypatch.setattr(main_only.fn, "__module__", "__main__")
     plan = Plan({"raw": InputPaths(tmp_path / "in.json")}, [{"step": main_only, "inputs": {"bag": "raw"}}])
-    with pytest.raises(ValueError, match=rf"{what} .* is defined in __main__"):
+    with pytest.raises(ValueError, match=r"step 'tests:main_only' is defined in __main__"):
         plan.to_yaml(tmp_path / "plan.yml")
 
 
-def test_a_written_plan_names_every_implementation_and_parameter(stored, tmp_path):
+def test_a_written_plan_names_every_parameter(stored, tmp_path):
     plan = Plan({"raw": InputPaths(stored)}, [load_step(), double_step(["a"], ["b"])])
     assert plan.to_dict()["steps"] == [
-        {"step": "tests:load", "inputs": {"source": "raw"}, "impl": "json", "fields": [[]]},
-        {"step": "tests:double", "inputs": {"bag": "bag"}, "impl": "numpy", "src": ["a"], "out": ["b"]},
+        {"step": "tests:load", "inputs": {"source": "raw"}, "fields": [[]]},
+        {"step": "tests:double", "inputs": {"bag": "bag"}, "src": ["a"], "out": ["b"]},
     ]
     plain = Plan({"n": 3}, [{"step": options, "inputs": {"bag": "n"}, "rename": {"a": "b"}, "k": np.int64(2)}])
     written = plain.steps[0].to_dict()  # a mapping and a numpy number, as YAML holds them
@@ -666,18 +552,15 @@ def test_a_written_plan_names_every_implementation_and_parameter(stored, tmp_pat
 def test_a_plan_returns_what_its_last_step_makes_and_frees_each_object_after_its_last_reader():
     made = []
 
-    @step("tests:make_bag", default="x", outputs={"bag": (Bag, [ALL_FIELDS])})
-    def make_bag(): ...
-
-    @step("tests:alive", default="x", outputs={"n": int})
-    def alive(copy: Bag): ...
-
-    def make():
+    @step("tests:make_bag", outputs={"bag": (Bag, [ALL_FIELDS])})
+    def make_bag():
         made.append(weakref.ref(b := Bag({("a",): np.ones(2)})))
         return b
 
-    implementation(make_bag, name="x", accepts={}, produces={})(make)
-    implementation(alive, name="x", accepts={}, produces={})(lambda copy: sum(r() is not None for r in made))
+    @step("tests:alive", outputs={"n": int})
+    def alive(copy: Bag):
+        return sum(r() is not None for r in made)
+
     steps = [
         {"step": make_bag},
         {"step": copy_read, "inputs": {"bag": "bag"}},
@@ -686,44 +569,31 @@ def test_a_plan_returns_what_its_last_step_makes_and_frees_each_object_after_its
     assert Plan({}, steps).run() == {"n": 0}  # the last step's outputs; bag is gone once copied
 
 
-@step("tests:pair", default="x")
+@step("tests:pair")
 def pair(a: Bag, b: Bag):
     """Takes two bags."""
 
 
-implementation(pair, name="x", accepts={}, produces={})(lambda a, b: None)
-
-
-@step("tests:two_out", default="x", outputs={"x": int, "y": int})
+@step("tests:two_out", outputs={"x": int, "y": int})
 def two_out(bag: Bag):
     """Two numbers."""
+    return {"x": 1, "y": 2}
 
 
-implementation(two_out, name="x", accepts={}, produces={})(lambda bag: {"x": 1, "y": 2})
-
-
-@step("tests:count", default="x", outputs={"n": int})
+@step("tests:count", outputs={"n": int})
 def count(xs: list[int]):
     """How many."""
+    return len(xs)
 
 
-implementation(count, name="x", accepts={}, produces={})(lambda xs: len(xs))
-
-
-@step("tests:odd_default", default="x")
+@step("tests:odd_default")
 def odd_default(bag: Bag, *, how: object = object()):
     """A default no plan file can hold."""
 
 
-implementation(odd_default, name="x", accepts={}, produces={})(lambda bag, *, how: None)
-
-
-@step("tests:options", default="x")
+@step("tests:options")
 def options(bag: object, *, rename: dict | None = None, k: int = 0):
     """Takes a mapping and a number."""
-
-
-implementation(options, name="x", accepts={}, produces={})(lambda bag, *, rename, k: None)
 
 
 def write(path, text):
@@ -732,14 +602,6 @@ def write(path, text):
 
 
 REFUSED = {
-    "a load's forms against a reader": (
-        lambda e: Plan({"raw": InputPaths(e.stored)}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}]),
-        r"'bag'\[a\] is annchain:numpy, expected \('annchain:scipy-csr',\)",
-    ),
-    "a fielded value taken whole": (
-        lambda e: Plan({"b": e.bag}, [{"step": take_whole, "inputs": {"thing": "b"}}]),
-        r"'b' is Bag, expected \('annchain:numpy',\)",
-    ),
     "a copy has only the fields read": (
         lambda e: Plan(
             {"bag": e.bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, save_step("o", [["m", "x"]], "copy")]
@@ -784,9 +646,9 @@ REFUSED = {
         lambda e: Plan({"xs": "s"}, [{"step": count, "inputs": {"xs": "xs"}}]),
         r"'xs' is of type str; the step takes list",
     ),
-    "a produces function that raises": (
-        lambda e: Plan({"bag": e.bag}, either_then_int("unsure")),
-        "cannot say what it",
+    "a read no input or earlier step provides": (
+        lambda e: Plan({"bag": e.bag}, [double_step(["zz"], ["b"])]),
+        r"step 1 \(tests:double\): reads \['\[zz\]'\] of 'bag', which no input or earlier step provides",
     ),
     "an unknown plan": (lambda e: Chain({}), r"no plan 'x'", {"only": "x"}),
 }
@@ -810,7 +672,7 @@ FAILS = {
         r"is of type str; the step takes tests:bag-paths; give a path as InputPaths",
     ),
     "a value of the wrong class at run time": (
-        lambda e: Plan({"bag": e.bag}, either_then_int("bag")).run(),
+        lambda e: Plan({"bag": e.bag}, either_then_int(empty_bag=True)).run(),
         TypeError,
         r"input 'n' takes int, got Bag",
     ),

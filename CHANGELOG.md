@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning][].
 [keep a changelog]: https://keepachangelog.com/
 [semantic versioning]: https://semver.org/
 
+## [Unreleased]
+
+### Changed
+
+- `validate_params` takes the parameters it names as keywords, as the step does (`def _check(out: Field)`), instead
+  of one dict; a name that is not a parameter is refused when the step is declared.
+- A `list[Field]` parameter that is `None` names every field (`[]` names none).
+- `same_fields_as(input, drop=param)`: a new output of the fields read, without those a `list[Field]` parameter names.
+- A step's body is the code that runs: `@annchain.step` no longer takes `default=`, and a step has no named
+  implementations. `Step.bind(params)`, `BoundStepJSON`, plan files and `annchain bind` / `check` have no `impl`.
+- The planner checks fields and parameters only. A step that takes only some representations of a field (in memory,
+  lazy, backed) checks them at the start of its body. Field checks are unchanged.
+- The core no longer depends on numpy or fast-array-utils.
+
+### Removed
+
+- Forms: `register_form`, the built-in `annchain:*` forms, and the planner's tracking of forms from step to step.
+- `@annchain.implementation`, `accepts` and `produces`. The typed implementations guide is now `docs/checks.md`.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

@@ -4,13 +4,7 @@ import json
 
 import numpy as np
 
-from annchain import (
-    InputPaths,
-    OutputPath,
-    implementation,
-    register_type,
-    step,
-)
+from annchain import InputPaths, OutputPath, register_type, step
 from annchain.fields import ALL_FIELDS, CollectionHandler, Field, same_fields_as
 from annchain.fields.utils import field_is_under_any
 
@@ -46,15 +40,13 @@ register_type(list[Bag], name="tests:bags", handler=CollectionHandler(list, Bag)
 register_type(dict[str, Bag], name="tests:bag-dict", handler=CollectionHandler(dict, Bag))
 
 
-@step("tests:double", default="numpy", reads={"bag": ["src"]}, writes={"bag": ["out"]})
+@step(
+    "tests:double",
+    reads={"bag": ["src"]},
+    writes={"bag": ["out"]},
+)
 def double(bag: Bag, *, src, out):
     """``src`` times two, into ``out``."""
-
-
-@implementation(
-    double, name="numpy", accepts={"bag": {"src": "annchain:numpy"}}, produces={"bag": {"out": "annchain:numpy"}}
-)
-def _double(bag, *, src, out):
     bag[out] = bag[src] * 2
 
 
@@ -79,26 +71,17 @@ register_type(BagPaths, name="tests:bag-paths", handler=BagPathsFieldHandler())
 
 @step(
     "tests:load",
-    default="json",
     reads={"source": ["fields"]},
     outputs={"bag": (Bag, same_fields_as("source"))},
 )
 def load(source: BagPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """A bag from JSON files, ``fields`` of them."""
-
-
-@implementation(load, name="json", accepts={}, produces={"bag": {ALL_FIELDS: "annchain:numpy"}})
-def _load(source, *, fields):
     d = BagPathsFieldHandler().fields(source)
     return Bag({k: np.asarray(v) for k, v in d.items() if field_is_under_any(k, fields)})
 
 
-@step("tests:save", default="json", reads={"bag": ["fields"]})
+@step("tests:save", reads={"bag": ["fields"]})
 def save(bag: Bag, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
     """``fields`` of ``bag`` as a JSON file."""
-
-
-@implementation(save, name="json", accepts={}, produces={})
-def _save(bag, *, target, fields):
     with target.path.open("x") as f:  # "x": fails if the path exists
         json.dump({"/".join(k): v.tolist() for k, v in bag.items()}, f)

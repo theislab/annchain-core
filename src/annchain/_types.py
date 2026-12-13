@@ -1,26 +1,20 @@
-"""Types and forms.
+"""Types.
 
 A *type* is a Python class. :func:`register_type` names one and, for a type made of fields, gives the
 :class:`~annchain.fields.FieldHandler` that lists, selects and adds them, or a
 :class:`~annchain.fields.ReadOnlyFieldHandler` that does not add them. Any other class is *opaque*: a step gets the value
 whole. Fields are in :mod:`annchain.fields`.
-
-A *form* is a namespaced ID with a predicate, such as ``annchain:scipy-csr``: what an implementation accepts and
-produces for a field, checked on the value without loading it.
 """
 
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from importlib.metadata import entry_points
 from pathlib import Path
 from types import UnionType
 from typing import TYPE_CHECKING, Any
-
-import numpy as np
-from fast_array_utils import types as fau
 
 if TYPE_CHECKING:
     from annchain.fields import ReadOnlyFieldHandler
@@ -84,24 +78,6 @@ def type_of(annotation: Any) -> RegisteredType:
     return RegisteredType(annotation, getattr(annotation, "__qualname__", repr(annotation)))
 
 
-FORMS: dict[str, Callable[[Any], bool]] = {}
-
-
-def register_form(name: str, predicate: Callable[[Any], bool]) -> str:
-    """Register form ``name`` and its predicate, which must not load data."""
-    if ":" not in name:
-        raise ValueError("use a namespaced form ID, such as 'example:sorted-runs-v1'")
-    if name in FORMS:
-        raise ValueError(f"form {name!r} is already registered by {FORMS[name].__module__}")
-    FORMS[name] = predicate
-    return name
-
-
-def forms_of(value: Any) -> tuple[str, ...]:
-    """Every registered form ``value`` matches; with none, its type's name, which no step accepts (IDs have a ``:``)."""
-    return tuple(name for name, m in FORMS.items() if m(value)) or (type(value).__name__,)
-
-
 @dataclass(frozen=True)
 class InputPaths:
     """Paths bound to a step input; the step opens them. One path, or several read as one (a base and its stores).
@@ -149,16 +125,3 @@ class OutputPath:
 
     path: Path
     overwrite: bool = False
-
-
-def _dask_blocks(value: Any, block_type: type | UnionType) -> bool:
-    return isinstance(value, fau.DaskArray) and isinstance(value._meta, block_type)
-
-
-register_form("annchain:numpy", lambda value: isinstance(value, np.ndarray))
-register_form("annchain:scipy-csr", lambda value: isinstance(value, fau.csr_matrix | fau.csr_array))
-register_form("annchain:scipy-csc", lambda value: isinstance(value, fau.csc_matrix | fau.csc_array))
-register_form("annchain:dask-numpy", lambda value: _dask_blocks(value, np.ndarray))
-register_form("annchain:dask-scipy-csr", lambda value: _dask_blocks(value, fau.csr_matrix | fau.csr_array))
-register_form("annchain:dask-scipy-csc", lambda value: _dask_blocks(value, fau.csc_matrix | fau.csc_array))
-register_form("annchain:zarr-array", lambda value: isinstance(value, fau.ZarrArray))

@@ -26,7 +26,7 @@ class PlanStep:
     """One step of a plan.
 
     Which step, the objects it takes (``inputs``: step input -> object name), what its new outputs are called
-    (``outputs``, default their own names), its implementation and its parameters.
+    (``outputs``, default their own names) and its parameters.
     """
 
     def __init__(
@@ -35,37 +35,26 @@ class PlanStep:
         *,
         inputs: Mapping[str, str],
         outputs: Mapping[str, str] | None = None,
-        impl: str | None = None,
         params: Mapping[str, Any] | None = None,
     ):
-        self.step, self.inputs, self.outputs, self.impl, self.params = (
-            step,
-            dict(inputs),
-            dict(outputs or {}),
-            impl,
-            dict(params or {}),
-        )
+        self.step, self.inputs, self.outputs, self.params = step, dict(inputs), dict(outputs or {}), dict(params or {})
 
     @property
     def name(self) -> str:
         return self.step if isinstance(self.step, str) else self.step.name
 
     def to_dict(self, where: Callable[[Path], str] = str, folder: str | Path | None = None) -> dict:
-        """The step as plain data, its implementation and every parameter named, defaults too.
+        """The step as plain data, every parameter named, defaults too.
 
-        The file then runs the same once other implementations or defaults appear. Target paths, relative to
-        ``folder``, are written by ``where``.
+        The file then runs the same once other defaults appear. Target paths, relative to ``folder``, are written by
+        ``where``.
         """
-        bound = bind(self.step, self.params, self.impl, folder=folder)
+        bound = bind(self.step, self.params, folder=folder)
         s = bound.step
-        for what, fn in (("step", s.fn), ("implementation", bound.impl.fn)):
-            if fn.__module__ == "__main__":
-                raise ValueError(
-                    f"{what} {bound.label!r} is defined in __main__; a plan using it cannot rerun elsewhere"
-                )
+        if s.fn.__module__ == "__main__":
+            raise ValueError(f"step {s.name!r} is defined in __main__; a plan using it cannot rerun elsewhere")
         out: dict[str, Any] = {"step": self.name, "inputs": self.inputs}
         out |= {"outputs": self.outputs} if self.outputs else {}
-        out["impl"] = bound.impl.name
         for p in s._params:
             if p.name in bound.overwrite_targets:
                 out[p.name] = {"path": where(bound.targets[p.name]), "overwrite": True}
@@ -87,7 +76,6 @@ class PlanStep:
             d.pop("step"),
             inputs=d.pop("inputs", {}),
             outputs=d.pop("outputs", None),
-            impl=d.pop("impl", None),
             params=d,
         )
 
@@ -172,7 +160,7 @@ class Plan:
         for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
             taken = {k: p for k, p in bound.targets.items() if _taken(p)}
             if existing := [str(p) for k, p in taken.items() if k not in bound.overwrite_targets]:
-                raise FileExistsError(f"{bound.label}: {existing[0]} exists; targets are written once")
+                raise FileExistsError(f"{bound.name}: {existing[0]} exists; targets are written once")
             for p in taken.values():
                 if p.is_dir() and not p.is_symlink():
                     shutil.rmtree(p)
@@ -184,7 +172,7 @@ class Plan:
             targets = {k: OutputPath(p) for k, p in bound.targets.items()}
             new = {s.outputs.get(o, o): v for o, v in call(bound, values, targets).items()}
             if missing := [str(p) for p in bound.targets.values() if not _taken(p)]:
-                raise ValueError(f"{bound.label}: nothing was written to {missing}")
+                raise ValueError(f"{bound.name}: nothing was written to {missing}")
             state.update(new)
             del values
             for name in [n for n in state if last.get(n, -1) <= i]:
