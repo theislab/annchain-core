@@ -61,9 +61,6 @@ class ExpectedFields:
         )
 
 
-ALL_UNKNOWN = ExpectedFields(all_unknown=True)
-
-
 def input_problems(bound: BoundStep, inp: str, name: str, expected: ExpectedFields) -> list[str]:
     """What stops ``bound`` from taking an object holding ``expected`` as its input ``inp``; planner and run both ask.
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from types import UnionType
 from typing import TYPE_CHECKING, Any
 
-from annchain._run import ALL_UNKNOWN, ExpectedFields, fields_of, input_problems
+from annchain._run import ExpectedFields, fields_of, input_problems
 from annchain._step import BoundStep, bind
 from annchain._types import InputPaths, RegisteredType, coerce_paths, is_paths, type_of
 from annchain.fields import Field, same_fields_as
@@ -81,7 +81,7 @@ def simulate(
         if isinstance(src, InputPaths):
             if missing := [str(p) for p in src.paths if not p.exists() and p not in earlier_targets]:
                 errors.append(f"input {name!r}: {missing} do not exist, and no earlier plan writes them")
-            objs[name] = _PlanObject(type_of(type(src)), ALL_UNKNOWN, src)
+            objs[name] = _PlanObject(type_of(type(src)), ExpectedFields(all_unknown=True), src)
         else:
             t = type_of(type(src))
             objs[name] = _PlanObject(t, ExpectedFields(frozenset(fields_of(t, src))), value=src)
@@ -140,10 +140,14 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
             have = ExpectedFields()
         elif isinstance(fields, same_fields_as):
             src = fields.name
-            have = given[src][0].expected.select(bound.selected(src)) if given.get(src) else ALL_UNKNOWN
+            have = (
+                given[src][0].expected.select(bound.selected(src))
+                if given.get(src)
+                else ExpectedFields(all_unknown=True)
+            )
             have = have.drop(bound.dropped(fields))
         else:  # None: fields known once the step runs
-            have = ALL_UNKNOWN if fields is None else ExpectedFields(frozenset(fields))
+            have = ExpectedFields(all_unknown=True) if fields is None else ExpectedFields(frozenset(fields))
         objs[s.outputs.get(o, o)] = _PlanObject(t, have)
     for inp, ws in bound.writes.items():
         for obj in given.get(inp, []):
@@ -169,7 +173,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
         read = [
             o.expected.select(bound.selected(i)) for i, os in given.items() if type_of(st.inputs[i]).handler for o in os
         ]
-        new_targets[path] = functools.reduce(operator.or_, read) if read else ALL_UNKNOWN
+        new_targets[path] = functools.reduce(operator.or_, read) if read else ExpectedFields(all_unknown=True)
     return errors
 
 
@@ -233,7 +237,7 @@ def _fields_of_files(
         t.handler.select(files := t.cls(existing), reads)
         out = ExpectedFields(frozenset(t.handler.fields(files)))
     for k in (
-        earlier_targets.get(p, ALL_UNKNOWN) for p in paths.paths if p not in existing
+        earlier_targets.get(p, ExpectedFields(all_unknown=True)) for p in paths.paths if p not in existing
     ):  # a missing path is reported already
         out |= k
     return out
