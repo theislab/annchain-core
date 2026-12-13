@@ -17,9 +17,6 @@ from scipy.sparse import csr_matrix
 
 from annchain import step
 
-X = ("layers", None)
-FILTERED = ("layers", "filtered")
-
 
 def _filter(block, min_count):
     block = block.copy()  # the X a step is given is read-only
@@ -28,7 +25,7 @@ def _filter(block, min_count):
     return block
 
 
-@step("example:add_filtered", reads={"adata": [X]}, writes={"adata": [FILTERED]})
+@step("example:add_filtered", reads={"adata": [["layers", None]]}, writes={"adata": [["layers", "filtered"]]})
 def add_filtered(adata: ad.AnnData, *, min_count: float = 2):
     """X with counts below ``min_count`` set to zero, as ``layers["filtered"]``."""
     x = adata.X
@@ -116,8 +113,7 @@ anything is opened. The write step writes `total.json`; the plan refuses to run 
 A step in a package of your own, `mysteps`, with a **field parameter**: `out` names the obs column the step adds.
 `writes={"adata": ["out"]}` declares that the step adds the field `out` names, so a plan can choose it. The planner
 parses `out` as a field (in Python, the tuple `("obs", "n_detected")`) and passes it to `validate_params`, which takes
-the parameters it names as keywords, and to the
-step:
+the parameters it names as keywords, and to the step:
 
 ```python
 # src/mysteps/__init__.py
@@ -127,15 +123,13 @@ import numpy as np
 from annchain import step
 from annchain.fields import Field
 
-X = ("layers", None)
-
 
 def _check(out: Field) -> None:
     if out[0] != "obs" or len(out) != 2:
         raise ValueError(f"out is an obs column, got {list(out)}")
 
 
-@step("mysteps:add_detected", reads={"adata": [X]}, writes={"adata": ["out"]}, validate_params=_check)
+@step("mysteps:add_detected", reads={"adata": [["layers", None]]}, writes={"adata": ["out"]}, validate_params=_check)
 def add_detected(adata: ad.AnnData, *, out: Field, min_count: float = 1):
     """The number of genes with at least ``min_count`` counts in X, per cell, as the obs column ``out``."""
     adata.obs[out[1]] = np.asarray((adata.X >= min_count).sum(axis=1)).ravel()

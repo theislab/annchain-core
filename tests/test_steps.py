@@ -105,18 +105,30 @@ def test_a_prefix_reads_every_field_under_it(bag):
     assert seen == [{("m", "x"), ("m", "y")}]
 
 
-WRITES = {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}
-OUT_K = {"outputs": {"out": (Bag, [["k"]])}}
-
-
 @pytest.mark.parametrize(
     ("declared", "body", "message"),
     [
-        (WRITES, lambda bag: (bag.pop(("a",)), bag.__setitem__(("out",), 1)), "removed"),
-        (WRITES, lambda bag: bag.update({("a",): np.zeros(3), ("out",): np.ones(3)}), "replaced"),
-        (WRITES, lambda bag: bag.__setitem__(("c",), 0), r"wrote undeclared \['\[c\]'\], did not write \['\[out\]'\]"),
-        (WRITES, lambda bag: None, r"did not write \['\[out\]'\]"),
-        (OUT_K, lambda bag: Bag({("j",): np.ones(1)}), r"has \['\[j\]'\] undeclared, lacks \['\[k\]'\]"),
+        (
+            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
+            lambda bag: (bag.pop(("a",)), bag.__setitem__(("out",), 1)),
+            "removed",
+        ),
+        (
+            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
+            lambda bag: bag.update({("a",): np.zeros(3), ("out",): np.ones(3)}),
+            "replaced",
+        ),
+        (
+            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
+            lambda bag: bag.__setitem__(("c",), 0),
+            r"wrote undeclared \['\[c\]'\], did not write \['\[out\]'\]",
+        ),
+        ({"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}, lambda bag: None, r"did not write \['\[out\]'\]"),
+        (
+            {"outputs": {"out": (Bag, [["k"]])}},
+            lambda bag: Bag({("j",): np.ones(1)}),
+            r"has \['\[j\]'\] undeclared, lacks \['\[k\]'\]",
+        ),
         ({}, lambda bag: 3, r"returned a int; it declares no new outputs"),
         ({"outputs": {"x": int, "y": int}}, lambda bag: {"x": 1}, r"returned the outputs \['x'\]; it declares"),
         ({"outputs": {"n": int}}, lambda bag: "3", r"output 'n' is declared int, got str"),
