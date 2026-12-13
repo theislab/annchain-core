@@ -13,7 +13,7 @@ import pandas as pd
 import zarr
 
 from annchain import InputPaths, OutputPath, register_type, step
-from annchain.fields import Field, same_fields_as
+from annchain.fields import Field, SameFieldsAs
 
 
 class FrameFieldHandler:
@@ -65,7 +65,7 @@ register_type(FramePaths, name="example:frame-paths", handler=FramePathsFieldHan
 @step(
     "example:read_frame",
     reads={"source": ["fields"]},
-    outputs={"frame": (pd.DataFrame, same_fields_as("source"))},
+    outputs={"frame": (pd.DataFrame, SameFieldsAs("source"))},
 )
 def read_frame(source: FramePaths, *, fields: list[Field] | None = None):
     """``fields`` of a stored frame (``None``: every column)."""

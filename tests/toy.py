@@ -5,7 +5,7 @@ import json
 import numpy as np
 
 from annchain import InputPaths, OutputPath, register_type, step
-from annchain.fields import Field, same_fields_as
+from annchain.fields import Field, SameFieldsAs
 from annchain.fields.utils import field_is_under_any
 
 
@@ -70,7 +70,7 @@ register_type(BagPaths, name="tests:bag-paths", handler=BagPathsFieldHandler())
 @step(
     "tests:load",
     reads={"source": ["fields"]},
-    outputs={"bag": (Bag, same_fields_as("source"))},
+    outputs={"bag": (Bag, SameFieldsAs("source"))},
 )
 def load(source: BagPaths, *, fields: list[Field] | None = None):
     """A bag from JSON files, ``fields`` of them (``None``: every field)."""

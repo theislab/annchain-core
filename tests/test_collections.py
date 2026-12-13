@@ -5,7 +5,7 @@ import pytest
 from toy import Bag, double
 
 from annchain import Plan, PlanError, step
-from annchain.fields import same_fields_as
+from annchain.fields import SameFieldsAs
 
 
 @step("tests:total_each", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
@@ -110,9 +110,9 @@ def test_what_is_written_to_each_member_is_known_to_later_steps():
         ),
         (lambda: total_first({"x": one(), "y": one()}), ValueError, r"did not write \['\[total\]'\] of 'bags\[y\]'"),
         (
-            lambda: step("tests:copy_all", outputs={"o": same_fields_as("bags")})(_takes_bags).inputs,
+            lambda: step("tests:copy_all", outputs={"o": SameFieldsAs("bags")})(_takes_bags).inputs,
             TypeError,
-            r"new output 'o' is same_fields_as\('bags'\), of several objects",
+            r"new output 'o' is SameFieldsAs\('bags'\), of several objects",
         ),
     ],
     ids=[

@@ -90,7 +90,7 @@ package’s, documented in its README.
   plan binds it to `{member: object}`, such as `inputs: {parts: {plate1: p1, plate2: p2}}`; a direct call takes a
   dict of values. The step gets a dict, member name to value. A field declared on a collection, such as
   `[obsm, pca]`, is that field of every member, and a write adds it to every member; a single member cannot be
-  addressed. An error about a field names the member, `parts[plate1]`. `same_fields_as` MUST NOT name a
+  addressed. An error about a field names the member, `parts[plate1]`. `SameFieldsAs` MUST NOT name a
   collection. Nothing is registered for a collection; there is no list form.
 
 ## 4. Storage
@@ -157,8 +157,8 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 
 - `outputs` are **new outputs**, by name: a class (a fielded class alone: its fields are known once the step runs, and
   are not checked); `(class, fields)` for a fielded class with exactly those fields, given as in `reads`; or
-  `same_fields_as(input)`, a new object with exactly the fields the step reads of that input, of its class,
-  or `(class, same_fields_as(input))` of another (a load's output, from its path input). `same_fields_as(input,
+  `SameFieldsAs(input)`, a new object with exactly the fields the step reads of that input, of its class,
+  or `(class, SameFieldsAs(input))` of another (a load's output, from its path input). `SameFieldsAs(input,
   drop=param)` leaves out the fields a `list[Field]` parameter (not `| None`) names, and those under them. That input
   MUST have fields: of plain `InputPaths` or an opaque input, give the class alone. A new output MUST NOT be named like an input; a step adds fields to an input with `writes`.
 
@@ -256,7 +256,7 @@ the new fields are added back. 4 cannot be checked.
 
 ### 6.2 Loading
 
-A load step’s (§2) input is a path type (§3.1), and its new output `same_fields_as` that input.
+A load step’s (§2) input is a path type (§3.1), and its new output is `SameFieldsAs` that input.
 
 - When the plan is checked, the planner lists the fields of the paths that exist with the type's handler, and takes
   the fields of paths an earlier plan has yet to write from that plan (§8.4). A load reading a field the files lack is

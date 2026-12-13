@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from annchain._run import ExpectedFields, fields_of, input_problems
 from annchain._step import BoundStep, bind
 from annchain._types import InputPaths, RegisteredType, coerce_paths, is_paths, type_of
-from annchain.fields import Field, same_fields_as
+from annchain.fields import Field, SameFieldsAs
 
 if TYPE_CHECKING:
     from annchain._plan import Plan, PlanStep
@@ -140,7 +140,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
         t = type_of(cls)
         if t.handler is None:
             have = ExpectedFields()
-        elif isinstance(fields, same_fields_as):
+        elif isinstance(fields, SameFieldsAs):
             src = fields.name
             have = (
                 given[src][0].expected.select(bound.selected(src))

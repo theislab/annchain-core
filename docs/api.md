@@ -40,7 +40,7 @@
     :toctree: generated
 
     Field
-    same_fields_as
+    SameFieldsAs
     FieldHandler
     ReadOnlyFieldHandler
 ```

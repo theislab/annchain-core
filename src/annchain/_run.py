@@ -8,7 +8,7 @@ from typing import Any
 
 from annchain._step import BoundStep
 from annchain._types import OutputPath, RegisteredType, coerce_paths, is_paths, type_of
-from annchain.fields import Field, same_fields_as
+from annchain.fields import Field, SameFieldsAs
 from annchain.fields.utils import (
     field_is_under,
     field_is_under_any,
@@ -160,7 +160,7 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
             raise TypeError(f"{bound.name}: output {o!r} is declared {t.name}, got {type(value).__name__}")
         have = fields_of(t, value)
         if t.handler is not None:
-            if isinstance(fields, same_fields_as):
+            if isinstance(fields, SameFieldsAs):
                 drop = bound.dropped(fields)
                 want = {f for f in before[fields.name, None] if not field_is_under_any(f, drop)}
                 undeclared, lacking = have.keys() - want, want - have.keys()

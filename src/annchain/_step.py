@@ -11,7 +11,7 @@ A step's positional parameters are its data inputs, typed by their annotations; 
 parameters, and one annotated :class:`~annchain.OutputPath` is a path it writes. ``reads`` and ``writes`` list per input
 the fields it reads and adds, and ``reads_all`` the inputs it reads whole (the fields ``reads`` names must still be
 there); an input in neither is read whole. ``outputs`` are new objects: a class (a class made of fields: its fields are
-known once the step runs), ``(class, fields)``, or :class:`~annchain.fields.same_fields_as` an input, alone or after a
+known once the step runs), ``(class, fields)``, or :class:`~annchain.fields.SameFieldsAs` an input, alone or after a
 class. A field list holds parameter names and literal fields formatted with the parameters (``["varm", "{out[1]}"]``).
 A parameter's value is a field, ``None`` for none, or for one annotated ``list[Field]`` a list of fields; annotated
 ``list[Field] | None``, ``None`` is every field.
@@ -30,7 +30,7 @@ from types import NoneType, UnionType
 from typing import Any, TypedDict
 
 from annchain._types import OutputPath, load_entry_points, type_of
-from annchain.fields import Field, ReadOnlyFieldHandler, same_fields_as
+from annchain.fields import Field, ReadOnlyFieldHandler, SameFieldsAs
 
 STEPS: dict[str, Step] = {}
 
@@ -92,10 +92,10 @@ class Step:
                 "OutputPath"
             )
         for o, (cls, e) in self.outputs.items():
-            if isinstance(e, same_fields_as):
+            if isinstance(e, SameFieldsAs):
                 if e.name in self.collections:
                     raise TypeError(
-                        f"step {self.name!r}: new output {o!r} is same_fields_as({e.name!r}), of several objects"
+                        f"step {self.name!r}: new output {o!r} is SameFieldsAs({e.name!r}), of several objects"
                     )
                 if e.drop is not None and (e.drop not in self.typed_as_fields or e.drop in self.nullable):
                     raise TypeError(
@@ -104,7 +104,7 @@ class Step:
                     )
                 if (source := type_of(out[e.name])).handler is None:
                     raise TypeError(
-                        f"step {self.name!r}: new output {o!r} is same_fields_as({e.name!r}), but {source.name} has "
+                        f"step {self.name!r}: new output {o!r} is SameFieldsAs({e.name!r}), but {source.name} has "
                         "no fields; give the class alone for fields known once the step runs"
                     )
                 continue
@@ -226,10 +226,10 @@ def step(
         for o, d in (outputs or {}).items():
             if o in names:
                 raise TypeError(f"step {name!r}: output {o!r} is an input; add fields to an input with writes=")
-            outs[o] = d if isinstance(d, tuple) else (None, d) if isinstance(d, same_fields_as) else (d, None)
-            if isinstance(e := outs[o][1], same_fields_as):
+            outs[o] = d if isinstance(d, tuple) else (None, d) if isinstance(d, SameFieldsAs) else (d, None)
+            if isinstance(e := outs[o][1], SameFieldsAs):
                 if e.name not in names:
-                    raise TypeError(f"step {name!r}: output {o!r} is same_fields_as({e.name!r}), which is not an input")
+                    raise TypeError(f"step {name!r}: output {o!r} is SameFieldsAs({e.name!r}), which is not an input")
             elif e is not None:
                 _check_entries(e, keywords, f"step {name!r}: output {o!r}")
         if name in STEPS:  # a name is a key: running its definition again is refused too
@@ -283,7 +283,7 @@ class BoundStep:
 
     ``params`` are filled in, field parameters parsed and targets as paths; ``reads`` / ``writes`` per input the fields
     it reads (``reads_whole``: the inputs it reads whole, those fields still required) and adds; ``outputs`` per new output its
-    class and fields (``None``: none, or known once the step runs; or a :class:`~annchain.fields.same_fields_as`).
+    class and fields (``None``: none, or known once the step runs; or a :class:`~annchain.fields.SameFieldsAs`).
     """
 
     step: Step
@@ -308,14 +308,14 @@ class BoundStep:
         """The fields of ``inp`` the step gets, for a handler's ``select``; ``None``: every field."""
         return None if inp in self.reads_whole else self.reads[inp]
 
-    def dropped(self, spec: same_fields_as) -> tuple[Field, ...]:
-        """The fields an output ``same_fields_as`` an input leaves out: those its ``drop`` parameter names."""
+    def dropped(self, spec: SameFieldsAs) -> tuple[Field, ...]:
+        """The fields an output ``SameFieldsAs`` an input leaves out: those its ``drop`` parameter names."""
         return () if spec.drop is None else tuple(self.params[spec.drop])
 
     def to_json(self) -> BoundStepJSON:
         fields = lambda fs: (
             {"same_fields_as": fs.name} | ({"drop": _plain(self.dropped(fs))} if fs.drop else {})
-            if isinstance(fs, same_fields_as)
+            if isinstance(fs, SameFieldsAs)
             else None
             if fs is None
             else _plain(fs)
@@ -355,9 +355,7 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
         (e, type_of(s.inputs[n]).handler) for n, e in (*s.reads.items(), *s.writes.items())
     ]
     entries += [
-        (e, type_of(cls).handler)
-        for cls, e in s.outputs.values()
-        if e is not None and not isinstance(e, same_fields_as)
+        (e, type_of(cls).handler) for cls, e in s.outputs.values() if e is not None and not isinstance(e, SameFieldsAs)
     ]
     entries = [([e] if isinstance(e, str) else e, fs) for e, fs in entries]
     parsers: dict[str, ReadOnlyFieldHandler] = {}
@@ -428,7 +426,7 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
         writes[n] = written
     new = {
         o: (s.inputs[e.name] if cls is None else cls, e)
-        if isinstance(e, same_fields_as)
+        if isinstance(e, SameFieldsAs)
         else (cls, e if e is None else resolve(e, type_of(cls).handler))
         for o, (cls, e) in s.outputs.items()
     }

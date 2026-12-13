@@ -11,17 +11,17 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
-__all__ = ["Field", "FieldHandler", "ReadOnlyFieldHandler", "same_fields_as"]
+__all__ = ["Field", "FieldHandler", "ReadOnlyFieldHandler", "SameFieldsAs"]
 
 Field = tuple
 """A field: a tuple path into a value, such as ``("obsm", "pca")``."""
 
 
 @dataclass(frozen=True)
-class same_fields_as:
+class SameFieldsAs:
     """In a step's ``outputs``: a new output holding exactly the fields the step reads of input ``name``.
 
-    Of the input's class; ``(cls, same_fields_as(name))`` for another, such as the fields a load reads of its files.
+    Of the input's class; ``(cls, SameFieldsAs(name))`` for another, such as the fields a load reads of its files.
     ``drop`` names a parameter annotated ``list[Field]``: the fields it names, and those under them, are left out.
     """
 

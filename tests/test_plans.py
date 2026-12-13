@@ -24,7 +24,7 @@ from annchain import (
     register_type,
     step,
 )
-from annchain.fields import Field, same_fields_as
+from annchain.fields import Field, SameFieldsAs
 
 main = entry_points(group="console_scripts")["annchain"].load()
 
@@ -410,7 +410,7 @@ def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, 
     assert read(stored.parent / "o.json") == {"a": [1.0, 2.0, 3.0]}
 
 
-@step("tests:copy_read", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
+@step("tests:copy_read", reads={"bag": [["a"]]}, outputs={"copy": SameFieldsAs("bag")})
 def copy_read(bag: Bag):
     """A new bag of the fields read: ``a``."""
     return Bag(bag)
@@ -540,7 +540,7 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
     @step("tests:checked", reads={"bag": [["a"]]}, validate_params=positive)
     def checked(bag: Bag, *, n: int): ...
 
-    @step("tests:load_broken", reads={"source": ["fields"]}, outputs={"bag": (Bag, same_fields_as("source"))})
+    @step("tests:load_broken", reads={"source": ["fields"]}, outputs={"bag": (Bag, SameFieldsAs("source"))})
     def load_broken(source: BrokenPaths, *, fields: list[Field] | None = None):
         return Bag()
 
