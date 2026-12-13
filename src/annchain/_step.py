@@ -332,17 +332,6 @@ class BoundStep:
         }
 
 
-def _target(v: Any) -> tuple[Any, bool]:
-    """A target as given (a path, an :class:`OutputPath` or ``{path:, overwrite:}``): its path and ``overwrite``."""
-    if isinstance(v, Mapping):
-        if "path" not in v or set(v) - {"path", "overwrite"}:
-            raise ValueError(f"a target is a path or {{path:, overwrite:}}, got {dict(v)!r}")
-        if not isinstance(overwrite := v.get("overwrite", False), bool):
-            raise TypeError(f"a target's overwrite is true or false, got {overwrite!r}")
-        return v["path"], overwrite
-    return v, isinstance(v, OutputPath) and v.overwrite
-
-
 def _path(p: str | Path | OutputPath, folder: str | Path | None) -> Path:
     """``p`` as an absolute path, a relative one taken relative to ``folder`` (else the working directory)."""
     p = p.path if isinstance(p, OutputPath) else Path(p)
@@ -394,12 +383,19 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
         by_param[k] = parsed
         params[k] = tuple(parsed) if k in s.lists else parsed[0]
     overwrite_targets = set()
-    for k in s.targets:
-        if params[k] is not None:
-            path, overwrite = _target(params[k])
-            params[k] = _path(path, folder)
-            if overwrite:
-                overwrite_targets.add(k)
+    for k in s.targets:  # a path, an OutputPath or {path:, overwrite:}
+        if (v := params[k]) is None:
+            continue
+        overwrite = isinstance(v, OutputPath) and v.overwrite
+        if isinstance(v, Mapping):
+            if "path" not in v or set(v) - {"path", "overwrite"}:
+                raise ValueError(f"a target is a path or {{path:, overwrite:}}, got {dict(v)!r}")
+            if not isinstance(overwrite := v.get("overwrite", False), bool):
+                raise TypeError(f"a target's overwrite is true or false, got {overwrite!r}")
+            v = v["path"]
+        params[k] = _path(v, folder)
+        if overwrite:
+            overwrite_targets.add(k)
     if s.validate_params is not None:  # before fields are formatted with the parameters
         wanted = inspect.signature(s.validate_params).parameters.values()
         every = any(q.kind is q.VAR_KEYWORD for q in wanted)

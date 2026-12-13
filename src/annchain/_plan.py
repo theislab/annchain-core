@@ -78,13 +78,6 @@ class PlanStep:
         )
 
 
-def _source(v: Any, folder: str | Path | None = None) -> Any:
-    """A plan input from YAML or the command line: a path or a list of them is a :class:`InputPaths`."""
-    if isinstance(v, str | Path) or (isinstance(v, list) and v and all(isinstance(p, str | Path) for p in v)):
-        return InputPaths(_path(p, folder) for p in (v if isinstance(v, list) else [v]))
-    return v
-
-
 class Plan:
     """Steps over named objects, run in memory in one process.
 
@@ -111,7 +104,11 @@ class Plan:
     def from_dict(cls, d: Mapping, folder: str | Path | None = None) -> Plan:
         if extra := set(d) - {"inputs", "steps"}:
             raise ValueError(f"a plan has inputs and steps, not {sorted(extra)}")
-        inputs = {k: _source(v, folder) for k, v in (d.get("inputs") or {}).items()}
+        inputs = {}
+        for k, v in (d.get("inputs") or {}).items():  # a path or a list of them is an InputPaths
+            paths = [v] if isinstance(v, str | Path) else v
+            is_paths = isinstance(paths, list) and len(paths) > 0 and all(isinstance(p, str | Path) for p in paths)
+            inputs[k] = InputPaths(_path(p, folder) for p in paths) if is_paths else v
         return cls(inputs, d["steps"], folder=folder)
 
     @classmethod
