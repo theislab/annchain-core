@@ -26,8 +26,7 @@ package’s, documented in its README.
 - **Field**: a tuple path into a value of a fielded type, such as `("obsm", "pca")`. **Element**: the value at a field.
 - **Object**: a value known in a plan by a name.
 - **Step**: a registered function: its data inputs and their types, the fields it reads and adds, its new outputs and
-  its parameters, its body the code that runs (§5.1). **Check**: a step's optional function that refuses, before the step
-  runs, elements it cannot take (§5.2).
+  its parameters, its body the code that runs (§5.1).
 - **Load step**: a step whose data inputs are all paths, `InputPaths` or a path type (§3.1), and that makes one new
   output. **Write step**: a step
   with an `OutputPath` parameter, a path it writes.
@@ -73,8 +72,8 @@ package’s, documented in its README.
   Its `fields(paths)` lists the fields the files hold, each element saying how the field is stored, from metadata
   only; it raises on files that cannot be read as one value (for AnnData, a store of another shape than
   its base, or a field in two stores). Its `select(paths, fields)` returns the paths, and raises on a read the files
-  cannot give (a whole AnnData with `.raw`). Its handler is read-only, with no `put`. A check is given the elements it
-  lists, such as how the files hold each field (§5.2). An input annotated with a path type takes plain
+  cannot give (a whole AnnData with `.raw`). Its handler is read-only, with no `put`. A load step MAY read those elements to refuse
+  a read the storage does not allow. An input annotated with a path type takes plain
   `InputPaths`, as a plan file gives them, as that type.
 
 - A class registered without `handler`, or not registered, is opaque: a step gets the value whole, as the one field
@@ -167,8 +166,6 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 - `validate_params`, optional, gets the bound parameters before templates are formatted and raises on a bad combination; the
   planner reports whatever it raises as a problem of that step, before any data is read.
 
-- `check`, optional, refuses elements the step cannot take, before it runs (§5.2).
-
 - Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step or a
   type under a name already registered MUST be refused, even by the same definition run again. A package
   exposes its steps through the `annchain.steps` entry point group, each entry point a module that registers steps; `annchain list` (`installed_steps()`) shows what is installed,
@@ -179,18 +176,12 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 - A step's name SHOULD say what kind of step it is: `add_*` only adds fields; a plain verb (`select`, `concat`,
   `load`, `write`) makes a new object or moves data in or out.
 
-### 5.2 Checks
+### 5.2 Representations
 
-- `check(params, inputs)` gets the bound parameters and, per data input, the element of each field the step reads:
-  `{input: {field: element}}`. Of an opaque input the one field is `ALL_FIELDS`; of a path input the elements are
-  what its type's handler lists, such as how the files hold each field. It raises to refuse them; what it returns is
-  ignored.
-- The planner calls it once every input of the step is bound, with the elements it has: those of in-memory inputs and
-  of existing files. A field an earlier step makes, or a later plan reads from an earlier plan's target, is listed with
-  `None`. The planner reports whatever the check raises as a problem of that step. The engine calls it again on the
-  values before the step runs, so what the planner could not see is checked then.
-- A check MUST NOT load data.
-- A step without a check takes its inputs in whatever form they have.
+- How an element is held (a NumPy array, a SciPy sparse matrix, a dask array, a backed handle) is not part of its
+  field, and the planner does not track it: it checks fields and parameters only.
+- A step that takes only some representations checks them at the start of its body and raises before it computes
+  anything. A step that checks nothing takes its inputs in whatever form they have.
 
 ### 5.3 Calling convention
 
@@ -208,7 +199,7 @@ whose `path` is the target. A field parameter holding several fields arrives as 
 ### 5.4 What a step is given
 
 Before the call, the engine MUST check that each input is of its declared type, that every declared read exists and
-that no declared write exists yet, and run the step’s check on the elements (§5.2).
+that no declared write exists yet.
 
 What a step is given is shared where that is safe and copied where it is not; the type’s handler decides (`select`,
 §3.1). For AnnData:
@@ -267,15 +258,12 @@ A load step’s (§2) input is a path type (§3.1), and its new output `same_fie
   refused as any read is (§8.2). A load of plain `InputPaths` has fields unknown until it runs, and its readers are
   checked then.
 - The load's parameters decide how each field is read (into memory, lazily, backed); the engine chooses nothing.
-  The planner does not know what a load makes, so a reader's check sees it when the reader runs (§6.3). A lazy reader
-  MAY read its source more than once.
+  The planner does not know how a load holds what it makes; a reader that cannot take it raises when it runs (§5.2).
+  A lazy reader MAY read its source more than once.
 
-### 6.3 Checks at handoff
+### 6.3 Representations at handoff
 
-- The planner MUST call each step's check with the elements it has (§5.2), and refuse the plan when the check raises.
-  It has the elements of in-memory inputs and of existing files; what an earlier step makes is checked when the
-  reading step runs (§5.4).
-- A step without a check is passed each field as it is, a dask array or a backed handle included.
+- A step is passed each field as it is, a dask array or a backed handle included; the engine never converts (§5.2).
 - A step that takes several representations of a field MUST handle each, and give the same result for each, within
   the tolerance it documents (for example by using the same solver: scanpy's PCA picks another default solver for
   dask input than for numpy).
@@ -334,7 +322,6 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
   - a step input is unbound, bound to no object, or bound to an object of another type (such as a path bound to an
     AnnData input), or one object is bound to two inputs of a step;
   - a step reads a field no input or earlier step provides, or writes one that exists;
-  - a step's check raises, or returns what §5.2 refuses (§6.3);
   - a new output takes a name in use, or two of a step's outputs take one name;
   - a target exists, is written twice in the chain, lies inside another target, or lies inside one of the plan's
     inputs.

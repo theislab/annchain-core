@@ -29,7 +29,7 @@ from typing import Any, TypedDict
 
 from annchain._types import OutputPath, RegisteredType, load_entry_points, type_of
 from annchain.fields import ALL_FIELDS, Field, ReadOnlyFieldHandler, same_fields_as
-from annchain.fields.utils import EVERY_MEMBER, fields_under
+from annchain.fields.utils import EVERY_MEMBER
 
 STEPS: dict[str, Step] = {}
 
@@ -52,7 +52,6 @@ class Step:
     writes: dict[str, Any]
     outputs: dict[str, tuple[Any, Any]]
     validate_params: Callable[[dict[str, Any]], None] | None = None
-    check: Check | None = None
 
     @functools.cached_property
     def _hints(self) -> dict[str, Any]:
@@ -151,10 +150,6 @@ class Step:
         return None if not new else next(iter(new.values())) if len(new) == 1 else new
 
 
-Check = Callable[[dict[str, Any], dict[str, dict[Field, Any]]], object]
-"""``check(params, inputs)``: see :func:`step`."""
-
-
 def step(
     name: str,
     *,
@@ -162,17 +157,11 @@ def step(
     writes: Mapping[str, Any] | None = None,
     outputs: Mapping[str, Any] | None = None,
     validate_params: Callable[[dict[str, Any]], None] | None = None,
-    check: Check | None = None,
 ) -> Callable[[Callable], Step]:
     """Declare and register a step; see the module docs. The function's body is what runs.
 
     ``validate_params`` gets the bound parameters and raises on a bad combination, so the planner reports it before any
-    data is read.
-
-    ``check`` gets the bound parameters and the elements of the fields the step reads, ``{input: {field: element}}``
-    (of a path input, what its type's handler lists, such as how the files hold each field), and raises to refuse them.
-    The planner calls it once every input is bound, with ``None`` for an element it does not know (what an earlier step
-    makes), and the engine again on the values before the step runs. What it returns is ignored.
+    data is read. Anything that depends on the data, such as an array's type, the body checks when it runs.
     """
     if ":" not in name:
         raise ValueError(f"step {name!r}: use a namespaced name, such as 'annchain:select'")
@@ -201,7 +190,7 @@ def step(
         if name in STEPS:  # a name is a key: running its definition again is refused too
             old = STEPS[name].fn
             raise ValueError(f"step {name!r} is already registered by {old.__module__}.{old.__qualname__}")
-        s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, validate_params, check)
+        s = Step(name, fn, names, dict(reads or {}), dict(writes or {}), outs, validate_params)
         functools.update_wrapper(s, fn)  # type: ignore[arg-type]
         STEPS[name] = s
         return s
@@ -257,11 +246,6 @@ class BoundStep:
     outputs: dict[str, tuple[Any, Any]]
     overwrite_targets: frozenset[str] = frozenset()
     """The targets whose existing path is removed just before the step runs."""
-
-    def check(self, inputs: Mapping[str, Mapping[Field, Any]]) -> None:
-        """Run the step's ``check`` on its inputs' elements (input -> field -> element, ``None`` unknown)."""
-        if self.step.check is not None:
-            self.step.check(self.params, {n: fields_under(have, self.reads[n]) for n, have in inputs.items()})
 
     @property
     def name(self) -> str:

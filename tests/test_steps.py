@@ -2,11 +2,10 @@ from typing import Any
 
 import numpy as np
 import pytest
-import scipy.sparse as sp
-from toy import Bag, BagPaths, double, expect, load
+from toy import Bag, BagPaths, double, load
 
 import annchain
-from annchain import InputPaths, Plan, PlanError, register_type, step
+from annchain import InputPaths, register_type, step
 from annchain.fields import ALL_FIELDS, Field, same_fields_as
 
 
@@ -82,19 +81,6 @@ def test_names_are_namespaced(register):
         register()
 
 
-def test_a_check_gets_the_parameters_and_the_elements_read_and_runs_again_on_the_values(bag):
-    seen = []
-
-    @step("tests:looks", reads={"bag": ["src"]}, check=lambda params, inputs: seen.append((params, inputs)))
-    def looks(bag: Bag, *, src, k: int = 1): ...
-
-    looks(bag, src=["m"])
-    assert [(p, {n: list(fs) for n, fs in inputs.items()}) for p, inputs in seen] == [
-        ({"src": ("m",), "k": 1}, {"bag": [("m", "x")]})
-    ] * 2  # planned, then run
-    assert seen[0][1]["bag"]["m", "x"] is bag["m", "x"]  # the planner's are the in-memory input's own elements
-
-
 def test_the_step_gets_only_its_reads_read_only(bag):
     @step("tests:peek", reads={"bag": ["src"]})
     def peek(bag: Bag, *, src):
@@ -158,11 +144,6 @@ def test_what_a_step_does_is_checked(bag, declared, body, message, request):
     assert set(bag) == {("a",), ("m", "x")}
 
 
-def test_an_input_its_check_refuses_is_refused_before_the_step_runs():
-    with pytest.raises(PlanError, match=r"step 1 \(tests:double\): bag\[a\] is csr_matrix, expected ndarray"):
-        double(Bag({("a",): sp.csr_matrix(np.ones((2, 2)))}), src=["a"], out=["b"])
-
-
 def test_declaration_resolves_parameters_and_templates():
     @step("tests:templates", reads={"bag": [ALL_FIELDS]}, writes={"bag": ["out", ["{out[0]}", "info"]]})
     def templates(bag: Bag, *, out): ...
@@ -175,7 +156,7 @@ def test_declaration_resolves_parameters_and_templates():
         templates.bind({"out": ["x"], "typo": 1})
 
 
-def test_the_check_runs_before_fields_are_formatted_with_the_parameters():
+def test_validate_params_runs_before_fields_are_formatted_with_the_parameters():
     def nonempty(p):
         if len(p["keys"]) == 0:
             raise ValueError("keys is empty")
@@ -287,43 +268,6 @@ def _takes_sealed(sealed: Sealed): ...
 def test_a_declaration_is_checked(declare_it, message):
     with pytest.raises(TypeError, match=message):
         _ = declare_it().inputs
-
-
-def test_a_check_is_given_only_the_fields_read():
-    @step(
-        "tests:sum_a",
-        reads={"bag": [["a"]]},
-        writes={"bag": [["s"]]},
-        check=lambda params, inputs: expect(inputs, "bag", np.ndarray),
-    )
-    def sum_a(bag: Bag):
-        bag["s",] = 1
-
-    bag = Bag({("a",): np.ones(2), ("m",): sp.csr_matrix(np.ones((2, 2)))})
-    sum_a(bag)
-    assert bag["s",] == 1
-
-
-def test_a_check_that_raises_refuses_the_plan_naming_the_step(stored):
-    def unsure(params, inputs):
-        raise RuntimeError("cannot say what it makes")
-
-    @step("tests:unsure", reads={"bag": [["a"]]}, check=unsure)
-    def unsure_step(bag: Bag):
-        raise AssertionError("not run")
-
-    in_memory = Plan({"bag": Bag({("a",): np.ones(1)})}, [{"step": unsure_step, "inputs": {"bag": "bag"}}])
-    loaded = Plan(
-        {"raw": InputPaths(stored)},
-        [
-            {"step": load, "inputs": {"source": "raw"}},
-            {"step": double, "inputs": {"bag": "bag"}, "src": ["a"], "out": ["b"]},
-            {"step": unsure_step, "inputs": {"bag": "bag"}},
-        ],
-    )
-    for plan, i in ((in_memory, 1), (loaded, 3)):
-        with pytest.raises(PlanError, match=rf"step {i} \(tests:unsure\): cannot say what it makes"):
-            plan.run()
 
 
 def test_a_name_is_registered_once_even_by_the_same_definition():

@@ -10,9 +10,8 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-import scipy.sparse as sp
 import toy
-from toy import Bag, expect
+from toy import Bag
 
 from annchain import (
     Chain,
@@ -80,19 +79,6 @@ def test_every_problem_is_found_before_anything_runs(stored, tmp_path):
     assert "no step 'tests:nope'" in lines[7]
     assert len(lines) == 8
     assert not (tmp_path / "twice.json").exists()
-
-
-@step("tests:wants_csr", reads={"bag": [["a"]]}, check=lambda params, inputs: expect(inputs, "bag", sp.csr_matrix))
-def wants_csr(bag: Bag):
-    """Reads ``a`` as CSR."""
-    raise AssertionError("its check refuses what these tests give it")
-
-
-def test_a_check_runs_again_on_the_values_when_the_planner_did_not_see_them(stored):
-    plan = Plan({"raw": InputPaths(stored)}, [load_step(), {"step": wants_csr, "inputs": {"bag": "bag"}}])
-    plan.check()  # what a load makes is seen only once it runs
-    with pytest.raises(TypeError, match=r"bag\[a\] is ndarray, expected csr_matrix"):
-        plan.run()
 
 
 @step("tests:fail", reads={"bag": [["a"]]})
@@ -256,13 +242,6 @@ def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
         c.check()
 
 
-def test_a_check_sees_the_elements_of_in_memory_inputs_only(bag):
-    reader = {"step": wants_csr, "inputs": {"bag": "copy"}}
-    Plan({"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, reader]).check()  # a copy is seen when it runs
-    with pytest.raises(PlanError, match="expected"):
-        Plan({"copy": bag}, [reader]).check()
-
-
 def test_a_step_taking_the_whole_value_keeps_what_earlier_steps_added(bag):
     @step("tests:whole")
     def whole(d: dict): ...
@@ -405,12 +384,6 @@ def test_a_string_in_python_is_a_value(stored):
     assert Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}]).run()["loud"] == "WORLD"
 
 
-@step("tests:take_whole", outputs={"n": int}, check=lambda params, inputs: expect(inputs, "thing", np.ndarray))
-def take_whole(thing: object):
-    """1, for a numpy array."""
-    return 1
-
-
 @step("tests:load_unseen", outputs={"bag": (Bag, [ALL_FIELDS])})
 def load_unseen(source: InputPaths):
     """A bag from a JSON file; its fields are known only once it is read."""
@@ -424,35 +397,6 @@ def test_what_the_planner_cannot_see_is_checked_when_the_step_runs(stored):
     plan.check()
     with pytest.raises(ValueError, match=r"reads \['\[zz\]'\] of 'bag'"):
         plan.run()
-
-
-def load_checked(check):
-    """``tests:load`` again, with ``check``."""
-    return step(
-        "tests:load_checked",
-        reads={"source": ["fields"]},
-        outputs={"bag": (Bag, same_fields_as("source"))},
-        check=check,
-    )(toy.load.fn)
-
-
-def test_a_load_is_told_how_its_files_hold_each_field(stored):
-    told = []
-    load = load_checked(lambda p, inputs: told.append(inputs["source"]))
-    Plan({"raw": InputPaths(stored)}, [{"step": load, "inputs": {"source": "raw"}}]).run()
-    assert told == [{("a",): [1.0, 2.0, 3.0], ("m", "x"): [1.0, 1.0, 1.0]}] * 2  # the planner's, then the run's
-
-
-def test_a_check_is_given_no_fields_while_its_input_fields_are_unknown(stored, tmp_path):
-    told = []
-    load = load_checked(lambda p, inputs: told.append(inputs["source"]))
-    first = Plan(
-        {"raw": InputPaths(stored)},
-        [{"step": load_unseen, "inputs": {"source": "raw"}}, save_step(out := tmp_path / "out.json", [ALL_FIELDS])],
-    )
-    later = Plan({"saved": InputPaths(out)}, [{"step": load, "inputs": {"source": "saved"}}])
-    Chain({"first": first, "later": later}).check()  # the fields of out.json are known once first has run
-    assert told == [{}]
 
 
 def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, monkeypatch):
@@ -658,14 +602,6 @@ def write(path, text):
 
 
 REFUSED = {
-    "an in-memory element its reader's check refuses": (
-        lambda e: Plan({"bag": e.bag}, [{"step": wants_csr, "inputs": {"bag": "bag"}}]),
-        r"step 1 \(tests:wants_csr\): bag\[a\] is ndarray, expected csr_matrix",
-    ),
-    "a fielded value taken whole": (
-        lambda e: Plan({"b": e.bag}, [{"step": take_whole, "inputs": {"thing": "b"}}]),
-        r"thing is Bag, expected ndarray",
-    ),
     "a copy has only the fields read": (
         lambda e: Plan(
             {"bag": e.bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}, save_step("o", [["m", "x"]], "copy")]

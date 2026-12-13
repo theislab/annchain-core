@@ -2,9 +2,8 @@
 
 A step declares the fields it reads and adds; its body is the code that runs. How a field’s element is held (a SciPy
 CSR matrix in memory, a dask array of CSR blocks, a sparse dataset left on disk) is not part of its type, and annchain
-does not track it. A step that takes only some of these gives `check=`, a function that refuses the elements it cannot
-take. The planner calls it before anything runs with the elements it has, and the engine calls it again on the values
-just before the step runs.
+does not track it. A step that takes only some of these checks what it is given at the start of its body and raises
+before it computes anything.
 
 ## One step, two kinds of X
 
@@ -22,17 +21,6 @@ X = ("layers", None)
 FILTERED = ("layers", "filtered")
 
 
-def _is_csr(x):
-    return isinstance(x, csr_matrix) or (isinstance(x, da.Array) and isinstance(x._meta, csr_matrix))
-
-
-def _csr_only(params, inputs):
-    """X as CSR, in memory or in dask blocks."""
-    x = inputs["adata"].get(X)
-    if x is not None and not _is_csr(x):  # None: not known before the step runs, checked again then
-        raise TypeError(f"X is a {type(x).__name__}; add_filtered takes CSR, in memory or in dask blocks")
-
-
 def _filter(block, min_count):
     block = block.copy()  # the X a step is given is read-only
     block.data[block.data < min_count] = 0
@@ -40,30 +28,25 @@ def _filter(block, min_count):
     return block
 
 
-@step("example:add_filtered", reads={"adata": [X]}, writes={"adata": [FILTERED]}, check=_csr_only)
+@step("example:add_filtered", reads={"adata": [X]}, writes={"adata": [FILTERED]})
 def add_filtered(adata: ad.AnnData, *, min_count: float = 2):
     """X with counts below ``min_count`` set to zero, as ``layers["filtered"]``."""
     x = adata.X
-    if isinstance(x, da.Array):
+    if isinstance(x, da.Array) and isinstance(x._meta, csr_matrix):
         adata.layers["filtered"] = x.map_blocks(_filter, min_count, meta=csr_matrix((0, 0), dtype=x.dtype))
-    else:
+    elif isinstance(x, csr_matrix):
         adata.layers["filtered"] = _filter(x, min_count)
+    else:
+        raise TypeError(f"X is a {type(x).__name__}; add_filtered takes CSR, in memory or in dask blocks")
 ```
 
 `meta` tells dask that each block of the result is a CSR matrix. On a dask array the step adds a dask graph; anndata
 computes it when a write step writes the field.
 
-`check(params, inputs)` gets the bound parameters and, per input, the element of each field the step reads:
-`{"adata": {("layers", None): <the X>}}`. An opaque input is one field, `ALL_FIELDS`. It raises to refuse them; what
-it returns is ignored. A check must not load data: it looks at what a value is, not at what it holds. A step without
-a check takes its inputs as they are.
-
 ## What the planner sees
 
-The planner has the elements of in-memory inputs, and of files what their type’s handler lists from metadata, such as
-how each field is stored. A field an earlier step makes, a load’s output included, is `None`: the planner tracks which
-fields exist, not how they are held. So `add_filtered` on an in-memory AnnData whose X is dense is refused before
-anything runs; after a load, its check runs when the step is about to run, before it computes anything:
+The planner tracks which fields exist, not how they are held. A plan that runs `add_filtered` on a dense X passes the
+plan check and stops when `add_filtered` runs, before it computes anything; the steps before it have run:
 
 ```yaml
 inputs: {cells: cells.zarr}
@@ -73,9 +56,8 @@ steps:
   - {step: "anndata:write", inputs: {adata: adata}, target: filtered.zarr, fields: [[layers, filtered]]}
 ```
 
-With `backed: [[layers, null]]` instead of `lazy`, X stays on disk, and the plan stops at step 2 with the check’s
-message. A load’s own check sees how the files hold each field, so a load can refuse, before anything runs, to read a
-field in a way its storage does not allow.
+With `backed: [[layers, null]]` instead of `lazy`, X stays on disk, and the plan stops at step 2 with the step’s
+message.
 
 `example:add_filtered` is defined in a Python module, so this plan runs from Python once the module is imported
 (`Plan.load("chain.yml").run()`). For `annchain chain` to find it, its package registers it; see
@@ -157,8 +139,6 @@ def add_detected(adata: ad.AnnData, *, out: Field, min_count: float = 1):
     """The number of genes with at least ``min_count`` counts in X, per cell, as the obs column ``out``."""
     adata.obs[out[1]] = np.asarray((adata.X >= min_count).sum(axis=1)).ravel()
 ```
-
-Without `check`, the step takes X as it is.
 
 From Python, the step is a function:
 

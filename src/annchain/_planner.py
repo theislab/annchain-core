@@ -114,7 +114,7 @@ def simulate(plan: Plan, pending: Mapping[Path, Known]) -> tuple[list[BoundStep]
     for i, s in enumerate(plan.steps, 1):
         try:
             bound = bind(s.step, s.params, folder=plan.folder)
-        except Exception as e:  # noqa: BLE001  # a check hook may raise anything: report it with the rest
+        except Exception as e:  # noqa: BLE001  # validate_params may raise anything: report it with the rest
             errors.append(f"step {i} ({s.name}): {e}")
             continue
         bound_steps.append(bound)
@@ -137,8 +137,6 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
     if clash := sorted(set(outs) & set(objs)):
         errors.append(f"new objects {clash} would reuse names in use")
     given: dict[str, _Obj] = {}
-    elements: dict[str, dict[Field, Any]] = {}  # what the step's check is given; None where not known
-    stored: dict[str, dict[Field, Any]] = {}
     for inp, annotation in st.inputs.items():
         name = s.inputs.get(inp)
         if name is None:
@@ -150,8 +148,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
         obj, want = objs[name], type_of(annotation)
         if obj.ref is not None and want.holds(ref := coerce_paths(want, obj.ref)):
             try:
-                known, stored[inp] = _listed(want, ref, bound.reads[inp], pending)
-                obj = _Obj(want, known, ref)
+                obj = _Obj(want, _listed(want, ref, bound.reads[inp], pending), ref)
             except Exception as e:  # noqa: BLE001  # the type's handler may raise anything: report it with the rest
                 errors.append(f"input {inp!r}: {name!r}: {e}")
                 continue
@@ -171,13 +168,6 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
         whole = want.handler is None and obj.type.handler is not None  # a fielded value taken whole
         seen = {ALL_FIELDS} if whole else obj.known.fields
         errors += input_problems(bound, inp, name, seen, obj.known.unlisted if want.handler is not None else ())
-        held = fields_of(want, obj.value) if obj.value is not None else stored.get(inp, {})
-        elements[inp] = dict.fromkeys(seen) | held
-    if len(elements) == len(st.inputs):
-        try:
-            bound.check(elements)
-        except Exception as e:  # noqa: BLE001  # the step's own check: report it with the rest
-            errors.append(str(e))
     for o, (cls, fields) in bound.outputs.items():
         t = type_of(cls)
         if t.handler is None:
@@ -211,22 +201,19 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
     return errors
 
 
-def _listed(
-    t: RegisteredType, ref: InputPaths, reads: tuple[Field, ...], pending: Mapping[Path, Known]
-) -> tuple[Known, dict[Field, Any]]:
+def _listed(t: RegisteredType, ref: InputPaths, reads: tuple[Field, ...], pending: Mapping[Path, Known]) -> Known:
     """The fields of files of type ``t``: of those that exist from its handler, of the rest from the plans writing them.
 
-    Also how the files that exist hold each field: the handler's elements. The handler also selects ``reads`` of
-    them, which reads no data, so it refuses a read they cannot give before anything runs.
+    The handler also selects ``reads`` of them, which reads no data, so it refuses a read they cannot give before
+    anything runs.
     """
     if t.handler is None:
-        return Known(frozenset({ALL_FIELDS})), {}
+        return Known(frozenset({ALL_FIELDS}))
     existing = tuple(p for p in ref.paths if p.exists())
-    out, elements = Known(frozenset()), {}
+    out = Known(frozenset())
     if existing:
         t.handler.select(files := t.cls(existing), reads)
-        elements = t.handler.fields(files)
-        out = Known(frozenset(elements))
+        out = Known(frozenset(t.handler.fields(files)))
     for k in (pending.get(p, UNKNOWN) for p in ref.paths if p not in existing):  # a missing path is reported already
         out = Known(out.fields | k.fields, out.unlisted | k.unlisted)
-    return out, elements
+    return out

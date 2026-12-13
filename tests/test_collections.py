@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from toy import Bag, double, expect
+from toy import Bag, double
 
 from annchain import Plan, PlanError, PlanStep, step
 from annchain.fields import CollectionHandler
@@ -11,7 +11,6 @@ from annchain.fields.utils import field_is_under
     "tests:total_each",
     reads={"bags": [["a"]]},
     writes={"bags": [["total"]]},
-    check=lambda params, inputs: expect(inputs, "bags", np.ndarray),
 )
 def total_each(bags: list[Bag]):
     """The total of ``a`` into ``total``, for every member."""

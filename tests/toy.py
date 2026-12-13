@@ -6,7 +6,7 @@ import numpy as np
 
 from annchain import InputPaths, OutputPath, register_type, step
 from annchain.fields import ALL_FIELDS, CollectionHandler, Field, same_fields_as
-from annchain.fields.utils import field_is_under_any, format_field
+from annchain.fields.utils import field_is_under_any
 
 
 class Bag(dict):
@@ -40,20 +40,10 @@ register_type(list[Bag], name="tests:bags", handler=CollectionHandler(list, Bag)
 register_type(dict[str, Bag], name="tests:bag-dict", handler=CollectionHandler(dict, Bag))
 
 
-def expect(inputs, name, cls):
-    """Refuse an input ``name`` whose known elements read are not of class ``cls``: a step's own form check."""
-    for f, element in inputs[name].items():
-        if element is not None and not isinstance(element, cls):
-            raise TypeError(
-                f"{name}{format_field(f) if f else ''} is {type(element).__name__}, expected {cls.__name__}"
-            )
-
-
 @step(
     "tests:double",
     reads={"bag": ["src"]},
     writes={"bag": ["out"]},
-    check=lambda params, inputs: expect(inputs, "bag", np.ndarray),
 )
 def double(bag: Bag, *, src, out):
     """``src`` times two, into ``out``."""

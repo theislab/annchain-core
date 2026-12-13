@@ -58,16 +58,13 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
     given: dict[str, Any] = {}
     before: dict[str, dict[Field, Any]] = {}
     problems: list[str] = []
-    elements: dict[str, Mapping[Field, Any]] = {}
     for n, annotation in s.inputs.items():
         value, t = values[n], type_of(annotation)
         if not t.holds(value):
             raise TypeError(f"{bound.name}: input {n!r} takes {t.name}, got {type(value).__name__}")
-        elements[n] = fields_of(t, value)
-        problems += input_problems(bound, n, n, elements[n])
+        problems += input_problems(bound, n, n, fields_of(t, value))
     if problems:
         raise ValueError(f"{bound.name}: {'; '.join(problems)}")
-    bound.check(elements)
     for n, annotation in s.inputs.items():
         value, handler = values[n], type_of(annotation).handler
         given[n] = value if handler is None else handler.select(value, bound.reads[n])
