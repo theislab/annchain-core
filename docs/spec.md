@@ -84,7 +84,8 @@ package’s, documented in its README.
 - A field is a non-empty tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field, and
   MUST be refused when there is none. There is no field for the whole value: `[]` as a field MUST be refused, and
   "every field" is `None` (§4) or `reads_all`. A handler's `select(value, fields)` gets `None` for every field.
-  `Field` and `FieldHandler` are in `annchain.fields`.
+  A field a step declares it writes or outputs may be a prefix: the planner lets a later read under it pass, and the
+  run checks it. `Field` and `FieldHandler` are in `annchain.fields`.
 - A data input annotated `dict[str, T]` is a **collection**: it takes several objects of type `T`, its **members**. A
   plan binds it to `{member: object}`, such as `inputs: {parts: {plate1: p1, plate2: p2}}`; a direct call takes a
   dict of values. The step gets a dict, member name to value. A field declared on a collection, such as
@@ -325,7 +326,8 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
     existing);
   - a parameter is unknown or missing, or fails the step's `validate_params`, or a path type's handler raises;
   - a step input is unbound, bound to no object, or bound to an object of another type (such as a path bound to an
-    AnnData input), or one object is bound to two inputs of a step;
+    AnnData input), or one object is bound to two inputs of a step, or one in-memory value of a fielded type is given
+    as two plan inputs;
   - a step reads a field no input or earlier step provides, or writes one that exists;
   - a new output takes a name in use, or two of a step's outputs take one name;
   - a target exists, is written twice in the chain, lies inside another target, or lies inside one of the plan's
@@ -348,6 +350,7 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
   refused. Where the write reads an object whose fields under a prefix are known only once it runs (an object of a
   load of plain `InputPaths`, or a new output declared as a fielded class alone), a read under that prefix passes and is
   checked when the later plan runs: a write of `[obsm]` of such an object lets a later load read `[obsm, pca]`.
+- A path an earlier plan overwrites is taken to hold what that plan writes, not what it holds now.
 - A load of several paths, some existing and some written by an earlier plan, sees both: the pending fields as above,
   and what the path type's handler lists for the paths that exist.
 - When a write step has several targets or several fielded inputs, each of its targets is taken to hold every field

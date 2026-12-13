@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning][].
 - Forms: `register_form`, the built-in `annchain:*` forms, and the planner's tracking of forms from step to step.
 - `@annchain.implementation`, `accepts` and `produces`. The typed implementations guide is now `docs/checks.md`.
 
+### Fixed
+
+- A field a step writes or outputs may be a prefix: a later read under it is no longer refused by the planner.
+- In a chain, a load of a target an earlier plan overwrites sees what that plan writes, not the file there now.
+- One in-memory value given as two plan inputs is refused; the planner tracked each name apart, so a write through
+  one name went unseen through the other.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

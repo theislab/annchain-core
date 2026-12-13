@@ -492,6 +492,36 @@ def test_a_load_of_an_existing_and_a_pending_path_sees_both(stored, tmp_path):
         Chain({"first": first, "later": Plan(both, [load_step("both", fields=[["c"]])])}).check()
 
 
+def test_a_load_of_a_target_an_earlier_plan_overwrites_sees_the_new_fields_not_the_old(stored, tmp_path):
+    (target := tmp_path / "t.json").write_text(json.dumps({"old": [1.0]}))
+    save = {"step": "tests:save", "inputs": {"bag": "bag"}, "target": {"path": str(target), "overwrite": True}}
+    first = Plan({"raw": InputPaths(stored)}, [load_step(), save | {"fields": [["a"]]}])
+    later = lambda fields: Plan({"t": InputPaths(target)}, [load_step("t", fields=fields)])
+    Chain({"first": first, "later": later([["a"]])}).check()
+    with pytest.raises(PlanError, match=r"plan 'later': step 1 .*reads \['\[old\]'\] of 't'"):
+        Chain({"first": first, "later": later([["old"]])}).check()
+
+
+def test_a_write_of_a_prefix_lets_a_later_step_read_under_it(bag):
+    @step("tests:put_under", writes={"bag": ["out"]})
+    def put_under(bag: Bag, *, out: Field):
+        bag[(*out, "a")] = np.ones(3)
+
+    @step("tests:read_one", reads={"bag": ["src"]})
+    def read_one(bag: Bag, *, src: Field): ...
+
+    steps = [{"step": put_under, "inputs": {"bag": "bag"}, "out": ["u"]}]
+    Plan({"bag": bag}, [*steps, {"step": read_one, "inputs": {"bag": "bag"}, "src": ["u", "a"]}]).run()
+    with pytest.raises(PlanError, match=r"would overwrite \['\[u\]'\]"):
+        Plan({"bag": bag}, [*steps, *steps]).check()
+
+
+def test_one_value_under_two_names_is_refused(bag):
+    with pytest.raises(PlanError, match=r"inputs 'a' and 'b' are one value"):
+        Plan({"a": bag, "b": bag}, []).check()
+    Plan({"n": 1, "m": 1}, []).check()
+
+
 def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag, stored):
     def positive(n):
         assert n > 0, "n must be positive"

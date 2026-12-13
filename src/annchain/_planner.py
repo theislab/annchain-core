@@ -84,6 +84,8 @@ def simulate(
             objs[name] = _PlanObject(type_of(type(src)), ExpectedFields(all_unknown=True), src)
         else:
             t = type_of(type(src))
+            if t.handler is not None and (same := [n for n, o in objs.items() if o.value is src]):
+                errors.append(f"inputs {same[0]!r} and {name!r} are one value; give it once")
             objs[name] = _PlanObject(t, ExpectedFields(frozenset(fields_of(t, src))), value=src)
     new_targets: dict[Path, ExpectedFields] = {}
     bound_steps = []
@@ -147,11 +149,11 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
             )
             have = have.drop(bound.dropped(fields))
         else:  # None: fields known once the step runs
-            have = ExpectedFields(all_unknown=True) if fields is None else ExpectedFields(frozenset(fields))
+            have = ExpectedFields(all_unknown=True) if fields is None else ExpectedFields.declared(fields)
         objs[s.outputs.get(o, o)] = _PlanObject(t, have)
     for inp, ws in bound.writes.items():
         for obj in given.get(inp, []):
-            obj.expected |= ExpectedFields(frozenset(ws))
+            obj.expected |= ExpectedFields.declared(ws)
 
     for k, path in bound.targets.items():
         if _exists(path) and k not in bound.overwrite_targets:
@@ -231,7 +233,7 @@ def _fields_of_files(
     """
     if t.handler is None:
         return ExpectedFields()
-    existing = tuple(p for p in paths.paths if p.exists())
+    existing = tuple(p for p in paths.paths if p.exists() and p not in earlier_targets)  # an overwrite: not yet
     out = ExpectedFields()
     if existing:
         t.handler.select(files := t.cls(existing), reads)

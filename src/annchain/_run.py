@@ -36,6 +36,12 @@ class ExpectedFields:
     unknown_under: frozenset[Field] = frozenset()
     all_unknown: bool = False
 
+    @classmethod
+    def declared(cls, fields: Iterable[Field]) -> ExpectedFields:
+        """What a step declares it adds: each field is there, and may be a prefix, whose fields are seen when it runs."""
+        fields = frozenset(fields)
+        return cls(fields, fields)
+
     def select(self, fields: Iterable[Field] | None) -> ExpectedFields:
         """What a handler's ``select(value, fields)`` would leave; ``None``: every field."""
         if fields is None:
