@@ -143,17 +143,17 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   `reads` is read whole, and so is one named in `reads_all`, whose fields named in `reads` must still be there. An
   entry is:
   - a parameter name, making that parameter a **field parameter**: its value is parsed by the type's handler. A field
-    parameter annotated `list[...]` or `tuple[...]` (`X | None` counts as `X`) holds several fields and arrives as a
-    tuple of them; any other, bare `list` and unannotated included, holds one field. `None` names none;
+    parameter annotated `list[...]` or `tuple[...]` holds several fields and arrives as a tuple of them; any other,
+    bare `list` and unannotated included, holds one field. `None` names none;
   - or a template list formatted with the bound parameters (`["varm", "{out[1]}"]`).
 
   Any other entry, a callable or a name that is no parameter included, MUST be refused when the step is declared:
   every field a step touches follows from a field parameter or a template. Naming an opaque input in `reads` or
   `writes` MUST be refused.
 
-- A parameter annotated `list[Field]` (`X | None` counts as `X`) is a field parameter too, read or written or not,
-  such as a load's `lazy`: its value is parsed by the handler of the
-  step's fielded inputs. When they are of several types, the step MUST name it in `reads` or `writes` instead.
+- A parameter annotated `list[Field]` is a field parameter too, read or written or not, such as a load's `lazy`: its
+  value is parsed by the handler of the step's fielded inputs. When they are of several types, the step MUST name it
+  in `reads` or `writes` instead.
 
 - `outputs` are **new outputs**, by name: a class (a fielded class alone: its fields are known once the step runs, and
   are not checked); `(class, fields)` for a fielded class with exactly those fields, given as in `reads`; or
