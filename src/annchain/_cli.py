@@ -43,10 +43,6 @@ def _target_path(v: Any) -> Any:
 
 
 def _absolute(p: str | Path, folder: str | Path | None) -> Path:
-    """``p``, if relative, under ``folder`` (else the working directory).
-
-    As the private ``_step._path`` does; the CLI keeps to the public API.
-    """
     return (Path(folder or ".") / p).resolve()
 
 
