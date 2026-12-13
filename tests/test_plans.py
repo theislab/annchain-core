@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import weakref
+from importlib.metadata import entry_points
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,8 +24,9 @@ from annchain import (
     register_type,
     step,
 )
-from annchain._cli import main
 from annchain.fields import Field, same_fields_as
+
+main = entry_points(group="console_scripts")["annchain"].load()
 
 
 def load_step(source="raw", **params):
