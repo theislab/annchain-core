@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning][].
 
 ### Changed
 
+- `ALL_FIELDS` and the empty field `()` are gone. A step reads an input whole with `@step(reads_all=("adata",))`
+  (fields it names in `reads` must still be there), or by leaving it out of `reads`; a new output whose fields are
+  known once the step runs is its class alone (`outputs={"adata": ad.AnnData}`). `[]` as a field is refused; every
+  field is `None`, for a parameter annotated `list[Field] | None`, and a handler's `select` gets `None` for it.
+  `Step.bind` shows a whole read as `null`.
+- A plan with a step defined in `__main__` can be written; checking it elsewhere refuses a step it cannot find, and
+  says how a step is found.
 - `validate_params` takes the parameters it names as keywords, as the step does (`def _check(out: Field)`), instead
   of one dict; a name that is not a parameter is refused when the step is declared.
 - A `list[Field]` parameter that is `None` names every field (`[]` names none).

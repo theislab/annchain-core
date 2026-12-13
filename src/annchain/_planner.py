@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from annchain._run import fields_of, input_problems
 from annchain._step import BoundStep, bind
 from annchain._types import InputPaths, RegisteredType, coerce_paths, is_paths, type_of
-from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields import Field, same_fields_as
 from annchain.fields.utils import field_is_under_any
 
 if TYPE_CHECKING:
@@ -27,23 +28,35 @@ class Known:
     """What the planner knows of an object's fields.
 
     ``fields`` are those listed; ``unlisted`` are prefixes whose fields are not known until the plan runs, such as what a
-    write takes of an object seen only once it is read. ``{()}``: no field is known.
+    write takes of an object seen only once it is read; with ``everything``, no field is known until then.
     """
 
     fields: frozenset[Field]
     unlisted: frozenset[Field] = frozenset()
+    everything: bool = False
 
-    def taken(self, reads: Iterable[Field]) -> Known:
-        """What ``reads`` take of the object."""
+    def taken(self, reads: Iterable[Field], whole: bool = False) -> Known:
+        """What ``reads`` take of the object; ``whole``: all of it."""
+        if whole:
+            return self
         reads = list(reads)
-        unlisted = {r for r in reads if field_is_under_any(r, self.unlisted)}
+        unlisted = {r for r in reads if self.everything or field_is_under_any(r, self.unlisted)}
         return Known(
             frozenset(f for f in self.fields if field_is_under_any(f, reads)),
             frozenset(unlisted | {u for u in self.unlisted if field_is_under_any(u, reads)}),
         )
 
+    def without(self, drop: Iterable[Field]) -> Known:
+        """Without ``drop`` and the fields under them."""
+        drop = list(drop)
+        kept = lambda fs: frozenset(f for f in fs if not field_is_under_any(f, drop))
+        return Known(kept(self.fields), kept(self.unlisted), self.everything)
 
-UNKNOWN = Known(frozenset(), frozenset({ALL_FIELDS}))
+    def __or__(self, other: Known) -> Known:
+        return Known(self.fields | other.fields, self.unlisted | other.unlisted, self.everything or other.everything)
+
+
+UNKNOWN = Known(frozenset(), everything=True)
 
 
 @dataclass
@@ -115,7 +128,7 @@ def simulate(plan: Plan, pending: Mapping[Path, Known]) -> tuple[list[BoundStep]
         try:
             bound = bind(s.step, s.params, folder=plan.folder)
         except Exception as e:  # noqa: BLE001  # validate_params may raise anything: report it with the rest
-            errors.append(f"step {i} ({s.name}): {e}")
+            errors.append(f"step {i} ({s.name}): {e.args[0] if isinstance(e, KeyError) else e}")
             continue
         bound_steps.append(bound)
         errors += [f"step {i} ({bound.name}): {e}" for e in _check_step(s, bound, objs, pending, written)]
@@ -148,7 +161,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
         obj, want = objs[name], type_of(annotation)
         if obj.ref is not None and want.holds(ref := coerce_paths(want, obj.ref)):
             try:
-                obj = _Obj(want, _listed(want, ref, bound.reads[inp], pending), ref)
+                obj = _Obj(want, _listed(want, ref, None if inp in bound.whole else bound.reads[inp], pending), ref)
             except Exception as e:  # noqa: BLE001  # the type's handler may raise anything: report it with the rest
                 errors.append(f"input {inp!r}: {name!r}: {e}")
                 continue
@@ -165,26 +178,23 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
             errors.append(f"input {inp!r}: {name!r} is of type {obj.type.name}; the step takes {want.name}{hint}")
             continue
         given[inp] = obj
-        whole = want.handler is None and obj.type.handler is not None  # a fielded value taken whole
-        seen = {ALL_FIELDS} if whole else obj.known.fields
-        errors += input_problems(bound, inp, name, seen, obj.known.unlisted if want.handler is not None else ())
+        known = obj.known
+        errors += input_problems(bound, inp, name, known.fields, known.unlisted, known.everything)
     for o, (cls, fields) in bound.outputs.items():
         t = type_of(cls)
         if t.handler is None:
-            have = Known(frozenset({ALL_FIELDS}))
+            have = Known(frozenset())
         elif isinstance(fields, same_fields_as):
-            have = given[fields.name].known.taken(bound.reads[fields.name]) if fields.name in given else UNKNOWN
-            if drop := bound.dropped(fields):
-                kept = lambda fs: frozenset(f for f in fs if not field_is_under_any(f, drop))
-                have = Known(kept(have.fields), kept(have.unlisted))
-        else:  # [ALL_FIELDS]: fields known once the step runs
-            listed = frozenset(f for f in fields if f != ALL_FIELDS)
-            have = Known(listed, frozenset({ALL_FIELDS}) if len(listed) < len(fields) else frozenset())
+            src = fields.name
+            have = given[src].known.taken(bound.reads[src], src in bound.whole) if src in given else UNKNOWN
+            have = have.without(bound.dropped(fields))
+        else:  # None: fields known once the step runs
+            have = UNKNOWN if fields is None else Known(frozenset(fields))
         objs[s.outputs.get(o, o)] = _Obj(t, have)
     for inp, ws in bound.writes.items():
         if inp in given:
             old = given[inp].known
-            given[inp].known = Known(old.fields | set(ws), old.unlisted)
+            given[inp].known = old | Known(frozenset(ws))
 
     for k, path in bound.targets.items():
         if _taken(path) and k not in bound.overwrite_targets:
@@ -197,26 +207,28 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
             errors.append(f"{k}: {path} is inside input {inside[0]!r}; a plan does not write to its inputs")
         elif holds := [n for n, o in objs.items() if o.ref and any(p.is_relative_to(path) for p in o.ref.paths)]:
             errors.append(f"{k}: {path} holds input {holds[0]!r}; a plan does not write to its inputs")
-        read = [obj.known.taken(bound.reads[i]) for i, obj in given.items() if type_of(st.inputs[i]).handler]
-        fields = frozenset().union(*(r.fields for r in read))
-        unlisted = frozenset().union(*(r.unlisted for r in read))
-        written[path] = Known(fields, unlisted) if fields or unlisted else UNKNOWN
+        read = [
+            o.known.taken(bound.reads[i], i in bound.whole) for i, o in given.items() if type_of(st.inputs[i]).handler
+        ]
+        written[path] = functools.reduce(Known.__or__, read, Known(frozenset())) if read else UNKNOWN
     return errors
 
 
-def _listed(t: RegisteredType, ref: InputPaths, reads: tuple[Field, ...], pending: Mapping[Path, Known]) -> Known:
+def _listed(
+    t: RegisteredType, ref: InputPaths, reads: tuple[Field, ...] | None, pending: Mapping[Path, Known]
+) -> Known:
     """The fields of files of type ``t``: of those that exist from its handler, of the rest from the plans writing them.
 
-    The handler also selects ``reads`` of them, which reads no data, so it refuses a read they cannot give before
-    anything runs.
+    The handler also selects ``reads`` of them (``None``: every field), which reads no data, so it refuses a read they
+    cannot give before anything runs.
     """
     if t.handler is None:
-        return Known(frozenset({ALL_FIELDS}))
+        return Known(frozenset())
     existing = tuple(p for p in ref.paths if p.exists())
     out = Known(frozenset())
     if existing:
         t.handler.select(files := t.cls(existing), reads)
         out = Known(frozenset(t.handler.fields(files)))
     for k in (pending.get(p, UNKNOWN) for p in ref.paths if p not in existing):  # a missing path is reported already
-        out = Known(out.fields | k.fields, out.unlisted | k.unlisted)
+        out |= k
     return out

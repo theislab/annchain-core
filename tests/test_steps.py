@@ -6,7 +6,7 @@ from toy import Bag, BagPaths, double, load
 
 import annchain
 from annchain import InputPaths, register_type, step
-from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields import Field, same_fields_as
 
 
 class SubBag(Bag):
@@ -157,11 +157,11 @@ def test_what_a_step_does_is_checked(bag, declared, body, message, request):
 
 
 def test_declaration_resolves_parameters_and_templates():
-    @step("tests:templates", reads={"bag": [ALL_FIELDS]}, writes={"bag": ["out", ["{out[0]}", "info"]]})
+    @step("tests:templates", reads={"bag": [["a"]]}, writes={"bag": ["out", ["{out[0]}", "info"]]})
     def templates(bag: Bag, *, out): ...
 
     shown = templates.bind({"out": ["pca"]})
-    assert (shown["reads"], shown["writes"]) == ({"bag": [[]]}, {"bag": [["pca"], ["pca", "info"]]})
+    assert (shown["reads"], shown["writes"]) == ({"bag": [["a"]]}, {"bag": [["pca"], ["pca", "info"]]})
     with pytest.raises(TypeError, match="needs the parameters"):
         templates.bind()
     with pytest.raises(TypeError, match="takes no parameter"):
@@ -202,7 +202,7 @@ def test_none_for_a_list_of_fields_is_every_field_and_drop_leaves_some_out():
         return Bag({f: v for f, v in bag.items() if not any(f[: len(d)] == d for d in drop)})
 
     bag = Bag({("a",): np.ones(1), ("m", "x"): np.ones(1), ("m", "y"): np.ones(1)})
-    assert take.bind()["reads"] == {"bag": [[]]}
+    assert take.bind()["reads"] == {"bag": None}
     assert set(take(bag)) == set(bag)
     assert set(take(bag, drop=[["m", "x"]])) == {("a",), ("m", "y")}
     assert set(take(bag, keep=[["m"]], drop=[["m", "y"]])) == {("m", "x")}
@@ -268,10 +268,9 @@ def _takes_sealed(sealed: Sealed): ...
             lambda: step("tests:to_sealed", writes={"sealed": [["a"]]})(_takes_sealed),
             r"writes names \['sealed'\], whose types are read-only",
         ),
-        (lambda: step("tests:no_fields", outputs={"out": Bag})(_takes_bag), r"give \(class, fields\)"),
         (
             lambda: step("tests:plain_copy", outputs={"bag": (Bag, same_fields_as("source"))})(_takes_plain_paths),
-            r"'bag' is same_fields_as\('source'\), but InputPaths has no fields; give \(class, \[ALL_FIELDS\]\)",
+            r"'bag' is same_fields_as\('source'\), but InputPaths has no fields; give the class alone",
         ),
         (
             lambda: step("tests:opaque_fields", outputs={"n": (int, [["k"]])})(_takes_bag),
@@ -307,7 +306,7 @@ def _takes_sealed(sealed: Sealed): ...
         ),
         (
             lambda: step("tests:computed", reads={"bag": [lambda p: [["a"]]]})(_takes_bag),
-            r"reads names fields by parameter names, template lists or ALL_FIELDS, not <function",
+            r"reads names fields by parameter names or template lists, not <function",
         ),
     ],
 )

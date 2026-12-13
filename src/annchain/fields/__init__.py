@@ -1,6 +1,6 @@
 """Fields: tuple paths into a value, such as ``("obsm", "pca")``.
 
-A prefix holds every field under it; :data:`ALL_FIELDS`, the empty path, is the whole value. A type made of fields is
+A prefix holds every field under it. A type made of fields is
 registered with a :class:`FieldHandler`, which parses, lists, selects and adds its fields, or with a
 :class:`ReadOnlyFieldHandler`, which does not add them.
 """
@@ -14,12 +14,10 @@ from typing import Any, Protocol, cast
 from annchain._types import type_of
 from annchain.fields.utils import EVERY_MEMBER, fields_not_provided, format_field
 
-__all__ = ["ALL_FIELDS", "CollectionHandler", "Field", "FieldHandler", "ReadOnlyFieldHandler", "same_fields_as"]
+__all__ = ["CollectionHandler", "Field", "FieldHandler", "ReadOnlyFieldHandler", "same_fields_as"]
 
 Field = tuple
 """A field: a tuple path into a value, such as ``("obsm", "pca")``."""
-ALL_FIELDS: Field = ()
-"""The whole value, as the empty path. ``reads={"adata": [ALL_FIELDS]}`` reads all of it."""
 
 
 @dataclass(frozen=True)
@@ -47,8 +45,8 @@ class ReadOnlyFieldHandler(Protocol):
     def fields(self, value: Any) -> dict[Field, Any]:
         """Every field of ``value`` and its element, without loading data."""
 
-    def select(self, value: Any, fields: Iterable[Field]) -> Any:
-        """A new value holding only ``fields`` (prefixes included), its arrays shared but read-only."""
+    def select(self, value: Any, fields: Iterable[Field] | None) -> Any:
+        """A new value holding only ``fields`` (prefixes included; ``None``: every field), its arrays shared but read-only."""
 
 
 class FieldHandler(ReadOnlyFieldHandler, Protocol):
@@ -90,14 +88,19 @@ class CollectionHandler:
         """Each member's fields, under its position or key."""
         return {(m, *f): el for m, v in self._items(value) for f, el in self._handler.fields(v).items()}
 
-    def select(self, value: Any, fields: Iterable[Field]) -> Any:
-        """Each member with its fields among ``fields``; a missing field names the member."""
-        fields = list(fields)
+    def select(self, value: Any, fields: Iterable[Field] | None) -> Any:
+        """Each member with its fields among ``fields`` (``None``: every field); a missing field names the member."""
+        fields = None if fields is None else list(fields)
         out = {}
         for m, v in self._items(value):
-            mine = [f[1:] for f in fields if len(f) == 0 or f[0] is EVERY_MEMBER or f[0] == m]
-            have = self._handler.fields(v)
-            if lacking := [format_field(f) for f in fields_not_provided(mine, have) if f]:
+            if fields is None:
+                out[m] = self._handler.select(v, None)
+                continue
+            if (m,) in fields:  # the whole member
+                out[m] = self._handler.select(v, None)
+                continue
+            mine = [f[1:] for f in fields if f[0] is EVERY_MEMBER or f[0] == m]
+            if lacking := [format_field(f) for f in fields_not_provided(mine, self._handler.fields(v))]:
                 raise KeyError(f"[{m}] has no {lacking}")
             out[m] = self._handler.select(v, mine)
         return out if isinstance(value, dict) else [out[i] for i in range(len(value))]

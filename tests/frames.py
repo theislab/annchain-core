@@ -13,23 +13,23 @@ import pandas as pd
 import zarr
 
 from annchain import InputPaths, OutputPath, register_type, step
-from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields import Field, same_fields_as
 
 
 class FrameFieldHandler:
-    """A field is one column, ``["ratio"]``; ``[]`` is the whole frame."""
+    """A field is one column, ``["ratio"]``."""
 
     def parse(self, f) -> Field:
-        if not isinstance(f, list | tuple) or len(f) > 1 or not all(isinstance(c, str) for c in f):
+        if not isinstance(f, list | tuple) or len(f) != 1 or not isinstance(f[0], str):
             raise ValueError(f"a column is a list of one name, such as [ratio]; got {f!r}")
         return tuple(f)
 
     def fields(self, frame: pd.DataFrame) -> dict[Field, Any]:
         return {(c,): frame[c] for c in frame.columns}
 
-    def select(self, frame: pd.DataFrame, fields: Iterable[Field]) -> Any:
-        fields = list(fields)
-        return frame[[c for c in frame.columns if ALL_FIELDS in fields or (c,) in fields]].copy()
+    def select(self, frame: pd.DataFrame, fields: Iterable[Field] | None) -> Any:
+        fields = None if fields is None else list(fields)
+        return frame[[c for c in frame.columns if fields is None or (c,) in fields]].copy()
 
     def put(self, frame: pd.DataFrame, f: Field, column) -> None:
         frame[f[0]] = column
@@ -55,7 +55,7 @@ class FramePathsFieldHandler:
         g = zarr.open_group(paths.path, mode="r")
         return {(c,): g[c] for c in _columns(g)}
 
-    def select(self, paths: FramePaths, fields: Iterable[Field]) -> FramePaths:
+    def select(self, paths: FramePaths, fields: Iterable[Field] | None) -> FramePaths:
         return paths
 
 
@@ -67,10 +67,10 @@ register_type(FramePaths, name="example:frame-paths", handler=FramePathsFieldHan
     reads={"source": ["fields"]},
     outputs={"frame": (pd.DataFrame, same_fields_as("source"))},
 )
-def read_frame(source: FramePaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
-    """``fields`` of a stored frame."""
+def read_frame(source: FramePaths, *, fields: list[Field] | None = None):
+    """``fields`` of a stored frame (``None``: every column)."""
     g = zarr.open_group(source.path, mode="r")
-    columns = [c for c in _columns(g) if ALL_FIELDS in fields or (c,) in fields]
+    columns = [c for c in _columns(g) if fields is None or (c,) in fields]
     index = cast("pd.Index", ad.io.read_elem(g[cast("str", g.attrs["_index"])]))
     return pd.DataFrame({c: ad.io.read_elem(g[c]) for c in columns}, index=index)
 
@@ -82,6 +82,6 @@ def add_ratio(frame: pd.DataFrame, *, num: Field, den: Field, out: Field):
 
 
 @step("example:write_frame", reads={"frame": ["fields"]})
-def write_frame(frame: pd.DataFrame, *, target: OutputPath, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+def write_frame(frame: pd.DataFrame, *, target: OutputPath, fields: list[Field] | None = None):
     """``fields`` of ``frame`` as a zarr store."""
     ad.io.write_elem(zarr.open_group(target.path, mode="w-"), "/", frame)  # "w-": fails if the path exists

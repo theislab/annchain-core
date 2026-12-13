@@ -51,8 +51,6 @@ class PlanStep:
         """
         bound = bind(self.step, self.params, folder=folder)
         s = bound.step
-        if s.fn.__module__ == "__main__":
-            raise ValueError(f"step {s.name!r} is defined in __main__; a plan using it cannot rerun elsewhere")
         out: dict[str, Any] = {"step": self.name, "inputs": self.inputs}
         out |= {"outputs": self.outputs} if self.outputs else {}
         for p in s._params:

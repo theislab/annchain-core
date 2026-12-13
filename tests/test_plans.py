@@ -24,7 +24,7 @@ from annchain import (
     step,
 )
 from annchain._cli import main
-from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields import Field, same_fields_as
 
 
 def load_step(source="raw", **params):
@@ -384,10 +384,10 @@ def test_a_string_in_python_is_a_value(stored):
     assert Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}]).run()["loud"] == "WORLD"
 
 
-@step("tests:load_unseen", outputs={"bag": (Bag, [ALL_FIELDS])})
+@step("tests:load_unseen", outputs={"bag": Bag})
 def load_unseen(source: InputPaths):
     """A bag from a JSON file; its fields are known only once it is read."""
-    return toy.load.fn(source, fields=[ALL_FIELDS])
+    return toy.load.fn(source)
 
 
 def test_what_the_planner_cannot_see_is_checked_when_the_step_runs(stored):
@@ -509,7 +509,7 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
     def checked(bag: Bag, *, n: int): ...
 
     @step("tests:load_broken", reads={"source": ["fields"]}, outputs={"bag": (Bag, same_fields_as("source"))})
-    def load_broken(source: BrokenPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+    def load_broken(source: BrokenPaths, *, fields: list[Field] | None = None):
         return Bag()
 
     steps = [
@@ -527,20 +527,10 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
     assert "n must be positive" in str(e.value) and "cannot read the header" in str(e.value)
 
 
-def test_a_plan_file_refuses_code_defined_in_main(bag, tmp_path, monkeypatch):
-    @step("tests:main_only", reads={"bag": [["a"]]})
-    def main_only(bag: Bag): ...
-
-    monkeypatch.setattr(main_only.fn, "__module__", "__main__")
-    plan = Plan({"raw": InputPaths(tmp_path / "in.json")}, [{"step": main_only, "inputs": {"bag": "raw"}}])
-    with pytest.raises(ValueError, match=r"step 'tests:main_only' is defined in __main__"):
-        plan.to_yaml(tmp_path / "plan.yml")
-
-
 def test_a_written_plan_names_every_parameter(stored, tmp_path):
     plan = Plan({"raw": InputPaths(stored)}, [load_step(), double_step(["a"], ["b"])])
     assert plan.to_dict()["steps"] == [
-        {"step": "tests:load", "inputs": {"source": "raw"}, "fields": [[]]},
+        {"step": "tests:load", "inputs": {"source": "raw"}, "fields": None},
         {"step": "tests:double", "inputs": {"bag": "bag"}, "src": ["a"], "out": ["b"]},
     ]
     plain = Plan({"n": 3}, [{"step": options, "inputs": {"bag": "n"}, "rename": {"a": "b"}, "k": np.int64(2)}])
@@ -552,7 +542,7 @@ def test_a_written_plan_names_every_parameter(stored, tmp_path):
 def test_a_plan_returns_what_its_last_step_makes_and_frees_each_object_after_its_last_reader():
     made = []
 
-    @step("tests:make_bag", outputs={"bag": (Bag, [ALL_FIELDS])})
+    @step("tests:make_bag", outputs={"bag": Bag})
     def make_bag():
         made.append(weakref.ref(b := Bag({("a",): np.ones(2)})))
         return b

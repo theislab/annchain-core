@@ -49,8 +49,6 @@ package’s, documented in its README.
   type, and annchain does not track it: a step that cares checks the elements it is given (§5.2). A plugin MAY name
   such representations and give its steps helpers to check them.
 
-`ALL_FIELDS`, the empty field, is a field: the whole value.
-
 ### 3.1 Types
 
 - A type is registered with `register_type(cls, name=..., handler=...)`. `name` MUST be namespaced
@@ -76,17 +74,18 @@ package’s, documented in its README.
   a read the storage does not allow. An input annotated with a path type takes plain
   `InputPaths`, as a plan file gives them, as that type.
 
-- A class registered without `handler`, or not registered, is opaque: a step gets the value whole, as the one field
-  `ALL_FIELDS`. `pandas.DataFrame`, for example, is opaque unless a package registers it with a handler.
+- A class registered without `handler`, or not registered, is opaque: it has no fields, and a step gets the value
+  whole. `pandas.DataFrame`, for example, is opaque unless a package registers it with a handler.
 
 - When an annotation is not registered, the `annchain.types` entry points are loaded once, so a package can register
   its types on import.
 
 ### 3.2 Fields
 
-- A field is a tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field, and MUST be
-  refused when there is none. `ALL_FIELDS`, the empty tuple, is the whole value. `Field`, `ALL_FIELDS`, `FieldHandler` and `CollectionHandler` are in
-  `annchain.fields`.
+- A field is a non-empty tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field, and
+  MUST be refused when there is none. There is no field for the whole value: `[]` as a field MUST be refused, and
+  "every field" is `None` (§4) or `reads_all`. A handler's `select(value, fields)` gets `None` for every field.
+  `Field`, `FieldHandler` and `CollectionHandler` are in `annchain.fields`.
 - **Collections** are registered explicitly:
   `register_type(list[ad.AnnData], name="anndata:list", handler=CollectionHandler(list, ad.AnnData))`, and the same
   for a `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member; a single
@@ -141,13 +140,13 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 - Its keyword-only parameters are its **parameters**. Each parameter annotated `OutputPath` or `OutputPath | None` is a
   **target**, a path the step writes; a step MAY have several, and `None` writes nothing.
 
-- `reads` and `writes` give, per fielded input, the fields it reads and adds; a fielded input not named in `reads` is
-  read whole. An entry is:
+- `reads` and `writes` give, per fielded input, a list of the fields it reads and adds; a fielded input not named in
+  `reads` is read whole, and so is one named in `reads_all`, whose fields named in `reads` must still be there. An
+  entry is:
   - a parameter name, making that parameter a **field parameter**: its value is parsed by the type's handler. A field
     parameter annotated `list[...]` or `tuple[...]` (`X | None` counts as `X`) holds several fields and arrives as a
     tuple of them; any other, bare `list` and unannotated included, holds one field. `None` names none;
-  - a template list formatted with the bound parameters (`["varm", "{out[1]}"]`);
-  - or `ALL_FIELDS`.
+  - or a template list formatted with the bound parameters (`["varm", "{out[1]}"]`).
 
   Any other entry, a callable or a name that is no parameter included, MUST be refused when the step is declared:
   every field a step touches follows from a field parameter or a template. Naming an opaque input in `reads` or
@@ -157,20 +156,21 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   such as a load's `lazy`: its value is parsed by the handler of the
   step's fielded inputs. When they are of several types, the step MUST name it in `reads` or `writes` instead.
 
-- `outputs` are **new outputs**, by name: an opaque class; `(class, fields)` for a fielded class, its fields given as in
-  `reads`; or `same_fields_as(input)`, a new object with exactly the fields the step reads of that input, of its class,
+- `outputs` are **new outputs**, by name: a class (a fielded class alone: its fields are known once the step runs, and
+  are not checked); `(class, fields)` for a fielded class with exactly those fields, given as in `reads`; or
+  `same_fields_as(input)`, a new object with exactly the fields the step reads of that input, of its class,
   or `(class, same_fields_as(input))` of another (a load's output, from its path input). `same_fields_as(input,
-  drop=param)` leaves out the fields a `list[Field]` parameter names, and those under them. That input MUST have
-  fields: of plain `InputPaths` or an opaque input, `(class, [ALL_FIELDS])` says the fields are known once the step
-  runs. A new output MUST NOT be named like an input; a step adds fields to an input with `writes`.
+  drop=param)` leaves out the fields a `list[Field]` parameter (not `| None`) names, and those under them. That input
+  MUST have fields: of plain `InputPaths` or an opaque input, give the class alone. A new output MUST NOT be named like an input; a step adds fields to an input with `writes`.
 
 - `validate_params`, optional, takes as keywords the bound parameters it names (all of them with `**kwargs`), before
   templates are formatted, and raises on a bad combination; the planner reports whatever it raises as a problem of
   that step, before any data is read. A name that is not a parameter of the step MUST be refused when the step is
   declared.
 
-- A parameter annotated `list[Field]` that is `None` names every field; `[]` names none. A single `Field` that is
-  `None` names none.
+- A parameter annotated `list[Field] | None` that is `None` names every field; `[]` names none. One annotated
+  `list[Field]` MUST refuse `None`. A single `Field` that is `None` names none. A list parameter that is `None` MUST
+  NOT name what a step writes.
 
 - Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step or a
   type under a name already registered MUST be refused, even by the same definition run again. A package
@@ -314,8 +314,9 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - A plan step names its `step`, binds each data input to an object (`inputs`), MAY rename new outputs (`outputs`, by
   default their own names), and gives its parameters.
 - A plan written to YAML names every parameter, defaults included, so it runs the same after a default changes.
-  Writing MUST refuse in-memory inputs, and steps defined in `__main__`, since the file could not run elsewhere; a
-  default that YAML cannot hold is refused too.
+  Writing MUST refuse in-memory inputs, since the file could not run elsewhere; a default that YAML cannot hold is
+  refused too. A plan file names its steps, so it reruns where they are registered: by an installed `annchain.steps`
+  entry point, or by importing their module first. Checking refuses a step it cannot find, saying so.
 
 ### 8.2 Checking
 
@@ -347,7 +348,7 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - A chain is plans in order. When the chain is checked as a whole, a plan's input may be a path an earlier plan's
   target will hold. A load of that path sees the fields the target's write step reads; a read of anything else MUST be
   refused. Where the write reads an object whose fields under a prefix are known only once it runs (an object of a
-  load of plain `InputPaths`, or a new output declared `(class, [ALL_FIELDS])`), a read under that prefix passes and is
+  load of plain `InputPaths`, or a new output declared as a fielded class alone), a read under that prefix passes and is
   checked when the later plan runs: a write of `[obsm]` of such an object lets a later load read `[obsm, pca]`.
 - A load of several paths, some existing and some written by an earlier plan, sees both: the pending fields as above,
   and what the path type's handler lists for the paths that exist.

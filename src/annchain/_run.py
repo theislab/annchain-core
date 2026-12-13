@@ -7,7 +7,7 @@ from typing import Any
 
 from annchain._step import BoundStep
 from annchain._types import OutputPath, RegisteredType, coerce_paths, is_paths, type_of
-from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields import Field, same_fields_as
 from annchain.fields.utils import (
     field_is_under,
     field_is_under_any,
@@ -23,32 +23,37 @@ def _same(a: Any, b: Any) -> bool:
 
 
 def input_problems(
-    bound: BoundStep, inp: str, name: str, have: Iterable[Field], unlisted: Iterable[Field] = ()
+    bound: BoundStep,
+    inp: str,
+    name: str,
+    have: Iterable[Field],
+    unlisted: Iterable[Field] = (),
+    everything: bool = False,
 ) -> list[str]:
     """What stops ``bound`` from taking ``have`` as its input ``inp``; the planner and the run both check this.
 
-    The planner passes ``unlisted``, prefixes whose fields are not known yet: a read under one, or above one, is checked
-    when the step runs.
+    The planner passes ``unlisted``, prefixes whose fields are not known yet (``everything``: no field is known yet): a
+    read under one, or above one, is checked when the step runs.
     """
     reads, writes = bound.reads[inp], bound.writes.get(inp, ())
     have, unlisted = list(have), list(unlisted)
     out = []
-    if lacking := [
-        f
-        for f in fields_not_provided([f for f in reads if f != ALL_FIELDS], have)
-        if not field_is_under_any(f, unlisted) and not any(field_is_under(u, f) for u in unlisted)
-    ]:
+    if not everything and (
+        lacking := [
+            f
+            for f in fields_not_provided(reads, have)
+            if not field_is_under_any(f, unlisted) and not any(field_is_under(u, f) for u in unlisted)
+        ]
+    ):
         out.append(f"reads {list(map(format_field, lacking))} of {name!r}, which no input or earlier step provides")
-    if clash := [
-        format_field(w) for w in writes if any(field_is_under(h, w) or (h and field_is_under(w, h)) for h in have)
-    ]:
+    if clash := [format_field(w) for w in writes if any(field_is_under(h, w) or field_is_under(w, h) for h in have)]:
         out.append(f"would overwrite {clash} of {name!r}")
     return out
 
 
 def fields_of(t: RegisteredType, value: Any) -> dict[Field, Any]:
-    """``value``'s fields by its type ``t``; an opaque value is one field, the whole of it."""
-    return t.handler.fields(value) if t.handler is not None else {ALL_FIELDS: value}
+    """``value``'s fields by its type ``t``; an opaque value has none."""
+    return t.handler.fields(value) if t.handler is not None else {}
 
 
 def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, OutputPath]) -> dict[str, Any]:
@@ -67,9 +72,10 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
         raise ValueError(f"{bound.name}: {'; '.join(problems)}")
     for n, annotation in s.inputs.items():
         value, handler = values[n], type_of(annotation).handler
-        given[n] = value if handler is None else handler.select(value, bound.reads[n])
+        given[n] = value if handler is None else handler.select(value, None if n in bound.whole else bound.reads[n])
         if handler is not None:  # of files, their fields: a path type's select keeps every path
-            before[n] = fields_under(handler.fields(given[n]), bound.reads[n])
+            have = handler.fields(given[n])
+            before[n] = have if n in bound.whole else fields_under(have, bound.reads[n])
 
     result = s.fn(*given.values(), **(bound.params | dict(targets)))
 
@@ -105,7 +111,7 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
                 drop = bound.dropped(fields)
                 want = {f for f in before[fields.name] if not field_is_under_any(f, drop)}
                 undeclared, lacking = have.keys() - want, want - have.keys()
-            elif ALL_FIELDS in fields:
+            elif fields is None:  # known once the step runs
                 undeclared, lacking = set(), set()
             else:
                 undeclared, lacking = set(fields_under_none(have, fields)), set(fields_not_provided(fields, have))
