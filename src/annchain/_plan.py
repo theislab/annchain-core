@@ -16,7 +16,7 @@ from typing import Any
 
 import yaml
 
-from annchain._planner import PlanError, _taken, checked, checked_chain
+from annchain._planner import PlanError, _exists, checked, checked_chain, object_names
 from annchain._run import call
 from annchain._step import BoundStepJSON, Step, _path, _plain, bind
 from annchain._types import InputPaths, OutputPath
@@ -33,7 +33,7 @@ class PlanStep:
         self,
         step: str | Step,
         *,
-        inputs: Mapping[str, str],
+        inputs: Mapping[str, str | Mapping[str, str]],
         outputs: Mapping[str, str] | None = None,
         params: Mapping[str, Any] | None = None,
     ):
@@ -51,8 +51,6 @@ class PlanStep:
         """
         bound = bind(self.step, self.params, folder=folder)
         s = bound.step
-        if s.fn.__module__ == "__main__":
-            raise ValueError(f"step {s.name!r} is defined in __main__; a plan using it cannot rerun elsewhere")
         out: dict[str, Any] = {"step": self.name, "inputs": self.inputs}
         out |= {"outputs": self.outputs} if self.outputs else {}
         for p in s._params:
@@ -78,13 +76,6 @@ class PlanStep:
             outputs=d.pop("outputs", None),
             params=d,
         )
-
-
-def _source(v: Any, folder: str | Path | None = None) -> Any:
-    """A plan input from YAML or the command line: a path or a list of them is a :class:`InputPaths`."""
-    if isinstance(v, str | Path) or (isinstance(v, list) and v and all(isinstance(p, str | Path) for p in v)):
-        return InputPaths(_path(p, folder) for p in (v if isinstance(v, list) else [v]))
-    return v
 
 
 class Plan:
@@ -113,7 +104,11 @@ class Plan:
     def from_dict(cls, d: Mapping, folder: str | Path | None = None) -> Plan:
         if extra := set(d) - {"inputs", "steps"}:
             raise ValueError(f"a plan has inputs and steps, not {sorted(extra)}")
-        inputs = {k: _source(v, folder) for k, v in (d.get("inputs") or {}).items()}
+        inputs = {}
+        for k, v in (d.get("inputs") or {}).items():  # a path or a list of them is an InputPaths
+            paths = [v] if isinstance(v, str | Path) else v
+            is_paths = isinstance(paths, list) and len(paths) > 0 and all(isinstance(p, str | Path) for p in paths)
+            inputs[k] = InputPaths(_path(p, folder) for p in paths) if is_paths else v
         return cls(inputs, d["steps"], folder=folder)
 
     @classmethod
@@ -155,23 +150,26 @@ class Plan:
         the fields steps add, as a step called directly adds them; pass copies to keep the originals.
         """
         bound_steps = checked(self)
-        last = {name: i for i, s in enumerate(self.steps) for name in s.inputs.values()}
+        last = {name: i for i, s in enumerate(self.steps) for v in s.inputs.values() for name in object_names(v)}
         state, new = dict(self.inputs), {}
         for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
-            taken = {k: p for k, p in bound.targets.items() if _taken(p)}
-            if existing := [str(p) for k, p in taken.items() if k not in bound.overwrite_targets]:
+            on_disk = {k: p for k, p in bound.targets.items() if _exists(p)}
+            if existing := [str(p) for k, p in on_disk.items() if k not in bound.overwrite_targets]:
                 raise FileExistsError(f"{bound.name}: {existing[0]} exists; targets are written once")
-            for p in taken.values():
+            for p in on_disk.values():
                 if p.is_dir() and not p.is_symlink():
                     shutil.rmtree(p)
                 else:
                     p.unlink()
             for p in bound.targets.values():
                 p.parent.mkdir(parents=True, exist_ok=True)
-            values = {inp: state[s.inputs[inp]] for inp in bound.step.inputs}
+            values = {
+                inp: {k: state[v] for k, v in b.items()} if isinstance(b := s.inputs[inp], Mapping) else state[b]
+                for inp in bound.step.inputs
+            }
             targets = {k: OutputPath(p) for k, p in bound.targets.items()}
             new = {s.outputs.get(o, o): v for o, v in call(bound, values, targets).items()}
-            if missing := [str(p) for p in bound.targets.values() if not _taken(p)]:
+            if missing := [str(p) for p in bound.targets.values() if not _exists(p)]:
                 raise ValueError(f"{bound.name}: nothing was written to {missing}")
             state.update(new)
             del values

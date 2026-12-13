@@ -1,110 +1,131 @@
+import json
+
 import numpy as np
 import pytest
 from toy import Bag, double
 
-from annchain import Plan, PlanError, PlanStep, step
-from annchain.fields import CollectionHandler
-from annchain.fields.utils import field_is_under
+from annchain import Plan, PlanError, step
+from annchain.fields import SameFieldsAs
 
 
-@step(
-    "tests:total_each",
-    reads={"bags": [["a"]]},
-    writes={"bags": [["total"]]},
-)
-def total_each(bags: list[Bag]):
+@step("tests:total_each", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
+def total_each(bags: dict[str, Bag]):
     """The total of ``a`` into ``total``, for every member."""
-    for b in bags:
+    for b in bags.values():
         b["total",] = np.asarray([b["a",].sum()])
 
 
 @step("tests:stack", reads={"bags": [["a"]]}, outputs={"stacked": (Bag, [["a"]])})
 def stack(bags: dict[str, Bag]):
-    """``a`` of every member, stacked in key order."""
-    assert all(set(b) == {("a",)} for b in bags.values())
-    return Bag({("a",): np.concatenate([bags[k]["a",] for k in sorted(bags)])})
-
-
-def test_a_field_declared_on_a_collection_is_that_field_of_every_member():
-    bags = [Bag({("a",): np.ones(2)}), Bag({("a",): np.arange(3.0), ("z",): np.zeros(1)})]
-    total_each(bags)
-    assert [b["total",][0] for b in bags] == [2.0, 3.0]
-    assert stack({"y": Bag({("a",): np.ones(1)}), "x": Bag({("a",): np.zeros(1), ("z",): np.ones(1)})})[
-        "a",
-    ].tolist() == [0, 1]
+    """``a`` of every member, stacked in member order."""
+    assert all(set(b) == {("a",)} for b in bags.values())  # each member holds only what is read
+    return Bag({("a",): np.concatenate([b["a",] for b in bags.values()])})
 
 
 @step("tests:total_first", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
-def total_first(bags: list[Bag]):
+def total_first(bags: dict[str, Bag]):
     """Declares ``total`` of every member, writes only the first."""
-    bags[0]["total",] = np.ones(1)
+    next(iter(bags.values()))["total",] = np.ones(1)
 
 
-@step("tests:copy_each", reads={"bags": ["src"]}, writes={"bags": ["out"]})
-def copy_each(bags: list[Bag], *, src, out):
-    """``src`` into ``out``, for every member."""
-    assert (src, out) == (("total",), ("t",))  # a member's fields: the planner knows they are every member's
-    for b in bags:
-        b[out] = b[src].copy()
+def _takes_bags(bags: dict[str, Bag]): ...
 
 
-def test_a_collection_step_is_written_and_shown_as_given():
-    step = PlanStep(copy_each, inputs={"bags": "bags"}, params={"src": ["a"], "out": ["b"]})
-    written = step.to_dict()
-    assert {k: written[k] for k in ("src", "out")} == {"src": ["a"], "out": ["b"]}
-    again = copy_each.bind({k: written[k] for k in ("src", "out")})
-    assert (again["reads"], again["writes"]) == ({"bags": [["*", "a"]]}, {"bags": [["*", "b"]]})
-    assert total_each.bind()["reads"] == {"bags": [["*", "a"]]}
+def one(a=1.0, field="a"):
+    return Bag({(field,): np.full(2, a)})
 
 
-@step("tests:spread", reads={"bag": ["src"], "bags": ["src"]})
-def spread(bag: Bag, bags: list[Bag], *, src):
-    """``src`` of one bag and of a list of them: one parameter naming fields of two types."""
+def test_a_direct_call_takes_a_dict_and_binds_each_member():
+    bags = {"y": one(1.0), "x": Bag({("a",): np.zeros(1), ("z",): np.ones(1)})}
+    total_each(bags)
+    assert [b["total",][0] for b in bags.values()] == [2.0, 0.0]
+    assert stack(bags)["a",].tolist() == [1, 1, 0]
 
 
-def test_the_planner_follows_member_fields():
-    bags = [Bag({("a",): np.ones(2)})]
-    each = {"step": total_each, "inputs": {"bags": "bags"}}
-    Plan({"bags": bags}, [each, {"step": copy_each, "inputs": {"bags": "bags"}, "src": ["total"], "out": ["t"]}]).run()
-    assert ("t",) in bags[0]  # what was written to every member is read of every member
+def test_a_plan_file_names_each_member(tmp_path):
+    for name, a in (("one", [1, 2]), ("two", [3])):
+        (tmp_path / f"{name}.json").write_text(json.dumps({"a": a}))
+    plan = tmp_path / "plan.yml"
+    plan.write_text(
+        """inputs: {f1: one.json, f2: two.json}
+steps:
+  - {step: "tests:load", inputs: {source: f1}, outputs: {bag: b1}}
+  - {step: "tests:load", inputs: {source: f2}, outputs: {bag: b2}}
+  - {step: "tests:total_each", inputs: {bags: {first: b1, second: b2}}}
+  - {step: "tests:stack", inputs: {bags: {first: b1, second: b2}}}
+"""
+    )
+    assert Plan.load(plan).run()["stacked"]["a",].tolist() == [1, 2, 3]
+    Plan.load(plan).to_yaml(again := tmp_path / "again.yml")
+    assert Plan.load(again).steps[3].inputs == {"bags": {"first": "b1", "second": "b2"}}
 
 
-def one(a=1.0):
-    return Bag({("a",): np.full(2, a)})
+def test_what_is_written_to_each_member_is_known_to_later_steps():
+    x, y = one(), one(2.0)
+    plan = Plan(
+        {"x": x, "y": y},
+        [
+            {"step": total_each, "inputs": {"bags": {"x": "x", "y": "y"}}},
+            {"step": double, "inputs": {"bag": "y"}, "src": ["total"], "out": ["t"]},
+        ],
+    )
+    plan.run()
+    assert y["t",].tolist() == [8.0] and ("total",) in x
 
 
 @pytest.mark.parametrize(
     ("do", "error", "message"),
     [
-        (lambda: total_each([one(), Bag({("z",): np.ones(2)})]), PlanError, r"reads \['\[1, a\]'\] of 'bags'"),
-        (lambda: total_each([]), PlanError, r"reads \['\[\*, a\]'\] of 'bags'"),
-        (lambda: double([one()], src=["a"], out=["b"]), PlanError, "'bag' is of type list; the step takes tests:bag"),
         (
-            lambda: Plan({"bags": [one()]}, [{"step": total_each, "inputs": {"bags": "bags"}}] * 2).check(),
+            lambda: total_each({"x": one(), "y": one(field="z")}),
             PlanError,
-            r"would overwrite \['\[\*, total\]'\]",
+            r"reads \['\[a\]'\] of 'bags\[y\]', which no input",
         ),
-        (lambda: total_first([one(), one()]), ValueError, r"did not write \['\[1, total\]'\]"),
-        (lambda: spread.bind({"src": ["a"]}), TypeError, "src names fields of two types"),
-        (lambda: CollectionHandler(list, int).parse(["a"]), TypeError, "int has no registered fields"),
-        (lambda: CollectionHandler(list, Bag).select([Bag()], [(0, "a")]), KeyError, r"\[0\] has no \['\[a\]'\]"),
+        (
+            lambda: total_each({}),
+            PlanError,
+            r"input 'bags' takes several objects: bind it to \{member: object, \.\.\.\}",
+        ),
+        (
+            lambda: Plan({"bags": {"x": one()}}, [{"step": total_each, "inputs": {"bags": "bags"}}]).check(),
+            PlanError,
+            r"input 'bags' takes several objects: bind it to \{member: object, \.\.\.\}, not 'bags'",
+        ),
+        (
+            lambda: double({"x": one()}, src=["a"], out=["b"]),
+            PlanError,
+            "'bag' is of type dict; the step takes tests:bag",
+        ),
+        (
+            lambda: Plan({"x": one()}, [{"step": total_each, "inputs": {"bags": {"a": "x", "b": "x"}}}]).check(),
+            PlanError,
+            "binds one object to two of its inputs or members",
+        ),
+        (
+            lambda: Plan(
+                {"x": one(), "y": one()}, [{"step": total_each, "inputs": {"bags": {"a": "x", "b": "y"}}}] * 2
+            ).check(),
+            PlanError,
+            r"would overwrite \['\[total\]'\] of 'x'",
+        ),
+        (lambda: total_first({"x": one(), "y": one()}), ValueError, r"did not write \['\[total\]'\] of 'bags\[y\]'"),
+        (
+            lambda: step("tests:copy_all", outputs={"o": SameFieldsAs("bags")})(_takes_bags).inputs,
+            TypeError,
+            r"new output 'o' is SameFieldsAs\('bags'\), of several objects",
+        ),
     ],
     ids=[
         "a field missing on one member",
-        "a field of an empty collection",
-        "a collection for one value",
+        "no members",
+        "a dict as one object",
+        "several objects for one input",
+        "one object as two members",
         "a field written twice",
         "a field written on one member",
-        "one parameter for two types",
-        "a member type without fields",
-        "a selection missing on a member",
+        "a copy of several objects",
     ],
 )
 def test_a_collection_mistake_is_refused(do, error, message):
     with pytest.raises(error, match=message):
         do()
-
-
-def test_a_member_named_star_is_one_member():
-    assert not field_is_under((0, "a"), ("*", "a"))
-    assert field_is_under(("*", "a", "b"), ("*", "a"))

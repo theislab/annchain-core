@@ -49,13 +49,11 @@ package’s, documented in its README.
   type, and annchain does not track it: a step that cares checks the elements it is given (§5.2). A plugin MAY name
   such representations and give its steps helpers to check them.
 
-`ALL_FIELDS`, the empty field, is a field: the whole value.
-
 ### 3.1 Types
 
 - A type is registered with `register_type(cls, name=..., handler=...)`. `name` MUST be namespaced
-  (`anndata:anndata`); a class MUST NOT be registered under two names, nor a name for two classes (§5.1). `cls` may
-  be a generic alias such as `list[ad.AnnData]`. A subclass of a registered class is of that type.
+  (`anndata:anndata`); a class MUST NOT be registered under two names, nor a name for two classes (§5.1). A subclass
+  of a registered class is of that type.
 
 - `handler` is an object with the `FieldHandler` protocol (from `annchain.fields`):
   - `parse(f)`: a field from the type's notation, such as a JSON list; it raises on anything else;
@@ -65,8 +63,7 @@ package’s, documented in its README.
 
   A `ReadOnlyFieldHandler` has all but `put`. A step MUST NOT write to a type registered with one, such as a path type.
 
-  It MAY also define `holds(value)`, whether a value is of the type, for classes `isinstance` cannot check. The
-  protocol does no I/O: loading and writing are steps.
+  The protocol does no I/O: loading and writing are steps.
 
 - A **path type** is a subclass of `InputPaths` registered with a handler, such as `annchain-anndata`'s `AnnDataPaths`.
   Its `fields(paths)` lists the fields the files hold, each element saying how the field is stored, from metadata
@@ -76,24 +73,25 @@ package’s, documented in its README.
   a read the storage does not allow. An input annotated with a path type takes plain
   `InputPaths`, as a plan file gives them, as that type.
 
-- A class registered without `handler`, or not registered, is opaque: a step gets the value whole, as the one field
-  `ALL_FIELDS`. `pandas.DataFrame`, for example, is opaque unless a package registers it with a handler.
+- A class registered without `handler`, or not registered, is opaque: it has no fields, and a step gets the value
+  whole. `pandas.DataFrame`, for example, is opaque unless a package registers it with a handler.
 
 - When an annotation is not registered, the `annchain.types` entry points are loaded once, so a package can register
   its types on import.
 
 ### 3.2 Fields
 
-- A field is a tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field, and MUST be
-  refused when there is none. `ALL_FIELDS`, the empty tuple, is the whole value. `Field`, `ALL_FIELDS`, `FieldHandler` and `CollectionHandler` are in
-  `annchain.fields`.
-- **Collections** are registered explicitly:
-  `register_type(list[ad.AnnData], name="anndata:list", handler=CollectionHandler(list, ad.AnnData))`, and the same
-  for a `dict`. A field declared on a collection, such as `[obsm, pca]`, means that field of every member; a single
-  member cannot be addressed, and a write adds the field to every member. A field read of an empty collection MUST be
-  refused. A step on a collection gets the whole collection, and its field parameters as the members' fields, such as
-  `("obsm", "pca")`; the engine never runs a step once per member, and a step taking the member type refuses a
-  collection. An error about a missing field names the member.
+- A field is a non-empty tuple. A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field, and
+  MUST be refused when there is none. There is no field for the whole value: `[]` as a field MUST be refused, and
+  "every field" is `None` (§4) or `reads_all`. A handler's `select(value, fields)` gets `None` for every field.
+  A field a step declares it writes or outputs may be a prefix: the planner lets a later read under it pass, and the
+  run checks it. `Field` and `FieldHandler` are in `annchain.fields`.
+- A data input annotated `dict[str, T]` is a **collection**: it takes several objects of type `T`, its **members**. A
+  plan binds it to `{member: object}`, such as `inputs: {parts: {plate1: p1, plate2: p2}}`; a direct call takes a
+  dict of values. The step gets a dict, member name to value. A field declared on a collection, such as
+  `[obsm, pca]`, is that field of every member, and a write adds it to every member; a single member cannot be
+  addressed. An error about a field names the member, `parts[plate1]`. `SameFieldsAs` MUST NOT name a
+  collection. Nothing is registered for a collection; there is no list form.
 
 ## 4. Storage
 
@@ -141,36 +139,37 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 - Its keyword-only parameters are its **parameters**. Each parameter annotated `OutputPath` or `OutputPath | None` is a
   **target**, a path the step writes; a step MAY have several, and `None` writes nothing.
 
-- `reads` and `writes` give, per fielded input, the fields it reads and adds; a fielded input not named in `reads` is
-  read whole. An entry is:
+- `reads` and `writes` give, per fielded input, a list of the fields it reads and adds; a fielded input not named in
+  `reads` is read whole, and so is one named in `reads_all`, whose fields named in `reads` must still be there. An
+  entry is:
   - a parameter name, making that parameter a **field parameter**: its value is parsed by the type's handler. A field
-    parameter annotated `list[...]` or `tuple[...]` (`X | None` counts as `X`) holds several fields and arrives as a
-    tuple of them; any other, bare `list` and unannotated included, holds one field. `None` names none;
-  - a template list formatted with the bound parameters (`["varm", "{out[1]}"]`);
-  - or `ALL_FIELDS`.
+    parameter annotated `list[...]` or `tuple[...]` holds several fields and arrives as a tuple of them; any other,
+    bare `list` and unannotated included, holds one field. `None` names none;
+  - or a template list formatted with the bound parameters (`["varm", "{out[1]}"]`).
 
   Any other entry, a callable or a name that is no parameter included, MUST be refused when the step is declared:
   every field a step touches follows from a field parameter or a template. Naming an opaque input in `reads` or
   `writes` MUST be refused.
 
-- A parameter annotated `list[Field]` (`X | None` counts as `X`) is a field parameter too, read or written or not,
-  such as a load's `lazy`: its value is parsed by the handler of the
-  step's fielded inputs. When they are of several types, the step MUST name it in `reads` or `writes` instead.
+- A parameter annotated `list[Field]` is a field parameter too, read or written or not, such as a load's `lazy`: its
+  value is parsed by the handler of the step's fielded inputs. When they are of several types, the step MUST name it
+  in `reads` or `writes` instead.
 
-- `outputs` are **new outputs**, by name: an opaque class; `(class, fields)` for a fielded class, its fields given as in
-  `reads`; or `same_fields_as(input)`, a new object with exactly the fields the step reads of that input, of its class,
-  or `(class, same_fields_as(input))` of another (a load's output, from its path input). `same_fields_as(input,
-  drop=param)` leaves out the fields a `list[Field]` parameter names, and those under them. That input MUST have
-  fields: of plain `InputPaths` or an opaque input, `(class, [ALL_FIELDS])` says the fields are known once the step
-  runs. A new output MUST NOT be named like an input; a step adds fields to an input with `writes`.
+- `outputs` are **new outputs**, by name: a class (a fielded class alone: its fields are known once the step runs, and
+  are not checked); `(class, fields)` for a fielded class with exactly those fields, given as in `reads`; or
+  `SameFieldsAs(input)`, a new object with exactly the fields the step reads of that input, of its class,
+  or `(class, SameFieldsAs(input))` of another (a load's output, from its path input). `SameFieldsAs(input,
+  drop=param)` leaves out the fields a `list[Field]` parameter (not `| None`) names, and those under them. That input
+  MUST have fields: of plain `InputPaths` or an opaque input, give the class alone. A new output MUST NOT be named like an input; a step adds fields to an input with `writes`.
 
 - `validate_params`, optional, takes as keywords the bound parameters it names (all of them with `**kwargs`), before
   templates are formatted, and raises on a bad combination; the planner reports whatever it raises as a problem of
   that step, before any data is read. A name that is not a parameter of the step MUST be refused when the step is
   declared.
 
-- A parameter annotated `list[Field]` that is `None` names every field; `[]` names none. A single `Field` that is
-  `None` names none.
+- A parameter annotated `list[Field] | None` that is `None` names every field; `[]` names none. One annotated
+  `list[Field]` MUST refuse `None`. A single `Field` that is `None` names none. A list parameter that is `None` MUST
+  NOT name what a step writes.
 
 - Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step or a
   type under a name already registered MUST be refused, even by the same definition run again. A package
@@ -257,7 +256,7 @@ the new fields are added back. 4 cannot be checked.
 
 ### 6.2 Loading
 
-A load step’s (§2) input is a path type (§3.1), and its new output `same_fields_as` that input.
+A load step’s (§2) input is a path type (§3.1), and its new output is `SameFieldsAs` that input.
 
 - When the plan is checked, the planner lists the fields of the paths that exist with the type's handler, and takes
   the fields of paths an earlier plan has yet to write from that plan (§8.4). A load reading a field the files lack is
@@ -314,8 +313,9 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - A plan step names its `step`, binds each data input to an object (`inputs`), MAY rename new outputs (`outputs`, by
   default their own names), and gives its parameters.
 - A plan written to YAML names every parameter, defaults included, so it runs the same after a default changes.
-  Writing MUST refuse in-memory inputs, and steps defined in `__main__`, since the file could not run elsewhere; a
-  default that YAML cannot hold is refused too.
+  Writing MUST refuse in-memory inputs, since the file could not run elsewhere; a default that YAML cannot hold is
+  refused too. A plan file names its steps, so it reruns where they are registered: by an installed `annchain.steps`
+  entry point, or by importing their module first. Checking refuses a step it cannot find, saying so.
 
 ### 8.2 Checking
 
@@ -326,7 +326,8 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
     existing);
   - a parameter is unknown or missing, or fails the step's `validate_params`, or a path type's handler raises;
   - a step input is unbound, bound to no object, or bound to an object of another type (such as a path bound to an
-    AnnData input), or one object is bound to two inputs of a step;
+    AnnData input), or one object is bound to two inputs of a step, or one in-memory value of a fielded type is given
+    as two plan inputs;
   - a step reads a field no input or earlier step provides, or writes one that exists;
   - a new output takes a name in use, or two of a step's outputs take one name;
   - a target exists, is written twice in the chain, lies inside another target, or lies inside one of the plan's
@@ -347,8 +348,9 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 - A chain is plans in order. When the chain is checked as a whole, a plan's input may be a path an earlier plan's
   target will hold. A load of that path sees the fields the target's write step reads; a read of anything else MUST be
   refused. Where the write reads an object whose fields under a prefix are known only once it runs (an object of a
-  load of plain `InputPaths`, or a new output declared `(class, [ALL_FIELDS])`), a read under that prefix passes and is
+  load of plain `InputPaths`, or a new output declared as a fielded class alone), a read under that prefix passes and is
   checked when the later plan runs: a write of `[obsm]` of such an object lets a later load read `[obsm, pca]`.
+- A path an earlier plan overwrites is taken to hold what that plan writes, not what it holds now.
 - A load of several paths, some existing and some written by an earlier plan, sees both: the pending fields as above,
   and what the path type's handler lists for the paths that exist.
 - When a write step has several targets or several fielded inputs, each of its targets is taken to hold every field

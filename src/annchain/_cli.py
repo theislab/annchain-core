@@ -20,7 +20,6 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
 
 import yaml
 
@@ -37,16 +36,7 @@ def _pairs(items: list[str], what: str) -> dict[str, str]:
     return out
 
 
-def _target_path(v: Any) -> Any:
-    """The path of a target as a plan file gives it: a path, or ``{path:, overwrite:}``."""
-    return v["path"] if isinstance(v, dict) else v
-
-
 def _absolute(p: str | Path, folder: str | Path | None) -> Path:
-    """``p``, if relative, under ``folder`` (else the working directory).
-
-    As the private ``_step._path`` does; the CLI keeps to the public API.
-    """
     return (Path(folder or ".") / p).resolve()
 
 
@@ -135,8 +125,9 @@ def main(argv: list[str] | None = None) -> None:
                         (s, k)
                         for s in plan.steps
                         for k in get_step(s.step).targets
-                        if s.params.get(k) is not None
-                        and _absolute(_target_path(s.params[k]), plan.folder) == _absolute(old, plan.folder)
+                        if (v := s.params.get(k)) is not None  # a path, or {path:, overwrite:}
+                        and _absolute(v["path"] if isinstance(v, dict) else v, plan.folder)
+                        == _absolute(old, plan.folder)
                     ]
                     if not found:
                         raise SystemExit(f"plan {name!r} writes no target {old}")

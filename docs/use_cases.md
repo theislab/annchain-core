@@ -34,9 +34,8 @@ plans:
 ```
 
 The PCA must see every plate’s training cells, so one step reads all plates. Each plate is loaded with X lazy and its
-labels store after it; `anndata:concat` takes them as a `dict` of AnnData and stacks them, X still a dask array; the
-PCA is scanpy’s on dask, so annchain needs no PCA of its own. A plan input binds one object, so the plates are gathered
-in Python:
+labels store after it; `anndata:concat` takes them as a `dict` of AnnData, one plan object per plate, and stacks them, X still
+a dask array; the PCA is scanpy’s on dask, so annchain needs no PCA of its own:
 
 ```python
 from annchain import InputPaths, Plan
@@ -51,9 +50,9 @@ plates = {
     for p in ["plate1", "plate2"]
 }
 Plan(
-    {"plates": plates},
+    plates,
     [
-        {"step": "anndata:concat", "inputs": {"parts": "plates"}, "label": "plate", "index_unique": "-"},
+        {"step": "anndata:concat", "inputs": {"parts": {p: p for p in plates}}, "label": "plate", "index_unique": "-"},
         {
             "step": "anndata:add_pca",
             "inputs": {"adata": "adata"},

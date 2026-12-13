@@ -6,7 +6,7 @@ from toy import Bag, BagPaths, double, load
 
 import annchain
 from annchain import InputPaths, register_type, step
-from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields import Field, SameFieldsAs
 
 
 class SubBag(Bag):
@@ -157,11 +157,11 @@ def test_what_a_step_does_is_checked(bag, declared, body, message, request):
 
 
 def test_declaration_resolves_parameters_and_templates():
-    @step("tests:templates", reads={"bag": [ALL_FIELDS]}, writes={"bag": ["out", ["{out[0]}", "info"]]})
+    @step("tests:templates", reads={"bag": [["a"]]}, writes={"bag": ["out", ["{out[0]}", "info"]]})
     def templates(bag: Bag, *, out): ...
 
     shown = templates.bind({"out": ["pca"]})
-    assert (shown["reads"], shown["writes"]) == ({"bag": [[]]}, {"bag": [["pca"], ["pca", "info"]]})
+    assert (shown["reads"], shown["writes"]) == ({"bag": [["a"]]}, {"bag": [["pca"], ["pca", "info"]]})
     with pytest.raises(TypeError, match="needs the parameters"):
         templates.bind()
     with pytest.raises(TypeError, match="takes no parameter"):
@@ -197,12 +197,12 @@ def test_validate_params_takes_the_parameters_it_names_as_the_step_does():
 
 
 def test_none_for_a_list_of_fields_is_every_field_and_drop_leaves_some_out():
-    @step("tests:take", reads={"bag": ["keep"]}, outputs={"taken": same_fields_as("bag", drop="drop")})
+    @step("tests:take", reads={"bag": ["keep"]}, outputs={"taken": SameFieldsAs("bag", drop="drop")})
     def take(bag: Bag, *, keep: list[Field] | None = None, drop: list[Field] = []):  # noqa: B006
         return Bag({f: v for f, v in bag.items() if not any(f[: len(d)] == d for d in drop)})
 
     bag = Bag({("a",): np.ones(1), ("m", "x"): np.ones(1), ("m", "y"): np.ones(1)})
-    assert take.bind()["reads"] == {"bag": [[]]}
+    assert take.bind()["reads"] == {"bag": None}
     assert set(take(bag)) == set(bag)
     assert set(take(bag, drop=[["m", "x"]])) == {("a",), ("m", "y")}
     assert set(take(bag, keep=[["m"]], drop=[["m", "y"]])) == {("m", "x")}
@@ -211,7 +211,7 @@ def test_none_for_a_list_of_fields_is_every_field_and_drop_leaves_some_out():
     def drops_wrong(bag: Bag, *, k: int = 1): ...
 
     with pytest.raises(TypeError, match="drops 'k', which is not a parameter annotated list"):
-        _ = step("tests:drops_wrong", outputs={"o": same_fields_as("bag", drop="k")})(drops_wrong).inputs
+        _ = step("tests:drops_wrong", outputs={"o": SameFieldsAs("bag", drop="k")})(drops_wrong).inputs
 
 
 def _takes_bag(bag: Bag): ...
@@ -268,10 +268,9 @@ def _takes_sealed(sealed: Sealed): ...
             lambda: step("tests:to_sealed", writes={"sealed": [["a"]]})(_takes_sealed),
             r"writes names \['sealed'\], whose types are read-only",
         ),
-        (lambda: step("tests:no_fields", outputs={"out": Bag})(_takes_bag), r"give \(class, fields\)"),
         (
-            lambda: step("tests:plain_copy", outputs={"bag": (Bag, same_fields_as("source"))})(_takes_plain_paths),
-            r"'bag' is same_fields_as\('source'\), but InputPaths has no fields; give \(class, \[ALL_FIELDS\]\)",
+            lambda: step("tests:plain_copy", outputs={"bag": (Bag, SameFieldsAs("source"))})(_takes_plain_paths),
+            r"'bag' is SameFieldsAs\('source'\), but InputPaths has no fields; give the class alone",
         ),
         (
             lambda: step("tests:opaque_fields", outputs={"n": (int, [["k"]])})(_takes_bag),
@@ -294,8 +293,8 @@ def _takes_sealed(sealed: Sealed): ...
             r"output 'bag' is an input; add fields to an input with writes=",
         ),
         (
-            lambda: step("tests:copy_of_no_input", outputs={"o": same_fields_as("bg")})(_takes_bag),
-            r"output 'o' is same_fields_as\('bg'\), which is not an input",
+            lambda: step("tests:copy_of_no_input", outputs={"o": SameFieldsAs("bg")})(_takes_bag),
+            r"output 'o' is SameFieldsAs\('bg'\), which is not an input",
         ),
         (
             lambda: annchain.get_step(_takes_bag),  # type: ignore[arg-type]
@@ -307,7 +306,7 @@ def _takes_sealed(sealed: Sealed): ...
         ),
         (
             lambda: step("tests:computed", reads={"bag": [lambda p: [["a"]]]})(_takes_bag),
-            r"reads names fields by parameter names, template lists or ALL_FIELDS, not <function",
+            r"reads names fields by parameter names or template lists, not <function",
         ),
     ],
 )

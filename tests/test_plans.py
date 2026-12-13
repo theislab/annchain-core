@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import weakref
+from importlib.metadata import entry_points
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,8 +24,9 @@ from annchain import (
     register_type,
     step,
 )
-from annchain._cli import main
-from annchain.fields import ALL_FIELDS, Field, same_fields_as
+from annchain.fields import Field, SameFieldsAs
+
+main = entry_points(group="console_scripts")["annchain"].load()
 
 
 def load_step(source="raw", **params):
@@ -384,10 +386,10 @@ def test_a_string_in_python_is_a_value(stored):
     assert Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}]).run()["loud"] == "WORLD"
 
 
-@step("tests:load_unseen", outputs={"bag": (Bag, [ALL_FIELDS])})
+@step("tests:load_unseen", outputs={"bag": Bag})
 def load_unseen(source: InputPaths):
     """A bag from a JSON file; its fields are known only once it is read."""
-    return toy.load.fn(source, fields=[ALL_FIELDS])
+    return toy.load.fn(source)
 
 
 def test_what_the_planner_cannot_see_is_checked_when_the_step_runs(stored):
@@ -408,7 +410,7 @@ def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, 
     assert read(stored.parent / "o.json") == {"a": [1.0, 2.0, 3.0]}
 
 
-@step("tests:copy_read", reads={"bag": [["a"]]}, outputs={"copy": same_fields_as("bag")})
+@step("tests:copy_read", reads={"bag": [["a"]]}, outputs={"copy": SameFieldsAs("bag")})
 def copy_read(bag: Bag):
     """A new bag of the fields read: ``a``."""
     return Bag(bag)
@@ -492,6 +494,36 @@ def test_a_load_of_an_existing_and_a_pending_path_sees_both(stored, tmp_path):
         Chain({"first": first, "later": Plan(both, [load_step("both", fields=[["c"]])])}).check()
 
 
+def test_a_load_of_a_target_an_earlier_plan_overwrites_sees_the_new_fields_not_the_old(stored, tmp_path):
+    (target := tmp_path / "t.json").write_text(json.dumps({"old": [1.0]}))
+    save = {"step": "tests:save", "inputs": {"bag": "bag"}, "target": {"path": str(target), "overwrite": True}}
+    first = Plan({"raw": InputPaths(stored)}, [load_step(), save | {"fields": [["a"]]}])
+    later = lambda fields: Plan({"t": InputPaths(target)}, [load_step("t", fields=fields)])
+    Chain({"first": first, "later": later([["a"]])}).check()
+    with pytest.raises(PlanError, match=r"plan 'later': step 1 .*reads \['\[old\]'\] of 't'"):
+        Chain({"first": first, "later": later([["old"]])}).check()
+
+
+def test_a_write_of_a_prefix_lets_a_later_step_read_under_it(bag):
+    @step("tests:put_under", writes={"bag": ["out"]})
+    def put_under(bag: Bag, *, out: Field):
+        bag[(*out, "a")] = np.ones(3)
+
+    @step("tests:read_one", reads={"bag": ["src"]})
+    def read_one(bag: Bag, *, src: Field): ...
+
+    steps = [{"step": put_under, "inputs": {"bag": "bag"}, "out": ["u"]}]
+    Plan({"bag": bag}, [*steps, {"step": read_one, "inputs": {"bag": "bag"}, "src": ["u", "a"]}]).run()
+    with pytest.raises(PlanError, match=r"would overwrite \['\[u\]'\]"):
+        Plan({"bag": bag}, [*steps, *steps]).check()
+
+
+def test_one_value_under_two_names_is_refused(bag):
+    with pytest.raises(PlanError, match=r"inputs 'a' and 'b' are one value"):
+        Plan({"a": bag, "b": bag}, []).check()
+    Plan({"n": 1, "m": 1}, []).check()
+
+
 def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag, stored):
     def positive(n):
         assert n > 0, "n must be positive"
@@ -508,8 +540,8 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
     @step("tests:checked", reads={"bag": [["a"]]}, validate_params=positive)
     def checked(bag: Bag, *, n: int): ...
 
-    @step("tests:load_broken", reads={"source": ["fields"]}, outputs={"bag": (Bag, same_fields_as("source"))})
-    def load_broken(source: BrokenPaths, *, fields: list[Field] = [ALL_FIELDS]):  # noqa: B006
+    @step("tests:load_broken", reads={"source": ["fields"]}, outputs={"bag": (Bag, SameFieldsAs("source"))})
+    def load_broken(source: BrokenPaths, *, fields: list[Field] | None = None):
         return Bag()
 
     steps = [
@@ -527,20 +559,10 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
     assert "n must be positive" in str(e.value) and "cannot read the header" in str(e.value)
 
 
-def test_a_plan_file_refuses_code_defined_in_main(bag, tmp_path, monkeypatch):
-    @step("tests:main_only", reads={"bag": [["a"]]})
-    def main_only(bag: Bag): ...
-
-    monkeypatch.setattr(main_only.fn, "__module__", "__main__")
-    plan = Plan({"raw": InputPaths(tmp_path / "in.json")}, [{"step": main_only, "inputs": {"bag": "raw"}}])
-    with pytest.raises(ValueError, match=r"step 'tests:main_only' is defined in __main__"):
-        plan.to_yaml(tmp_path / "plan.yml")
-
-
 def test_a_written_plan_names_every_parameter(stored, tmp_path):
     plan = Plan({"raw": InputPaths(stored)}, [load_step(), double_step(["a"], ["b"])])
     assert plan.to_dict()["steps"] == [
-        {"step": "tests:load", "inputs": {"source": "raw"}, "fields": [[]]},
+        {"step": "tests:load", "inputs": {"source": "raw"}, "fields": None},
         {"step": "tests:double", "inputs": {"bag": "bag"}, "src": ["a"], "out": ["b"]},
     ]
     plain = Plan({"n": 3}, [{"step": options, "inputs": {"bag": "n"}, "rename": {"a": "b"}, "k": np.int64(2)}])
@@ -552,7 +574,7 @@ def test_a_written_plan_names_every_parameter(stored, tmp_path):
 def test_a_plan_returns_what_its_last_step_makes_and_frees_each_object_after_its_last_reader():
     made = []
 
-    @step("tests:make_bag", outputs={"bag": (Bag, [ALL_FIELDS])})
+    @step("tests:make_bag", outputs={"bag": Bag})
     def make_bag():
         made.append(weakref.ref(b := Bag({("a",): np.ones(2)})))
         return b
