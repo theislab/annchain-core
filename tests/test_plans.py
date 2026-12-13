@@ -493,8 +493,8 @@ def test_a_load_of_an_existing_and_a_pending_path_sees_both(stored, tmp_path):
 
 
 def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag, stored):
-    def positive(p):
-        assert p["n"] > 0, "n must be positive"
+    def positive(n):
+        assert n > 0, "n must be positive"
 
     class BrokenPaths(InputPaths):
         pass

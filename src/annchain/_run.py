@@ -102,7 +102,8 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
         have = fields_of(t, value)
         if t.handler is not None:
             if isinstance(fields, same_fields_as):
-                want = before[fields.name].keys()
+                drop = bound.dropped(fields)
+                want = {f for f in before[fields.name] if not field_is_under_any(f, drop)}
                 undeclared, lacking = have.keys() - want, want - have.keys()
             elif ALL_FIELDS in fields:
                 undeclared, lacking = set(), set()

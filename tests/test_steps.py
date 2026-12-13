@@ -157,8 +157,8 @@ def test_declaration_resolves_parameters_and_templates():
 
 
 def test_validate_params_runs_before_fields_are_formatted_with_the_parameters():
-    def nonempty(p):
-        if len(p["keys"]) == 0:
+    def nonempty(keys):
+        if len(keys) == 0:
             raise ValueError("keys is empty")
 
     @step("tests:formatted", reads={"bag": [["{keys[0]}"]]}, validate_params=nonempty)
@@ -166,6 +166,40 @@ def test_validate_params_runs_before_fields_are_formatted_with_the_parameters():
 
     with pytest.raises(ValueError, match="keys is empty"):
         formatted.bind({"keys": ()})
+
+
+def test_validate_params_takes_the_parameters_it_names_as_the_step_does():
+    seen = []
+
+    @step("tests:validated", reads={"bag": ["src"]}, validate_params=lambda src, k: seen.append((src, k)))
+    def validated(bag: Bag, *, src, k: int = 1, label: str = ""): ...
+
+    @step("tests:validated_all", validate_params=lambda **params: seen.append(sorted(params)))
+    def validated_all(bag: Bag, *, k: int = 1): ...
+
+    validated.bind({"src": ["a"]})
+    validated_all.bind()
+    assert seen == [(("a",), 1), ["k"]]
+    with pytest.raises(TypeError, match=r"validate_params takes \['nope'\], which are not parameters of the step"):
+        step("tests:validated_wrong", validate_params=lambda nope: None)(lambda bag, *, k=1: None)
+
+
+def test_none_for_a_list_of_fields_is_every_field_and_drop_leaves_some_out():
+    @step("tests:take", reads={"bag": ["keep"]}, outputs={"taken": same_fields_as("bag", drop="drop")})
+    def take(bag: Bag, *, keep: list[Field] | None = None, drop: list[Field] = []):  # noqa: B006
+        return Bag({f: v for f, v in bag.items() if not any(f[: len(d)] == d for d in drop)})
+
+    bag = Bag({("a",): np.ones(1), ("m", "x"): np.ones(1), ("m", "y"): np.ones(1)})
+    assert take.bind()["reads"] == {"bag": [[]]}
+    assert set(take(bag)) == set(bag)
+    assert set(take(bag, drop=[["m", "x"]])) == {("a",), ("m", "y")}
+    assert set(take(bag, keep=[["m"]], drop=[["m", "y"]])) == {("m", "x")}
+    assert take.bind({"drop": [["m"]]})["outputs"]["taken"]["fields"] == {"same_fields_as": "bag", "drop": [["m"]]}
+
+    def drops_wrong(bag: Bag, *, k: int = 1): ...
+
+    with pytest.raises(TypeError, match="drops 'k', which is not a parameter annotated list"):
+        _ = step("tests:drops_wrong", outputs={"o": same_fields_as("bag", drop="k")})(drops_wrong).inputs
 
 
 def _takes_bag(bag: Bag): ...

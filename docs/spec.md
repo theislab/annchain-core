@@ -159,12 +159,18 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 
 - `outputs` are **new outputs**, by name: an opaque class; `(class, fields)` for a fielded class, its fields given as in
   `reads`; or `same_fields_as(input)`, a new object with exactly the fields the step reads of that input, of its class,
-  or `(class, same_fields_as(input))` of another (a load's output, from its path input). That input MUST have
+  or `(class, same_fields_as(input))` of another (a load's output, from its path input). `same_fields_as(input,
+  drop=param)` leaves out the fields a `list[Field]` parameter names, and those under them. That input MUST have
   fields: of plain `InputPaths` or an opaque input, `(class, [ALL_FIELDS])` says the fields are known once the step
   runs. A new output MUST NOT be named like an input; a step adds fields to an input with `writes`.
 
-- `validate_params`, optional, gets the bound parameters before templates are formatted and raises on a bad combination; the
-  planner reports whatever it raises as a problem of that step, before any data is read.
+- `validate_params`, optional, takes as keywords the bound parameters it names (all of them with `**kwargs`), before
+  templates are formatted, and raises on a bad combination; the planner reports whatever it raises as a problem of
+  that step, before any data is read. A name that is not a parameter of the step MUST be refused when the step is
+  declared.
+
+- A parameter annotated `list[Field]` that is `None` names every field; `[]` names none. A single `Field` that is
+  `None` names none.
 
 - Step names MUST be namespaced (`anndata:add_pca`). A name is registered once per process: registering a step or a
   type under a name already registered MUST be refused, even by the same definition run again. A package

@@ -174,6 +174,9 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _Obj], pending, w
             have = Known(frozenset({ALL_FIELDS}))
         elif isinstance(fields, same_fields_as):
             have = given[fields.name].known.taken(bound.reads[fields.name]) if fields.name in given else UNKNOWN
+            if drop := bound.dropped(fields):
+                kept = lambda fs: frozenset(f for f in fs if not field_is_under_any(f, drop))
+                have = Known(kept(have.fields), kept(have.unlisted))
         else:  # [ALL_FIELDS]: fields known once the step runs
             listed = frozenset(f for f in fields if f != ALL_FIELDS)
             have = Known(listed, frozenset({ALL_FIELDS}) if len(listed) < len(fields) else frozenset())

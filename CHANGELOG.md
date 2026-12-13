@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning][].
 
 ### Changed
 
+- `validate_params` takes the parameters it names as keywords, as the step does (`def _check(out: Field)`), instead
+  of one dict; a name that is not a parameter is refused when the step is declared.
+- A `list[Field]` parameter that is `None` names every field (`[]` names none).
+- `same_fields_as(input, drop=param)`: a new output of the fields read, without those a `list[Field]` parameter names.
 - A step's body is the code that runs: `@annchain.step` no longer takes `default=`, and a step has no named
   implementations. `Step.bind(params)`, `BoundStepJSON`, plan files and `annchain bind` / `check` have no `impl`.
 - The planner checks fields and parameters only. A step that takes only some representations of a field (in memory,

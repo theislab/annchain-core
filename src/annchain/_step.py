@@ -11,8 +11,8 @@ A step's positional parameters are its data inputs, typed by their annotations; 
 parameters, and one annotated :class:`~annchain.OutputPath` is a path it writes. ``reads`` and ``writes`` list per input
 the fields it reads and adds; ``outputs`` are new objects: a class, ``(class, fields)``, or
 :class:`~annchain.fields.same_fields_as` an input, alone or after a class. A field list holds parameter names (the value is a field, ``None``
-for none, or for a parameter annotated ``list[Field]`` several), literal fields formatted with the parameters
-(``["varm", "{out[1]}"]``), or ``ALL_FIELDS``.
+for none, or for a parameter annotated ``list[Field]`` several, ``None`` for every field), literal fields formatted with
+the parameters (``["varm", "{out[1]}"]``), or ``ALL_FIELDS``.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ class Step:
     reads: dict[str, Any]
     writes: dict[str, Any]
     outputs: dict[str, tuple[Any, Any]]
-    validate_params: Callable[[dict[str, Any]], None] | None = None
+    validate_params: Callable[..., None] | None = None
 
     @functools.cached_property
     def _hints(self) -> dict[str, Any]:
@@ -83,6 +83,11 @@ class Step:
             )
         for o, (cls, e) in self.outputs.items():
             if isinstance(e, same_fields_as):
+                if e.drop is not None and e.drop not in self.typed_as_fields:
+                    raise TypeError(
+                        f"step {self.name!r}: new output {o!r} drops {e.drop!r}, which is not a parameter annotated "
+                        "list[Field]"
+                    )
                 if (source := type_of(out[e.name])).handler is None:
                     raise TypeError(
                         f"step {self.name!r}: new output {o!r} is same_fields_as({e.name!r}), but {source.name} has "
@@ -156,12 +161,13 @@ def step(
     reads: Mapping[str, Any] | None = None,
     writes: Mapping[str, Any] | None = None,
     outputs: Mapping[str, Any] | None = None,
-    validate_params: Callable[[dict[str, Any]], None] | None = None,
+    validate_params: Callable[..., None] | None = None,
 ) -> Callable[[Callable], Step]:
     """Declare and register a step; see the module docs. The function's body is what runs.
 
-    ``validate_params`` gets the bound parameters and raises on a bad combination, so the planner reports it before any
-    data is read. Anything that depends on the data, such as an array's type, the body checks when it runs.
+    ``validate_params`` takes, as keywords, the bound parameters it names, as the step does (all of them with
+    ``**kwargs``), and raises on a bad combination, so the planner reports it before any data is read. Anything that
+    depends on the data, such as an array's type, the body checks when it runs.
     """
     if ":" not in name:
         raise ValueError(f"step {name!r}: use a namespaced name, such as 'annchain:select'")
@@ -170,6 +176,14 @@ def step(
         params = _signature(fn).parameters.values()
         names = tuple(p.name for p in params if p.kind is not p.KEYWORD_ONLY)
         keywords = {p.name for p in params if p.kind is p.KEYWORD_ONLY}
+        if validate_params is not None and (
+            unknown := [
+                q.name
+                for q in inspect.signature(validate_params).parameters.values()
+                if q.kind is not q.VAR_KEYWORD and q.name not in keywords
+            ]
+        ):
+            raise TypeError(f"step {name!r}: validate_params takes {unknown}, which are not parameters of the step")
         if reserved := sorted({p.name for p in params} & {"step", "inputs", "outputs"}):
             raise TypeError(f"step {name!r}: {reserved} name what a plan step binds; call the parameters otherwise")
         for what, given in (("reads", reads), ("writes", writes)):
@@ -255,9 +269,19 @@ class BoundStep:
     def targets(self) -> dict[str, Path]:
         return {k: self.params[k] for k in self.step.targets if self.params[k] is not None}
 
+    def dropped(self, fields: same_fields_as) -> tuple[Field, ...]:
+        """The fields an output ``same_fields_as`` an input leaves out: those its ``drop`` parameter names."""
+        if fields.drop is None:
+            return ()
+        return (ALL_FIELDS,) if (v := self.params[fields.drop]) is None else tuple(v)
+
     def to_json(self) -> BoundStepJSON:
         fields = lambda fs: (
-            {"same_fields_as": fs.name} if isinstance(fs, same_fields_as) else None if fs is None else _plain(fs)
+            {"same_fields_as": fs.name} | ({"drop": _plain(self.dropped(fs))} if fs.drop else {})
+            if isinstance(fs, same_fields_as)
+            else None
+            if fs is None
+            else _plain(fs)
         )
         return {
             "step": self.name,
@@ -324,7 +348,8 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
         v = params[k]
         if k in s.lists and v is not None and not isinstance(v, list | tuple):
             raise TypeError(f"{s.name}: {k} is a list of fields, got {v!r}")
-        by_param[k] = [] if v is None else [fs.parse(f) for f in v] if k in s.lists else [fs.parse(v)]
+        none = [ALL_FIELDS] if k in s.lists else []  # None: every field of a list, no field of one
+        by_param[k] = none if v is None else [fs.parse(f) for f in v] if k in s.lists else [fs.parse(v)]
         member = [f[1:] if len(f) > 0 and f[0] is EVERY_MEMBER else f for f in by_param[k]]  # members are not named
         params[k] = None if v is None else tuple(member) if k in s.lists else member[0]
     overwrite_targets = set()
@@ -335,7 +360,9 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
             if overwrite:
                 overwrite_targets.add(k)
     if s.validate_params is not None:  # before fields are formatted with the parameters
-        s.validate_params(params)
+        wanted = inspect.signature(s.validate_params).parameters.values()
+        every = any(q.kind is q.VAR_KEYWORD for q in wanted)
+        s.validate_params(**(params if every else {q.name: params[q.name] for q in wanted}))
 
     def resolve(entries: Any, fs: Any) -> tuple[Field, ...]:
         out: list[Field] = []

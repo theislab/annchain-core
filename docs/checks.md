@@ -115,7 +115,8 @@ anything is opened. The write step writes `total.json`; the plan refuses to run 
 
 A step in a package of your own, `mysteps`, with a **field parameter**: `out` names the obs column the step adds.
 `writes={"adata": ["out"]}` declares that the step adds the field `out` names, so a plan can choose it. The planner
-parses `out` as a field (in Python, the tuple `("obs", "n_detected")`) and passes it to `validate_params` and to the
+parses `out` as a field (in Python, the tuple `("obs", "n_detected")`) and passes it to `validate_params`, which takes
+the parameters it names as keywords, and to the
 step:
 
 ```python
@@ -129,9 +130,9 @@ from annchain.fields import Field
 X = ("layers", None)
 
 
-def _check(params):
-    if params["out"][0] != "obs" or len(params["out"]) != 2:
-        raise ValueError(f"out is an obs column, got {list(params['out'])}")
+def _check(out: Field) -> None:
+    if out[0] != "obs" or len(out) != 2:
+        raise ValueError(f"out is an obs column, got {list(out)}")
 
 
 @step("mysteps:add_detected", reads={"adata": [X]}, writes={"adata": ["out"]}, validate_params=_check)

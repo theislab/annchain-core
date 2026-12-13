@@ -27,9 +27,11 @@ class same_fields_as:
     """In a step's ``outputs``: a new output holding exactly the fields the step reads of input ``name``.
 
     Of the input's class; ``(cls, same_fields_as(name))`` for another, such as the fields a load reads of its files.
+    ``drop`` names a parameter annotated ``list[Field]``: the fields it names, and those under them, are left out.
     """
 
     name: str
+    drop: str | None = None
 
 
 class ReadOnlyFieldHandler(Protocol):
