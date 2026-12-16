@@ -90,8 +90,13 @@ package’s, documented in its README.
   plan binds it to `{member: object}`, such as `inputs: {parts: {plate1: p1, plate2: p2}}`; a direct call takes a
   dict of values. The step gets a dict, member name to value. A field declared on a collection, such as
   `[obsm, pca]`, is that field of every member, and a write adds it to every member; a single member cannot be
-  addressed. An error about a field names the member, `parts[plate1]`. `SameFieldsAs` MUST NOT name a
-  collection. Nothing is registered for a collection; there is no list form.
+  addressed. An error about a field names the member, `parts[plate1]`. Nothing is registered for a collection;
+  there is no list form.
+- A new output may be a collection too, an **output of several**: `SameFieldsAs(input)` of a collection input, whose
+  members are the input's, each with the fields the step reads of the input's member of that name; or the class
+  `dict[str, T]` alone, whose members and their fields are known once the step runs. The step returns a dict, member
+  name to value. A plan names an output of several like any output, and binds a collection input to it by its name,
+  `inputs: {parts: picked}`, giving that input its members; an input of one object MUST NOT be bound to it.
 
 ## 4. Storage
 
@@ -160,7 +165,9 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   `SameFieldsAs(input)`, a new object with exactly the fields the step reads of that input, of its class,
   or `(class, SameFieldsAs(input))` of another (a load's output, from its path input). `SameFieldsAs(input,
   drop=param)` leaves out the fields a `list[Field]` parameter (not `| None`) names, and those under them. That input
-  MUST have fields: of plain `InputPaths` or an opaque input, give the class alone. A new output MUST NOT be named like an input; a step adds fields to an input with `writes`.
+  MUST have fields: of plain `InputPaths` or an opaque input, give the class alone. For an output of several, see
+  §3.2; `(dict[str, T], fields)` MUST be refused. A new output MUST NOT be named like an input; a step adds fields to
+  an input with `writes`.
 
 - `validate_params`, optional, takes as keywords the bound parameters it names (all of them with `**kwargs`), before
   templates are formatted, and raises on a bad combination; the planner reports whatever it raises as a problem of
@@ -199,7 +206,7 @@ whose `path` is the target. A field parameter holding several fields arrives as 
   `adata.obsm["pca"] = ...`, `adata.X = ...`.
 - An opaque input is the value itself.
 - New outputs are returned: nothing (`None`) when there are none, the object when there is one, a dict from output
-  name to object when there are several.
+  name to object when there are several. An output of several is a dict, member name to object.
 
 ### 5.4 What a step is given
 
@@ -435,5 +442,6 @@ Each could reasonably go the other way.
 - **Value checks before running**, such as `add_mask` values among a column's categories, read from the file.
 - **Shape checks**: declared shapes (`n_comps`, widths of `use` and `out`).
 - **Writers for opaque values** (a DataFrame, a model): today a project writes one with its own write step.
-- **Loading a collection** from several stores in one step: collections come from Python or from steps today.
+- **Loading a collection** from several stores in one step: collections come from Python, plan steps, or a step's
+  output of several today.
 - **The separator of inline chains**: `then`; `!` (as in gst-launch and GDAL) needs quoting in shells.

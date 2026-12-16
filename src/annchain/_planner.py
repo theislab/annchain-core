@@ -30,6 +30,9 @@ class _PlanObject:
     input_paths: InputPaths | None = None
     value: Any = None
     """An in-memory input."""
+    members: dict[Any, _PlanObject] | None = None
+    """For an object of several (a step's dict output), each member; ``None`` until the step runs."""
+    several: bool = False
 
 
 def _may_be(cls: Any, annotation: Any) -> bool:
@@ -114,36 +117,53 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
         errors.append("binds two outputs to one object")
     if clash := sorted(set(outs) & set(objs)):
         errors.append(f"new objects {clash} would reuse names in use")
-    given: dict[str, list[_PlanObject]] = {}
+    given: dict[str, dict[Any, _PlanObject]] = {}  # input -> member (None: of one object) -> object
     for inp, annotation in st.inputs.items():
         bound_to = s.inputs.get(inp)
         if bound_to is None:
             errors.append(f"input {inp!r} is not bound to an object")
             continue
+        if isinstance(bound_to, str) and bound_to in objs and objs[bound_to].several:  # a step's output of several
+            if inp in st.collections:
+                given[inp] = _members_as_input(inp, bound_to, annotation, bound, objs[bound_to], errors)
+            else:
+                errors.append(f"input {inp!r} takes one object; {bound_to!r} is several")
+            continue
         if inp in st.collections:
             if not isinstance(bound_to, Mapping) or len(bound_to) == 0 or not all(map(_is_name, bound_to.items())):
                 errors.append(
-                    f"input {inp!r} takes several objects: bind it to {{member: object, ...}}, not {bound_to!r}"
+                    f"input {inp!r} takes several objects: bind it to {{member: object, ...}}, or to an output of "
+                    f"several, not {bound_to!r}"
                 )
                 continue
-            names = list(bound_to.values())
+            bound_names: dict[Any, str] = dict(bound_to)
         elif not isinstance(bound_to, str):
             errors.append(f"input {inp!r} takes one object, by name, not {bound_to!r}")
             continue
         else:
-            names = [bound_to]
-        given[inp] = []
-        for name in names:
+            bound_names = {None: bound_to}
+        given[inp] = {}
+        for member, name in bound_names.items():
             if (obj := _input_object(inp, name, annotation, bound, objs, earlier_targets, errors)) is not None:
-                given[inp].append(obj)
+                given[inp][member] = obj
     for o, (cls, fields) in bound.outputs.items():
         t = type_of(cls)
+        if o in st.output_collections:
+            members = None  # known once the step runs
+            if isinstance(fields, SameFieldsAs) and fields.name in given:
+                drop = bound.dropped(fields)
+                members = {
+                    k: _PlanObject(t, m.expected.select(bound.selected(fields.name)).drop(drop))
+                    for k, m in given[fields.name].items()
+                }
+            objs[s.outputs.get(o, o)] = _PlanObject(t, ExpectedFields(), members=members, several=True)
+            continue
         if t.handler is None:
             have = ExpectedFields()
         elif isinstance(fields, SameFieldsAs):
             src = fields.name
             have = (
-                given[src][0].expected.select(bound.selected(src))
+                given[src][None].expected.select(bound.selected(src))
                 if given.get(src)
                 else ExpectedFields(all_unknown=True)
             )
@@ -152,7 +172,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
             have = ExpectedFields(all_unknown=True) if fields is None else ExpectedFields.declared(fields)
         objs[s.outputs.get(o, o)] = _PlanObject(t, have)
     for inp, ws in bound.writes.items():
-        for obj in given.get(inp, []):
+        for obj in given.get(inp, {}).values():
             obj.expected |= ExpectedFields.declared(ws)
 
     for k, path in bound.targets.items():
@@ -173,7 +193,10 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
         ]:
             errors.append(f"{k}: {path} holds input {holds[0]!r}; a plan does not write to its inputs")
         read = [
-            o.expected.select(bound.selected(i)) for i, os in given.items() if type_of(st.inputs[i]).handler for o in os
+            o.expected.select(bound.selected(i))
+            for i, os in given.items()
+            if type_of(st.inputs[i]).handler
+            for o in os.values()
         ]
         new_targets[path] = functools.reduce(operator.or_, read) if read else ExpectedFields(all_unknown=True)
     return errors
@@ -188,12 +211,27 @@ def _is_name(item: tuple[Any, Any]) -> bool:
     return all(isinstance(x, str) and x for x in item)
 
 
+def _members_as_input(
+    inp: str, name: str, annotation: Any, bound: BoundStep, several: _PlanObject, errors: list[str]
+) -> dict[Any, _PlanObject]:
+    """The members of the object of several ``name``, as the collection input ``inp``; unknown members give none."""
+    if not _may_be(several.type.cls, annotation):
+        errors.append(f"input {inp!r}: {name!r} holds {several.type.name}; the step takes {type_of(annotation).name}")
+        return {}
+    for k, m in (several.members or {}).items():
+        errors += input_problems(bound, inp, f"{name}[{k}]", m.expected)
+    return dict(several.members or {})
+
+
 def _input_object(
     inp: str, name: str, annotation: Any, bound: BoundStep, objs, earlier_targets, errors: list[str]
 ) -> _PlanObject | None:
     """The object ``name`` as input ``inp`` (or one of its members) of type ``annotation``; problems go to ``errors``."""
     if name not in objs:
         errors.append(f"input {inp!r}: no object {name!r} (have {sorted(objs)})")
+        return None
+    if objs[name].several:
+        errors.append(f"input {inp!r}: {name!r} is several objects; bind it to an input of several")
         return None
     obj, want = objs[name], type_of(annotation)
     if obj.input_paths is not None and want.holds(paths := coerce_paths(want, obj.input_paths)):

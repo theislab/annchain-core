@@ -12,7 +12,8 @@ parameters, and one annotated :class:`~annchain.OutputPath` is a path it writes.
 the fields it reads and adds, and ``reads_all`` the inputs it reads whole (the fields ``reads`` names must still be
 there); an input in neither is read whole. ``outputs`` are new objects: a class (a class made of fields: its fields are
 known once the step runs), ``(class, fields)``, or :class:`~annchain.fields.SameFieldsAs` an input, alone or after a
-class. A field list holds parameter names and literal fields formatted with the parameters (``["varm", "{out[1]}"]``).
+class. An output of several objects, a dict, is ``SameFieldsAs`` a collection input (its members, each with the
+fields read of the input's member of that name) or ``dict[str, T]`` alone (members known once the step runs). A field list holds parameter names and literal fields formatted with the parameters (``["varm", "{out[1]}"]``).
 A parameter's value is a field, ``None`` for none, or for one annotated ``list[Field]`` a list of fields; annotated
 ``list[Field] | None``, ``None`` is every field.
 """
@@ -69,6 +70,15 @@ class Step:
         return frozenset(n for n in self.input_names if _member(self._hints.get(n)) is not None)
 
     @functools.cached_property
+    def output_collections(self) -> frozenset[str]:
+        """New outputs of several objects: ``SameFieldsAs`` a collection input, or a class ``dict[str, T]``."""
+        return frozenset(
+            o
+            for o, (cls, e) in self.outputs.items()
+            if (isinstance(e, SameFieldsAs) and e.name in self.collections) or _member(cls) is not None
+        )
+
+    @functools.cached_property
     def inputs(self) -> dict[str, Any]:
         """Input name -> its type (of each member, for a collection), from the annotations.
 
@@ -93,10 +103,6 @@ class Step:
             )
         for o, (cls, e) in self.outputs.items():
             if isinstance(e, SameFieldsAs):
-                if e.name in self.collections:
-                    raise TypeError(
-                        f"step {self.name!r}: new output {o!r} is SameFieldsAs({e.name!r}), of several objects"
-                    )
                 if e.drop is not None and (e.drop not in self.typed_as_fields or e.drop in self.nullable):
                     raise TypeError(
                         f"step {self.name!r}: new output {o!r} drops {e.drop!r}, which is not a parameter annotated "
@@ -108,7 +114,12 @@ class Step:
                         "no fields; give the class alone for fields known once the step runs"
                     )
                 continue
-            if type_of(cls).handler is None and e is not None:
+            if _member(cls) is not None and e is not None:
+                raise TypeError(
+                    f"step {self.name!r}: new output {o!r} of several objects is SameFieldsAs a collection input, "
+                    "or dict[str, T] alone, its members' fields known once the step runs"
+                )
+            if type_of(_member(cls) or cls).handler is None and e is not None:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}, which has no fields")
         return out
 
@@ -257,7 +268,7 @@ class BoundOutputJSON(TypedDict):
     """A new output in a :class:`BoundStepJSON`."""
 
     type: str
-    """The registered type's name."""
+    """The registered type's name; ``dict[str, name]`` for several objects."""
     fields: list[list[Any]] | dict[str, str] | None
     """Its fields as JSON lists, ``{"same_fields_as": input}``, or ``None``: no fields, or known once the step runs."""
 
@@ -312,6 +323,10 @@ class BoundStep:
         """The fields an output ``SameFieldsAs`` an input leaves out: those its ``drop`` parameter names."""
         return () if spec.drop is None else tuple(self.params[spec.drop])
 
+    def _type_name(self, output: str, cls: Any) -> str:
+        name = type_of(cls).name
+        return f"dict[str, {name}]" if output in self.step.output_collections else name
+
     def to_json(self) -> BoundStepJSON:
         fields = lambda fs: (
             {"same_fields_as": fs.name} | ({"drop": _plain(self.dropped(fs))} if fs.drop else {})
@@ -328,7 +343,9 @@ class BoundStep:
             },
             "reads": {k: None if k in self.reads_whole else _plain(v) for k, v in self.reads.items()},
             "writes": {k: _plain(v) for k, v in self.writes.items()},
-            "outputs": {k: {"type": type_of(cls).name, "fields": fields(fs)} for k, (cls, fs) in self.outputs.items()},
+            "outputs": {
+                k: {"type": self._type_name(k, cls), "fields": fields(fs)} for k, (cls, fs) in self.outputs.items()
+            },
         }
 
 
@@ -425,9 +442,9 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
             raise ValueError(f"{s.name}: writes to {n!r} name every field; give the fields it adds")
         writes[n] = written
     new = {
-        o: (s.inputs[e.name] if cls is None else cls, e)
+        o: (s.inputs[e.name] if cls is None else _member(cls) or cls, e)
         if isinstance(e, SameFieldsAs)
-        else (cls, e if e is None else resolve(e, type_of(cls).handler))
+        else (_member(cls) or cls, e if e is None else resolve(e, type_of(cls).handler))
         for o, (cls, e) in s.outputs.items()
     }
     return BoundStep(s, params, reads, writes, new, frozenset(overwrite_targets), frozenset(reads_whole))

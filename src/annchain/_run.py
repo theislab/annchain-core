@@ -155,14 +155,27 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
     if set(new) != set(names):
         raise ValueError(f"{bound.name} returned the outputs {sorted(new)}; it declares {names}")
     for o, (cls, fields) in bound.outputs.items():
-        value, t = new[o], type_of(cls)
-        if not t.holds(value):
-            raise TypeError(f"{bound.name}: output {o!r} is declared {t.name}, got {type(value).__name__}")
-        have = fields_of(t, value)
-        if t.handler is not None:
+        t = type_of(cls)
+        if o in s.output_collections:  # a dict, member -> value
+            if not isinstance(new[o], Mapping) or not all(isinstance(k, str) for k in new[o]):
+                raise TypeError(f"{bound.name}: output {o!r} is several objects, a dict by name; got {new[o]!r}")
+            if isinstance(fields, SameFieldsAs) and set(new[o]) != set(each[fields.name]):
+                raise ValueError(
+                    f"{bound.name}: output {o!r} has the members {sorted(new[o])}; "
+                    f"{fields.name!r} has {sorted(map(str, each[fields.name]))}"
+                )
+            returned: list[tuple[str, Any, Any]] = [(f"{o}[{k}]", v, k) for k, v in new[o].items()]
+        else:
+            returned = [(o, new[o], None)]
+        for label, value, k in returned:
+            if not t.holds(value):
+                raise TypeError(f"{bound.name}: output {label!r} is declared {t.name}, got {type(value).__name__}")
+            have = fields_of(t, value)
+            if t.handler is None:
+                continue
             if isinstance(fields, SameFieldsAs):
                 drop = bound.dropped(fields)
-                want = {f for f in before[fields.name, None] if not field_is_under_any(f, drop)}
+                want = {f for f in before[fields.name, k] if not field_is_under_any(f, drop)}
                 undeclared, lacking = have.keys() - want, want - have.keys()
             elif fields is None:  # known once the step runs
                 undeclared, lacking = set(), set()
@@ -170,7 +183,7 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
                 undeclared, lacking = set(fields_under_none(have, fields)), set(fields_not_provided(fields, have))
             if undeclared or lacking:
                 raise ValueError(
-                    f"{bound.name}: output {o!r} has {sorted(map(format_field, undeclared))} undeclared, "
+                    f"{bound.name}: output {label!r} has {sorted(map(format_field, undeclared))} undeclared, "
                     f"lacks {sorted(map(format_field, lacking))}"
                 )
     for (n, k), fields in added.items():

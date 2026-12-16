@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Added
+
+- A step's new output may be several objects: `SameFieldsAs(input)` of a collection input (its members, each with
+  the fields read of the input's member of that name), or `dict[str, T]` alone (members known once the step runs).
+  The step returns a dict, member name to object, and so does `Plan.run()` for it; a later step binds a collection
+  input to it by name (`inputs: {parts: picked}`). The planner tracks each member's fields. `Step.bind` shows its
+  type as `dict[str, name]`.
+
 ## [0.3.0] - 2026-12-16
 
 ### Changed
