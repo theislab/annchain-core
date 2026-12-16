@@ -118,6 +118,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
     if clash := sorted(set(outs) & set(objs)):
         errors.append(f"new objects {clash} would reuse names in use")
     given: dict[str, dict[Any, _PlanObject]] = {}  # input -> member (None: of one object) -> object
+    unknown: set[str] = set()  # collection inputs whose members are known only once an earlier step runs
     for inp, annotation in st.inputs.items():
         bound_to = s.inputs.get(inp)
         if bound_to is None:
@@ -126,6 +127,8 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
         if isinstance(bound_to, str) and bound_to in objs and objs[bound_to].several:  # a step's output of several
             if inp in st.collections:
                 given[inp] = _members_as_input(inp, bound_to, annotation, bound, objs[bound_to], errors)
+                if objs[bound_to].members is None:
+                    unknown.add(inp)
             else:
                 errors.append(f"input {inp!r} takes one object; {bound_to!r} is several")
             continue
@@ -150,7 +153,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
         t = type_of(cls)
         if o in st.output_collections:
             members = None  # known once the step runs
-            if isinstance(fields, SameFieldsAs) and fields.name in given:
+            if isinstance(fields, SameFieldsAs) and fields.name in given and fields.name not in unknown:
                 drop = bound.dropped(fields)
                 members = {
                     k: _PlanObject(t, m.expected.select(bound.selected(fields.name)).drop(drop))
@@ -197,7 +200,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
             for i, os in given.items()
             if type_of(st.inputs[i]).handler
             for o in os.values()
-        ]
+        ] + [ExpectedFields(all_unknown=True) for i in unknown if type_of(st.inputs[i]).handler]
         new_targets[path] = functools.reduce(operator.or_, read) if read else ExpectedFields(all_unknown=True)
     return errors
 
@@ -214,7 +217,7 @@ def _is_name(item: tuple[Any, Any]) -> bool:
 def _members_as_input(
     inp: str, name: str, annotation: Any, bound: BoundStep, several: _PlanObject, errors: list[str]
 ) -> dict[Any, _PlanObject]:
-    """The members of the object of several ``name``, as the collection input ``inp``; unknown members give none."""
+    """The members of the object of several ``name``, as the collection input ``inp``; none if not known yet."""
     if not _may_be(several.type.cls, annotation):
         errors.append(f"input {inp!r}: {name!r} holds {several.type.name}; the step takes {type_of(annotation).name}")
         return {}
@@ -231,7 +234,7 @@ def _input_object(
         errors.append(f"input {inp!r}: no object {name!r} (have {sorted(objs)})")
         return None
     if objs[name].several:
-        errors.append(f"input {inp!r}: {name!r} is several objects; bind it to an input of several")
+        errors.append(f"input {inp!r}: {name!r} is several objects; bind the input to it by name, not as a member")
         return None
     obj, want = objs[name], type_of(annotation)
     if obj.input_paths is not None and want.holds(paths := coerce_paths(want, obj.input_paths)):

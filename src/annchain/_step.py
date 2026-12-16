@@ -13,8 +13,9 @@ the fields it reads and adds, and ``reads_all`` the inputs it reads whole (the f
 there); an input in neither is read whole. ``outputs`` are new objects: a class (a class made of fields: its fields are
 known once the step runs), ``(class, fields)``, or :class:`~annchain.fields.SameFieldsAs` an input, alone or after a
 class. An output of several objects, a dict, is ``SameFieldsAs`` a collection input (its members, each with the
-fields read of the input's member of that name) or ``dict[str, T]`` alone (members known once the step runs). A field list holds parameter names and literal fields formatted with the parameters (``["varm", "{out[1]}"]``).
-A parameter's value is a field, ``None`` for none, or for one annotated ``list[Field]`` a list of fields; annotated
+fields read of the input's member of that name) or ``dict[str, T]`` alone (members known once the step runs). A field
+list holds parameter names and literal fields formatted with the parameters (``["varm", "{out[1]}"]``). A parameter's
+value is a field, ``None`` for none, or for one annotated ``list[Field]`` a list of fields; annotated
 ``list[Field] | None``, ``None`` is every field.
 """
 
@@ -103,6 +104,11 @@ class Step:
             )
         for o, (cls, e) in self.outputs.items():
             if isinstance(e, SameFieldsAs):
+                if _member(cls) is not None and e.name not in self.collections:
+                    raise TypeError(
+                        f"step {self.name!r}: new output {o!r} of several objects is SameFieldsAs({e.name!r}), "
+                        "an input of one; name a collection input"
+                    )
                 if e.drop is not None and (e.drop not in self.typed_as_fields or e.drop in self.nullable):
                     raise TypeError(
                         f"step {self.name!r}: new output {o!r} drops {e.drop!r}, which is not a parameter annotated "
@@ -119,7 +125,7 @@ class Step:
                     f"step {self.name!r}: new output {o!r} of several objects is SameFieldsAs a collection input, "
                     "or dict[str, T] alone, its members' fields known once the step runs"
                 )
-            if type_of(_member(cls) or cls).handler is None and e is not None:
+            if type_of(cls).handler is None and e is not None:
                 raise TypeError(f"step {self.name!r}: new output {o!r} is a {type_of(cls).name}, which has no fields")
         return out
 
@@ -323,10 +329,6 @@ class BoundStep:
         """The fields an output ``SameFieldsAs`` an input leaves out: those its ``drop`` parameter names."""
         return () if spec.drop is None else tuple(self.params[spec.drop])
 
-    def _type_name(self, output: str, cls: Any) -> str:
-        name = type_of(cls).name
-        return f"dict[str, {name}]" if output in self.step.output_collections else name
-
     def to_json(self) -> BoundStepJSON:
         fields = lambda fs: (
             {"same_fields_as": fs.name} | ({"drop": _plain(self.dropped(fs))} if fs.drop else {})
@@ -344,7 +346,13 @@ class BoundStep:
             "reads": {k: None if k in self.reads_whole else _plain(v) for k, v in self.reads.items()},
             "writes": {k: _plain(v) for k, v in self.writes.items()},
             "outputs": {
-                k: {"type": self._type_name(k, cls), "fields": fields(fs)} for k, (cls, fs) in self.outputs.items()
+                k: {
+                    "type": f"dict[str, {type_of(cls).name}]"
+                    if k in self.step.output_collections
+                    else type_of(cls).name,
+                    "fields": fields(fs),
+                }
+                for k, (cls, fs) in self.outputs.items()
             },
         }
 

@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from toy import Bag, double
 
-from annchain import Plan, PlanError, step
-from annchain.fields import SameFieldsAs
+from annchain import Chain, OutputPath, Plan, PlanError, step
+from annchain.fields import Field, SameFieldsAs
 
 
 @step("tests:total_each", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
@@ -150,16 +150,12 @@ def pick_whole(bags: dict[str, Bag]):
     return dict(bags)
 
 
-def test_each_member_keeps_its_own_fields():
-    picked = pick_whole({"x": one(), "y": Bag({("a",): np.zeros(1), ("z",): np.ones(1)})})
-    assert (set(picked["x"]), set(picked["y"])) == ({("a",)}, {("a",), ("z",)})
-
-
-def test_an_output_of_several_objects_is_a_dict_of_the_members():
-    x, y = one(), Bag({("a",): np.zeros(1), ("z",): np.ones(1)})
-    picked = pick({"x": x, "y": y})
-    assert set(picked) == {"x", "y"}
-    assert set(picked["y"]) == {("a",)}  # only what it reads
+@pytest.mark.parametrize(
+    ("picking", "y_fields"), [(pick, {("a",)}), (pick_whole, {("a",), ("z",)})], ids=["what it reads", "whole"]
+)
+def test_an_output_of_several_is_each_members_fields(picking, y_fields):
+    picked = picking({"x": one(), "y": Bag({("a",): np.zeros(1), ("z",): np.ones(1)})})
+    assert (set(picked["x"]), set(picked["y"])) == ({("a",)}, y_fields)  # each member its own
 
 
 def test_a_plan_returns_several_objects_and_later_steps_take_them_by_name(tmp_path):
@@ -179,7 +175,7 @@ steps:
     got = Plan.load(plan).run()["out"]
     assert {k: v["a",].tolist() for k, v in got.items()} == {"first": [1, 2], "second": [3]}
     Plan.load(plan).to_yaml(again := tmp_path / "again.yml")
-    assert Plan.load(again).steps[3].inputs == {"bags": "both"}
+    assert {k: v["a",].tolist() for k, v in Plan.load(again).run()["out"].items()} == {"first": [1, 2], "second": [3]}
 
 
 def test_the_planner_knows_each_members_fields():
@@ -193,6 +189,9 @@ def test_the_planner_knows_each_members_fields():
     )
     with pytest.raises(PlanError, match=r"step 3 .* would overwrite \['\[total\]'\] of 'both\[x\]'"):
         plan.check()
+
+
+def test_bind_shows_an_output_of_several_as_a_dict():
     assert pick.bind()["outputs"]["picked"]["type"] == "dict[str, tests:bag]"
 
 
@@ -247,5 +246,129 @@ def pick_as_one(bags: dict[str, Bag]):
     ids=["other members", "one object for several", "several objects for one input"],
 )
 def test_an_output_of_several_mistake_is_refused(do, error, message):
+    with pytest.raises(error, match=message):
+        do()
+
+
+@step("tests:total_z", reads={"bags": [["z"]]}, writes={"bags": [["tz"]]})
+def total_z(bags: dict[str, Bag]):
+    """The total of ``z`` into ``tz``, for every member."""
+    for b in bags.values():
+        b["tz",] = np.asarray([b["z",].sum()])
+
+
+@step("tests:pick_drop", outputs={"picked": SameFieldsAs("bags", drop="drop")})
+def pick_drop(bags: dict[str, Bag], *, drop: list[Field]):
+    """Every member without ``drop``."""
+    return {k: Bag({f: v for f, v in b.items() if f not in drop}) for k, b in bags.items()}
+
+
+@pytest.mark.parametrize(
+    "picking",
+    [
+        {"step": pick},  # only what it reads, a
+        {"step": pick_drop, "drop": [["z"]]},
+    ],
+    ids=["what it reads", "drop"],
+)
+def test_the_planner_knows_a_member_lacks_a_field(picking):
+    zed = Bag({("a",): np.zeros(1), ("z",): np.ones(1)})
+    plan = Plan(
+        {"y": zed},
+        [
+            {**picking, "inputs": {"bags": {"y": "y"}}, "outputs": {"picked": "both"}},
+            {"step": total_z, "inputs": {"bags": "both"}},
+        ],
+    )
+    with pytest.raises(PlanError, match=r"reads \['\[z\]'\] of 'both\[y\]'"):
+        plan.check()
+
+
+@step("tests:save_both")
+def save_both(bags: dict[str, Bag], bag: Bag, *, target: OutputPath):
+    """Every member's fields and ``bag``'s, as one JSON file."""
+    every = {k: v for b in (*bags.values(), bag) for k, v in b.items()}
+    with target.path.open("x") as f:
+        json.dump({"/".join(k): v.tolist() for k, v in every.items()}, f)
+
+
+def test_a_chain_takes_what_a_target_of_unknown_members_may_hold(tmp_path):
+    (tmp_path / "a.json").write_text(json.dumps({"a": [1]}))
+    (tmp_path / "z.json").write_text(json.dumps({"z": [2]}))
+    chain = Chain(
+        {
+            "p1": {
+                "inputs": {"a": str(tmp_path / "a.json"), "z": str(tmp_path / "z.json")},
+                "steps": [
+                    {"step": "tests:load", "inputs": {"source": "a"}, "outputs": {"bag": "with_a"}},
+                    {"step": "tests:load", "inputs": {"source": "z"}, "outputs": {"bag": "with_z"}},
+                    {"step": "tests:pick_unknown", "inputs": {"bags": {"m": "with_z"}}},
+                    {
+                        "step": "tests:save_both",
+                        "inputs": {"bags": "picked", "bag": "with_a"},
+                        "target": str(tmp_path / "t.json"),
+                    },
+                ],
+            },
+            "p2": {
+                "inputs": {"t": str(tmp_path / "t.json")},
+                "steps": [{"step": "tests:load", "inputs": {"source": "t"}, "fields": [["z"]]}],
+            },
+        }
+    )
+    chain.check()  # z comes from a member known only once p1 runs
+
+
+@step("tests:ints", outputs={"o": dict[str, int]})
+def ints():
+    """Several ints."""
+    return {"x": 1}
+
+
+@step("tests:blank_member", outputs={"o": dict[str, Bag]})
+def blank_member():
+    """A member with no name."""
+    return {"": Bag({("a",): np.zeros(1)})}
+
+
+@step("tests:no_members", outputs={"o": dict[str, Bag]})
+def no_members():
+    """Several objects, none of them."""
+    return {}
+
+
+def _takes_bag(bag: Bag): ...
+
+
+@pytest.mark.parametrize(
+    ("do", "error", "message"),
+    [
+        (
+            lambda: Plan({}, [{"step": ints}, {"step": total_each, "inputs": {"bags": "o"}}]).check(),
+            PlanError,
+            "input 'bags': 'o' holds int; the step takes tests:bag",
+        ),
+        (
+            lambda: Plan(
+                {"x": one()},
+                [
+                    {"step": pick, "inputs": {"bags": {"x": "x"}}, "outputs": {"picked": "both"}},
+                    {"step": total_each, "inputs": {"bags": {"m": "both"}}},
+                ],
+            ).check(),
+            PlanError,
+            "bind the input to it by name, not as a member",
+        ),
+        (
+            lambda: step("tests:dict_of_one", outputs={"o": (dict[str, Bag], SameFieldsAs("bag"))})(_takes_bag).inputs,
+            TypeError,
+            r"SameFieldsAs\('bag'\), an input of one",
+        ),
+        (lambda: blank_member(), TypeError, "a dict by name"),
+        (lambda: no_members(), ValueError, "is several objects, and has none"),
+    ],
+    ids=["a member of another type", "several as one member", "a dict SameFieldsAs one", "a blank name", "no members"],
+)
+def test_more_output_of_several_mistakes_are_refused(do, error, message):
     with pytest.raises(error, match=message):
         do()

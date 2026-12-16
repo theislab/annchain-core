@@ -95,8 +95,12 @@ package’s, documented in its README.
 - A new output may be a collection too, an **output of several**: `SameFieldsAs(input)` of a collection input, whose
   members are the input's, each with the fields the step reads of the input's member of that name; or the class
   `dict[str, T]` alone, whose members and their fields are known once the step runs. The step returns a dict, member
-  name to value. A plan names an output of several like any output, and binds a collection input to it by its name,
-  `inputs: {parts: picked}`, giving that input its members; an input of one object MUST NOT be bound to it.
+  name to value: for `SameFieldsAs`, exactly the input's members. A plan names an output of several like any output,
+  and binds a collection input to it by its name, `inputs: {parts: picked}`, giving that input its members; an input
+  of one object, or a member of a collection input, MUST NOT be bound to it. `(dict[str, T], SameFieldsAs(x))` MUST
+  be refused unless `x` is a collection input.
+- A collection, an input or an output, has at least one member, each named by a non-empty string; one with none MUST
+  be refused.
 
 ## 4. Storage
 

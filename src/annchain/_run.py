@@ -157,8 +157,10 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
     for o, (cls, fields) in bound.outputs.items():
         t = type_of(cls)
         if o in s.output_collections:  # a dict, member -> value
-            if not isinstance(new[o], Mapping) or not all(isinstance(k, str) for k in new[o]):
+            if not isinstance(new[o], Mapping) or not all(isinstance(k, str) and k for k in new[o]):
                 raise TypeError(f"{bound.name}: output {o!r} is several objects, a dict by name; got {new[o]!r}")
+            if len(new[o]) == 0:
+                raise ValueError(f"{bound.name}: output {o!r} is several objects, and has none")
             if isinstance(fields, SameFieldsAs) and set(new[o]) != set(each[fields.name]):
                 raise ValueError(
                     f"{bound.name}: output {o!r} has the members {sorted(new[o])}; "
