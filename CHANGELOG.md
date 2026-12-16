@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Changed
 
 - `annchain.fields.same_fields_as` is renamed `SameFieldsAs`, as a class. A plan file still writes it as
