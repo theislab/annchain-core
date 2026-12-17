@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
 ### Changed
 
 - `Plan.run()` returns the objects the plan's new `returns` names, and nothing (`{}`) without it; it no longer
