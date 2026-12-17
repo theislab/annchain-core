@@ -29,12 +29,12 @@ class Box(dict):
 class BoxFieldHandler:
     field_types = (Key, Slot)
 
-    def parse(self, f):
-        if isinstance(f, Key | Slot):
-            return f
-        if not isinstance(f, list | tuple) or not all(isinstance(n, str) for n in f):
-            raise ValueError(f"a box field is a list of names, got {f!r}")
-        return Key(tuple(f)) if len(f) == 2 else Slot(tuple(f))
+    def parse(self, field):
+        if isinstance(field, Key | Slot):
+            return field
+        if not isinstance(field, list | tuple) or not all(isinstance(name, str) for name in field):
+            raise ValueError(f"a box field is a list of names, got {field!r}")
+        return Key(tuple(field)) if len(field) == 2 else Slot(tuple(field))
 
     def path(self, field):
         return field.names
@@ -43,7 +43,13 @@ class BoxFieldHandler:
         return dict(value)
 
     def select(self, value, fields):
-        return Box({k: v for k, v in value.items() if fields is None or any(k[: len(f)] == f for f in fields)})
+        return Box(
+            {
+                key: array
+                for key, array in value.items()
+                if fields is None or any(key[: len(prefix)] == prefix for prefix in fields)
+            }
+        )
 
     def put(self, value, field, element):
         value[field] = element

@@ -1,7 +1,4 @@
-"""Helpers for field handlers: matching fields against prefixes, and formatting them for messages.
-
-A prefix stands for itself and every field under it: ``[obsm]`` covers ``[obsm, pca]``.
-"""
+"""Helpers for field handlers: matching fields against prefixes (``[obsm]`` covers ``[obsm, pca]``) and formatting them."""
 
 from __future__ import annotations
 

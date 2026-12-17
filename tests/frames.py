@@ -1,9 +1,6 @@
 """A worked example of a type: pandas DataFrames, whose fields are columns, with a load, a write and a step.
 
-Frames are stored in zarr as anndata writes them, so a store's columns are in its metadata. Only the public API:
-``register_type`` with a field handler, for frames and for their stores, ``step``, and
-``OutputPath`` for the write. The docs show this file.
-"""
+The docs show this file."""
 
 from collections.abc import Iterable
 from typing import Any, cast
@@ -19,10 +16,10 @@ from annchain.fields import SameFieldsAs
 class FrameFieldHandler:
     """A field is one column, ``["ratio"]``."""
 
-    def parse(self, f) -> tuple:
-        if not isinstance(f, list | tuple) or len(f) != 1 or not isinstance(f[0], str):
-            raise ValueError(f"a column is a list of one name, such as [ratio]; got {f!r}")
-        return tuple(f)
+    def parse(self, field) -> tuple:
+        if not isinstance(field, list | tuple) or len(field) != 1 or not isinstance(field[0], str):
+            raise ValueError(f"a column is a list of one name, such as [ratio]; got {field!r}")
+        return tuple(field)
 
     def fields(self, frame: pd.DataFrame) -> dict[tuple, Any]:
         return {(c,): frame[c] for c in frame.columns}
@@ -31,8 +28,8 @@ class FrameFieldHandler:
         fields = None if fields is None else list(fields)
         return frame[[c for c in frame.columns if fields is None or (c,) in fields]].copy()
 
-    def put(self, frame: pd.DataFrame, f: tuple, column) -> None:
-        frame[f[0]] = column
+    def put(self, frame: pd.DataFrame, field: tuple, column) -> None:
+        frame[field[0]] = column
 
 
 register_type(pd.DataFrame, name="example:frame", handler=FrameFieldHandler())
@@ -49,8 +46,8 @@ class FramePaths(InputPaths):
 class FramePathsFieldHandler:
     """A store's columns, from its metadata: the planner checks a plan before any data is read."""
 
-    def parse(self, f):
-        return FrameFieldHandler().parse(f)
+    def parse(self, field):
+        return FrameFieldHandler().parse(field)
 
     def fields(self, paths: FramePaths) -> dict[tuple, Any]:
         g = zarr.open_group(paths.path, mode="r")

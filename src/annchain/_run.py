@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from annchain._step import BoundStep
-from annchain._types import Field, OutputPath, RegisteredType, coerce_paths, is_paths, type_of
+from annchain._types import OutputPath, RegisteredType, coerce_paths, is_paths, type_of
 from annchain.fields import SameFieldsAs
 from annchain.fields.utils import (
     field_is_under,
@@ -32,17 +32,17 @@ class ExpectedFields:
     The run checks with ``present`` alone: every field it has.
     """
 
-    present: frozenset[Field] = frozenset()
-    unknown_under: frozenset[Field] = frozenset()
+    present: frozenset[tuple] = frozenset()
+    unknown_under: frozenset[tuple] = frozenset()
     all_unknown: bool = False
 
     @classmethod
-    def declared(cls, fields: Iterable[Field]) -> ExpectedFields:
+    def declared(cls, fields: Iterable[tuple]) -> ExpectedFields:
         """What a step declares it adds: each field is there, and may be a prefix, whose fields are seen when it runs."""
         fields = frozenset(fields)
         return cls(fields, fields)
 
-    def select(self, fields: Iterable[Field] | None) -> ExpectedFields:
+    def select(self, fields: Iterable[tuple] | None) -> ExpectedFields:
         """What a handler's ``select(value, fields)`` would leave; ``None``: every field."""
         if fields is None:
             return self
@@ -53,7 +53,7 @@ class ExpectedFields:
             frozenset(unknown | {u for u in self.unknown_under if field_is_under_any(u, fields)}),
         )
 
-    def drop(self, fields: Iterable[Field]) -> ExpectedFields:
+    def drop(self, fields: Iterable[tuple]) -> ExpectedFields:
         """Without ``fields`` and the fields under them."""
         fields = list(fields)
         kept = lambda fs: frozenset(f for f in fs if not field_is_under_any(f, fields))
@@ -67,7 +67,7 @@ class ExpectedFields:
         )
 
 
-def lacking(fields: Iterable[Field], expected: ExpectedFields) -> list[Field]:
+def lacking(fields: Iterable[tuple], expected: ExpectedFields) -> list[tuple]:
     """Which of ``fields`` an object holding ``expected`` lacks; one under or above an unknown prefix is left to the run."""
     if expected.all_unknown:
         return []
@@ -91,7 +91,7 @@ def input_problems(bound: BoundStep, inp: str, name: str, expected: ExpectedFiel
     return out
 
 
-def fields_of(t: RegisteredType, value: Any) -> dict[Field, Any]:
+def fields_of(t: RegisteredType, value: Any) -> dict[tuple, Any]:
     """``value``'s fields by its type ``t``; an opaque value has none."""
     return t.handler.fields(value) if t.handler is not None else {}
 
@@ -121,7 +121,7 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
     if problems:
         raise ValueError(f"{bound.name}: {'; '.join(problems)}")
     given: dict[str, dict[Any, Any]] = {}
-    before: dict[tuple[str, Any], dict[Field, Any]] = {}
+    before: dict[tuple[str, Any], dict[tuple, Any]] = {}
     for n, members in each.items():
         handler = type_of(s.inputs[n]).handler
         given[n] = {k: v if handler is None else handler.select(v, bound.selected(n)) for k, v in members.items()}
@@ -131,7 +131,7 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
 
     result = s.fn(*(g if n in s.collections else g[None] for n, g in given.items()), **(bound.params | dict(targets)))
 
-    added: dict[tuple[str, Any], dict[Field, Any]] = {}
+    added: dict[tuple[str, Any], dict[tuple, Any]] = {}
     for (n, k), old in before.items():
         if is_paths(s.inputs[n]):  # files are not changed in place
             continue

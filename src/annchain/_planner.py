@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from annchain._run import ExpectedFields, fields_of, input_problems, lacking
 from annchain._step import BoundStep, bind
-from annchain._types import Field, InputPaths, RegisteredType, coerce_paths, is_paths, parse_path, type_of
+from annchain._types import InputPaths, RegisteredType, coerce_paths, is_paths, parse_path, type_of
 from annchain.fields import SameFieldsAs
 from annchain.fields.utils import format_field
 
@@ -248,7 +248,7 @@ def _input_object(
 def _fields_of_files(
     t: RegisteredType,
     paths: InputPaths,
-    reads: tuple[Field, ...] | None,
+    reads: tuple[tuple, ...] | None,
     earlier_targets: Mapping[Path, ExpectedFields],
 ) -> ExpectedFields:
     """The fields of files of type ``t``: of those that exist from its handler, of the rest from the plans writing them.
