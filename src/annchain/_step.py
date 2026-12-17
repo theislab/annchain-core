@@ -1,24 +1,8 @@
-"""Steps: functions that declare the fields they read and write.
-
-.. code-block:: python
-
-    @step("scanpy:pca", reads={"adata": ["use"]}, writes={"adata": ["out"]})
-    def pca(adata: ad.AnnData, *, use, out, n_comps: int = 50):
-        "PCA of ``use`` into ``out``."
-        adata.obsm[out[1]] = sc.pp.pca(adata.X, n_comps=n_comps)
-
-A step's positional parameters are its data inputs, typed by their annotations; its keyword-only parameters are its
-parameters, and one annotated :class:`~annchain.OutputPath` is a path it writes. ``reads`` and ``writes`` list per input
-the fields it reads and adds, and ``reads_all`` the inputs it reads whole (the fields ``reads`` names must still be
-there); an input in neither is read whole. ``outputs`` are new objects: a class (a class made of fields: its fields are
-known once the step runs), ``(class, fields)``, or :class:`~annchain.fields.SameFieldsAs` an input, alone or after a
-class. A field list holds parameter names and literal fields formatted with the parameters (``["varm", "{out[1]}"]``).
-A parameter's value is a field, ``None`` for none, or for one annotated ``list[Field]`` a list of fields; annotated
-``list[Field] | None``, ``None`` is every field.
-"""
+"""Steps: functions that declare the fields they read and write."""
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import inspect
 import sys
@@ -29,8 +13,8 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any, TypedDict
 
-from annchain._types import OutputPath, load_entry_points, type_of
-from annchain.fields import Field, ReadOnlyFieldHandler, SameFieldsAs
+from annchain._types import OutputPath, load_entry_points, parse_path, path_of, type_of
+from annchain.fields import ReadOnlyFieldHandler, SameFieldsAs
 
 STEPS: dict[str, Step] = {}
 
@@ -97,10 +81,12 @@ class Step:
                     raise TypeError(
                         f"step {self.name!r}: new output {o!r} is SameFieldsAs({e.name!r}), of several objects"
                     )
-                if e.drop is not None and (e.drop not in self.typed_as_fields or e.drop in self.nullable):
+                if e.drop is not None and (
+                    e.drop not in self.typed_as_fields or e.drop not in self.lists or e.drop in self.nullable
+                ):
                     raise TypeError(
-                        f"step {self.name!r}: new output {o!r} drops {e.drop!r}, which is not a parameter annotated "
-                        "list[Field] (without None)"
+                        f"step {self.name!r}: new output {o!r} drops {e.drop!r}, which is not a list field parameter "
+                        "(without None)"
                     )
                 if (source := type_of(out[e.name])).handler is None:
                     raise TypeError(
@@ -126,12 +112,37 @@ class Step:
 
     @functools.cached_property
     def typed_as_fields(self) -> tuple[str, ...]:
-        """Parameters annotated ``list[Field]``: parsed as fields of the fielded input, read or written or not."""
+        """Field parameters by their annotation, read or written or not.
+
+        Annotated with the field classes of a fielded input's handler (alone, ``| None`` or ``list[...]``), or
+        ``list[tuple]`` for a type whose fields are tuple paths.
+        """
         return tuple(
             p.name
             for p in self._params
-            if typing.get_origin(a := self._annotation(p.name)) is list and typing.get_args(a) == (tuple,)
+            if p.name in self.field_handlers
+            or (typing.get_origin(a := self._annotation(p.name)) is list and typing.get_args(a) == (tuple,))
         )
+
+    @functools.cached_property
+    def field_handlers(self) -> dict[str, ReadOnlyFieldHandler | None]:
+        """Parameter -> the handler whose ``field_types`` its annotation names; ``None`` if several handlers' do."""
+        handlers = {
+            handler: tuple(getattr(handler, "field_types", ()))
+            for name in self.input_names
+            if (handler := type_of(_member(hint := self._hints.get(name)) or hint).handler) is not None
+        }
+        out: dict[str, ReadOnlyFieldHandler | None] = {}
+        for param in self._params:
+            if not (classes := _field_classes(self._annotation(param.name))):
+                continue
+            if claimed := [
+                handler
+                for handler, types in handlers.items()
+                if types and all(issubclass(cls, types) for cls in classes)
+            ]:
+                out[param.name] = claimed[0] if len(claimed) == 1 else None
+        return out
 
     @functools.cached_property
     def lists(self) -> tuple[str, ...]:
@@ -193,7 +204,7 @@ def step(
     reads_all: tuple[str, ...] = (),
     validate_params: Callable[..., None] | None = None,
 ) -> Callable[[Callable], Step]:
-    """Declare and register a step; see the module docs. The function's body is what runs.
+    """Declare and register a step; see ``docs/spec.md`` §4. The function's body is what runs.
 
     ``validate_params`` takes, as keywords, the bound parameters it names, as the step does (all of them with
     ``**kwargs``), and raises on a bad combination, so the planner reports it before any data is read. Anything that
@@ -287,13 +298,15 @@ class BoundStep:
 
     step: Step
     params: dict[str, Any]
-    reads: dict[str, tuple[Field, ...]]
-    writes: dict[str, tuple[Field, ...]]
+    reads: dict[str, tuple[tuple, ...]]
+    writes: dict[str, tuple[tuple, ...]]
     outputs: dict[str, tuple[Any, Any]]
     overwrite_targets: frozenset[str] = frozenset()
     """The targets whose existing path is removed just before the step runs."""
     reads_whole: frozenset[str] = frozenset()
     """The inputs read whole."""
+    field_paths: dict[str, Any] = dataclasses.field(default_factory=dict)
+    """Field parameter -> its fields as tuple paths, as ``params`` holds them: one, a tuple of them, or ``None``."""
 
     @property
     def name(self) -> str:
@@ -303,13 +316,13 @@ class BoundStep:
     def targets(self) -> dict[str, Path]:
         return {k: self.params[k] for k in self.step.targets if self.params[k] is not None}
 
-    def selected(self, inp: str) -> tuple[Field, ...] | None:
+    def selected(self, inp: str) -> tuple[tuple, ...] | None:
         """The fields of ``inp`` the step gets, for a handler's ``select``; ``None``: every field."""
         return None if inp in self.reads_whole else self.reads[inp]
 
-    def dropped(self, spec: SameFieldsAs) -> tuple[Field, ...]:
+    def dropped(self, spec: SameFieldsAs) -> tuple[tuple, ...]:
         """The fields an output ``SameFieldsAs`` an input leaves out: those its ``drop`` parameter names."""
-        return () if spec.drop is None else tuple(self.params[spec.drop])
+        return () if spec.drop is None else tuple(self.field_paths[spec.drop])
 
     def to_json(self) -> BoundStepJSON:
         fields = lambda fs: (
@@ -322,7 +335,9 @@ class BoundStep:
         return {
             "step": self.name,
             "params": {
-                k: {"path": _plain(v), "overwrite": True} if k in self.overwrite_targets else _plain(v)
+                k: {"path": _plain(v), "overwrite": True}
+                if k in self.overwrite_targets
+                else _plain(self.field_paths.get(k, v))
                 for k, v in self.params.items()
             },
             "reads": {k: None if k in self.reads_whole else _plain(v) for k, v in self.reads.items()},
@@ -363,22 +378,29 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
             raise TypeError(f"{s.name}: {e} names fields of two types; give each its own parameter")
     fielded = list(dict.fromkeys(h for a in s.inputs.values() if (h := type_of(a).handler) is not None))
     for k in (k for k in s.typed_as_fields if k not in parsers):
-        if len(fielded) != 1:
+        if (handler := s.field_handlers.get(k)) is not None:
+            parsers[k] = handler
+        elif len(fielded) != 1:
             raise TypeError(f"{s.name}: {k} is typed as fields, of inputs of two types; list it in reads or writes")
-        parsers[k] = fielded[0]
-    by_param: dict[str, list[Field] | None] = {}  # None: every field
+        else:
+            parsers[k] = fielded[0]
+    by_param: dict[str, list[tuple] | None] = {}  # None: every field
+    field_paths: dict[str, Any] = {}
     for k, fs in parsers.items():
         v = params[k]
         if k in s.lists and (v is None and k not in s.nullable or v is not None and not isinstance(v, list | tuple)):
             raise TypeError(f"{s.name}: {k} is a list of fields, got {v!r}")
         if v is None:  # every field of a list, no field of one
             by_param[k] = None if k in s.lists else []
+            field_paths[k] = None
             continue
         parsed = [fs.parse(f) for f in v] if k in s.lists else [fs.parse(v)]
-        if any(len(f) == 0 for f in parsed):
+        paths = [path_of(fs, field) for field in parsed]
+        if not all(paths):
             raise ValueError(f"{s.name}: {k} names [], which is no field; give None for every field")
-        by_param[k] = parsed
+        by_param[k] = paths
         params[k] = tuple(parsed) if k in s.lists else parsed[0]
+        field_paths[k] = tuple(paths) if k in s.lists else paths[0]
     overwrite_targets = set()
     for k in s.targets:  # a path, an OutputPath or {path:, overwrite:}
         if (v := params[k]) is None:
@@ -398,19 +420,20 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
         every = any(q.kind is q.VAR_KEYWORD for q in wanted)
         s.validate_params(**(params if every else {q.name: params[q.name] for q in wanted}))
 
-    def resolve(entries: Any, fs: Any) -> tuple[Field, ...] | None:
+    def resolve(entries: Any, fs: Any) -> tuple[tuple, ...] | None:
         """The fields ``entries`` name; ``None`` if one is a list parameter that is ``None``: every field."""
-        out: list[Field] = []
+        out: list[tuple] = []
+        formatted = params | field_paths  # a template formats a field parameter's path: "{out[1]}"
         for e in entries:
             if not isinstance(e, str):
-                out.append(fs.parse([k.format(**params) if isinstance(k, str) else k for k in e]))
+                out.append(parse_path(fs, [k.format(**formatted) if isinstance(k, str) else k for k in e]))
             elif (named := by_param[e]) is None:
                 return None
             else:
                 out += named
         return tuple(dict.fromkeys(out))
 
-    reads: dict[str, tuple[Field, ...]] = {}
+    reads: dict[str, tuple[tuple, ...]] = {}
     reads_whole = set()
     for n, a in s.inputs.items():
         handler = type_of(a).handler
@@ -418,7 +441,7 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
         if read is None or handler is None or n in s.reads_all or n not in s.reads:
             reads_whole.add(n)
         reads[n] = read or ()
-    writes: dict[str, tuple[Field, ...]] = {}
+    writes: dict[str, tuple[tuple, ...]] = {}
     for n, e in s.writes.items():
         if (written := resolve(e, type_of(s.inputs[n]).handler)) is None:
             raise ValueError(f"{s.name}: writes to {n!r} name every field; give the fields it adds")
@@ -429,7 +452,7 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
         else (cls, e if e is None else resolve(e, type_of(cls).handler))
         for o, (cls, e) in s.outputs.items()
     }
-    return BoundStep(s, params, reads, writes, new, frozenset(overwrite_targets), frozenset(reads_whole))
+    return BoundStep(s, params, reads, writes, new, frozenset(overwrite_targets), frozenset(reads_whole), field_paths)
 
 
 def get_step(name_or_step: str | Step) -> Step:
@@ -446,6 +469,20 @@ def get_step(name_or_step: str | Step) -> Step:
             "through an 'annchain.steps' entry point of its installed package"
         )
     return STEPS[name_or_step]
+
+
+def _field_classes(annotation: Any) -> tuple[type, ...]:
+    """The classes a field annotation names: ``A``, ``A | B``, ``list[A | B]`` (``| None`` already dropped); else ``()``."""
+    annotation = getattr(annotation, "__value__", annotation)  # a `type X = ...` alias
+    if typing.get_origin(annotation) is list:
+        (annotation,) = typing.get_args(annotation) or (None,)
+    members = (
+        typing.get_args(annotation) if typing.get_origin(annotation) in (typing.Union, UnionType) else (annotation,)
+    )
+    classes = tuple(
+        typing.get_origin(member) or member for member in members if member is not NoneType
+    )  # a generic class by its origin: AdRef[...] -> AdRef
+    return classes if all(isinstance(cls, type) for cls in classes) else ()
 
 
 def _member(annotation: Any) -> Any:

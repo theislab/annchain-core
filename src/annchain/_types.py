@@ -1,10 +1,4 @@
-"""Types.
-
-A *type* is a Python class. :func:`register_type` names one and, for a type made of fields, gives the
-:class:`~annchain.fields.FieldHandler` that lists, selects and adds them, or a
-:class:`~annchain.fields.ReadOnlyFieldHandler` that does not add them. Any other class is *opaque*: a step gets the value
-whole. Fields are in :mod:`annchain.fields`.
-"""
+"""Types: :func:`register_type` names a class and, for one made of fields, gives its field handler."""
 
 from __future__ import annotations
 
@@ -18,6 +12,17 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from annchain.fields import ReadOnlyFieldHandler
+
+
+def path_of(handler: ReadOnlyFieldHandler, field: Any) -> tuple:
+    """``field``, as ``handler.parse`` gives it, as a tuple path: through ``handler.path`` where the handler has one."""
+    path = getattr(handler, "path", None)
+    return tuple(path(field)) if path is not None else field
+
+
+def parse_path(handler: ReadOnlyFieldHandler, field: Any) -> tuple:
+    """``field``, in the type's notation, parsed by ``handler``, as a tuple path."""
+    return path_of(handler, handler.parse(field))
 
 
 @dataclass(frozen=True)
