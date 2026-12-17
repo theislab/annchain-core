@@ -427,6 +427,8 @@ For anyone who adds a type, usually in a plugin.
   `fields` is `None` for every field.
 - `put(value, field, element)`: add `element` to `value` as `field`.
 
+`select` and `put` MAY convert an element; a type SHOULD document what they convert.
+
 A `ReadOnlyFieldHandler` has all but `put`. A step MUST NOT write to a type registered with one, such as a path type.
 
 The protocol does no I/O: loading and writing are steps.
