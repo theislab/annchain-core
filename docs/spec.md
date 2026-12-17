@@ -497,43 +497,25 @@ The other guarantees are enforced only in part:
 
 - Changed obs or var names have no effect: only the new fields are added back.
 - A change in place (guarantee 3) is refused where the element is a read-only view, and has no effect where it is a
-  copy. A change in place to an opaque input, or to a dask or zarr array, cannot be checked and persists, for later
+  copy. A change in place to an opaque input, or to a dask, zarr or device (CuPy) array, cannot be checked and persists, for later
   steps and the caller alike.
 - Guarantee 4 cannot be checked.
 
 ## 7. Workflow engines (not normative)
 
-A Nextflow pipeline of a project, for example:
+annchain is not a workflow engine. It runs one plan, or the plans of a chain in order, in one process. It does not
+schedule tasks, cache results, retry a failed task or resume a run. A workflow engine such as Nextflow does those, and
+annchain runs inside it:
 
-```text
-CHECK     annchain check chain.yml              in the driver, before any task is submitted
-PREP      annchain chain -f chain.yml --plan P  one task per plan (per dataset or prep variant)
-FIT       <project train command> stores=...    one task per spec and seed
-```
-
-- One task per plan: the data is read once and the plan's steps run in memory; a step is never a task. Split a chain
-  into more plans for other resources or environments, when a step is too expensive to rerun, or to free memory.
-- The driver checks the whole chain; each task checks its plan again on the staged files.
-- Tasks stage bases and stores as symlinks on a filesystem every task sees; bases are never copied. Targets are written
-  once and never changed, so the workflow's default cache keys are safe without hashing large files.
-- The core installs in every model's environment (pyyaml, session-info2); `annchain-anndata` adds anndata, pandas,
-  dask, zarr and h5py, and scanpy and scikit-learn with its `scanpy` extra. A plan whose steps need another environment
-  runs there.
-- One generic process running `annchain chain --plan` (with `--input` and `--target` for staged files) covers this;
-  generating Nextflow modules from a chain is worth it only once chains have many plans.
-
-## 8. Backends (not normative)
-
-- A step is one function. One that takes a field in several representations (in memory, dask, backed) handles each in
-  its body, its check refusing the rest. Another backend, such as a GPU library, is another step (`rapids:add_pca`),
-  which a plan names. Nothing chooses code by what is installed.
-- **GPU**: device arrays (CuPy arrays, or dask arrays of CuPy blocks) can be made by a step and passed to later steps
-  whose checks take them. Read-only cannot be enforced on device.
-- **Compiled code in the same process** (Rust through PyO3 and rust-numpy, C++): the Python function is the step and
-  receives its inputs as §4.8 gives them; borrowing arrays read-only and releasing the GIL is its business.
-- **A separate program** fits as a step that takes paths and `OutputPath` parameters and runs the program on them.
-  Since a plan's inputs must exist when it starts, it reads only paths written by an earlier plan, so within a chain it
-  starts a plan.
+- **Check first.** `annchain check chain.yml` in the driver checks the whole chain before any task is submitted, from
+  declarations and file metadata. A missing field, an unknown parameter or an existing target fails in seconds, not
+  hours into a run.
+- **One task per plan.** `annchain chain -f chain.yml --plan P` runs one plan, with `--input name=path` and
+  `--target old=new` for staged files (§3.8). Each task checks its plan again on the files it is given. A step is
+  never a task: a plan reads its data once and runs its steps in memory.
+- **Caching and resume are the workflow's.** Targets are written once and never changed, so the workflow's default
+  cache keys are safe without hashing large files, and its resume (Nextflow's `-resume`) skips plans whose inputs and
+  parameters did not change (§3.9).
 
 ## Appendix A. Choices this draft makes
 
@@ -541,7 +523,7 @@ Each could reasonably go the other way.
 
 - Data enters and leaves only through steps, so how a path is read or written is a checked parameter.
 - The engine never changes dtype, sparse layout or chunking (§4.9).
-- A step is one function, never chosen by what is installed or by what a load gives (§8), so a chain runs the same code
+- A step is one function, never chosen by what is installed or by what a load gives, so a chain runs the same code
   on every machine.
 - annchain tracks fields, not how elements are held: a step checks what it is given, at plan time where the planner has
   the elements and always when it runs. A mismatch after a load is therefore found when the reader runs, not before
