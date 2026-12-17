@@ -55,7 +55,8 @@ class BagPaths(InputPaths):
 class BagPathsFieldHandler:
     """A bag file's fields, its keys; listing them reads the file, as the toy has no metadata."""
 
-    parse = BagFieldHandler.parse
+    def parse(self, f):
+        return BagFieldHandler().parse(f)
 
     def fields(self, paths):
         return {tuple(k.split("/")): v for p in paths.paths for k, v in json.loads(p.read_text()).items()}
