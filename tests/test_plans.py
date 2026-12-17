@@ -570,6 +570,8 @@ def test_a_written_plan_names_every_parameter(stored, tmp_path):
     written = plain.steps[0].to_dict()  # a mapping and a numpy number, as YAML holds them
     assert (written["rename"], written["k"], type(written["k"])) == ({"a": "b"}, 2, int)
     assert Plan.from_dict({"inputs": {"n": 3}, "steps": []}).inputs == {"n": 3}  # a value that is no path stays one
+    referenced = Plan({"raw": InputPaths(stored)}, [load_step(), double_step(toy.Key("a"), toy.Key("b"))])
+    assert referenced.to_dict()["steps"][1]["out"] == ["b"]  # a field as its handler parses it
 
 
 def test_an_object_is_freed_after_its_last_reader_and_a_chain_drops_what_it_returns():

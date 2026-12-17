@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Fixed
+
+- A plan writes a field parameter as its handler parses it, so a field given in another form, such as anndata's
+  `A.obsm["pca"]`, is written as `[obsm, pca]` instead of being refused.
+
 ### Changed
 
 - The specification is reorganised by reader: an overview, terms in the order they build on each other, then plans

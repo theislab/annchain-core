@@ -59,8 +59,8 @@ class PlanStep:
                 out[p.name] = {"path": where(bound.targets[p.name]), "overwrite": True}
             elif p.name in bound.targets:
                 out[p.name] = where(bound.targets[p.name])
-            elif p.name in self.params:
-                out[p.name] = _plain(self.params[p.name])
+            elif p.name in self.params:  # a field parameter as its handler parsed it
+                out[p.name] = _plain(bound.params[p.name])
             else:
                 try:
                     out[p.name] = _plain(p.default)

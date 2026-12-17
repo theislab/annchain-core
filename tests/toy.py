@@ -13,8 +13,17 @@ class Bag(dict):
     """Fields are the keys, tuples of names; the values arrays."""
 
 
+class Key:
+    """A reference to one bag field, such as anndata.acc's A.obsm["pca"] for an AnnData."""
+
+    def __init__(self, *names):
+        self.names = names
+
+
 class BagFieldHandler:
     def parse(self, f):
+        if isinstance(f, Key):
+            f = f.names
         if not isinstance(f, list | tuple) or not all(isinstance(k, str) for k in f):
             raise ValueError(f"a bag field is a list of names, got {f!r}")
         return tuple(f)
