@@ -25,10 +25,10 @@ and this project adheres to [Semantic Versioning][].
   section and inverse transforms from its open questions, and says that a type's handler may convert what it selects
   or puts, which the type should document. Version 0.9 adds field objects (§4.4, §5.2).
 
-### Deprecated
+### Removed
 
-- `annchain.fields.Field`, a name for `tuple`: annotate a field parameter with its type's field classes, or `tuple`
-  for a type whose fields are tuple paths. Importing it warns, and it will be removed.
+- `annchain.fields.Field`, a name for `tuple` (breaking): annotate a field parameter with its type's field classes, or
+  `tuple` for a type whose fields are tuple paths.
 
 ## [0.4.0] - 2026-12-17
 

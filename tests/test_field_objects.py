@@ -88,7 +88,6 @@ def test_a_plan_file_holds_field_objects_as_lists():
     assert set(plan.run()["box"]) == {("m", "y")}
 
 
-def test_field_is_deprecated():
-    with pytest.warns(FutureWarning, match=r"annchain\.fields\.Field is deprecated"):
-        from annchain.fields import Field
-    assert Field is tuple
+def test_field_is_gone():
+    with pytest.raises(ImportError):
+        from annchain.fields import Field  # noqa: F401

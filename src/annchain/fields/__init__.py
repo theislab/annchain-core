@@ -7,7 +7,6 @@ registered with a :class:`FieldHandler`, which parses, lists, selects and adds i
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
@@ -15,17 +14,6 @@ from typing import Any, Protocol, cast
 from annchain._types import Field as _Field
 
 __all__ = ["FieldHandler", "ReadOnlyFieldHandler", "SameFieldsAs"]
-
-
-def __getattr__(name: str) -> Any:
-    if name == "Field":
-        msg = (
-            "annchain.fields.Field is deprecated: annotate a field parameter with its type's field classes, "
-            "or tuple for a type whose fields are tuple paths"
-        )
-        warnings.warn(msg, FutureWarning, stacklevel=2)
-        return _Field
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @dataclass(frozen=True)
