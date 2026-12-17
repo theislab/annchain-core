@@ -50,7 +50,8 @@ What annchain guarantees, in short:
 2. A step is given only the fields it declares it reads, its arrays read-only where they can be (§4.8).
 3. A step adds only the fields it declares; the engine checks this after each call (§4.10, §6.2).
 4. Data enters a plan only through load steps and leaves only through write steps; targets are written once (§3.3).
-5. The engine never converts data: how an element is held is the step's concern (§4.9).
+5. The engine itself converts no data: conversion is done by steps, and by the type's handler where it selects or puts
+   fields (§4.9).
 
 ## 2. Terms
 
@@ -64,7 +65,8 @@ Each term is defined here once; the section in brackets holds its rules.
 - **Fielded type**: a type registered with a field handler, so it has fields. **Opaque type**: any other class; a step
   gets its values whole (§5.1).
 - **Field handler**: the object that parses, lists and selects the fields of a fielded type (§5.2).
-- **Path type**: a type for files on disk, whose handler lists the fields the files hold (§5.3).
+- **Path type**: a fielded type whose values are paths: a subclass of `InputPaths` registered with a read-only handler,
+  so the planner can list the fields files hold, from metadata, before a load reads them (§5.3).
 - **Object**: a value known in a plan by a name.
 - **Collection**: a data input that takes several objects of one type, its **members** (§4.7).
 
@@ -334,8 +336,9 @@ What a step is given is shared where that is safe and copied where it is not; th
 
 - How an element is held (a NumPy array, a SciPy sparse matrix, a dask array, a backed handle on disk) is not part of
   its type or field, and annchain does not track it: the planner checks fields and parameters only.
-- The engine passes each field as it is, a dask array or a backed handle included. It converts no value and changes
-  no chunking.
+- The engine itself converts no value and changes no chunking: a step gets each field as the type's handler selects
+  it, a dask array or a backed handle included. The handler's `select` and `put` are the type's code and MAY convert
+  an element on the way, as a copy or in another form (§5.2).
 - A step that takes only some representations checks them at the start of its body and raises before it computes
   anything. A step that checks nothing takes its inputs in whatever form they have.
 - A step that takes several representations of a field MUST handle each, and give the same result for each, within the
@@ -522,7 +525,7 @@ annchain runs inside it:
 Each could reasonably go the other way.
 
 - Data enters and leaves only through steps, so how a path is read or written is a checked parameter.
-- The engine never changes dtype, sparse layout or chunking (§4.9).
+- The engine itself never changes dtype, sparse layout or chunking; steps and a type's handler may (§4.9).
 - A step is one function, never chosen by what is installed or by what a load gives, so a chain runs the same code
   on every machine.
 - annchain tracks fields, not how elements are held: a step checks what it is given, at plan time where the planner has
