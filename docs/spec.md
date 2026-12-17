@@ -14,20 +14,9 @@ annchain reuses the scverse stack rather than defining its own. AnnData elements
 data on disk reaches streaming steps as dask arrays from anndata’s lazy reader; steps compute with scanpy,
 fast-array-utils and dask. Where this document leaves something to those libraries, annchain behaves as they do.
 
-## How to read this document
-
-  | You are                                       | Read                     |
-  | --------------------------------------------- | ------------------------ |
-  | new to annchain                               | §1 Overview and §2 Terms |
-  | writing a plan or chain (YAML, CLI or Python) | §3 Plans and chains      |
-  | writing a step                                | §4 Steps                 |
-  | adding a type, in a plugin                    | §5 Types                 |
-  | looking up what the planner and engine check  | §6 Checks                |
-  | running annchain from a workflow engine       | §7 Workflow engines      |
-
-The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. §1, §7 and §8 are not
-normative. Notes marked **Why** explain a rule and are not normative either. Appendix A lists the choices this draft
-makes, Appendix B what is still open.
+The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Sections marked “not
+normative” and notes marked **Why** explain and give examples; they set no requirements. Appendix A lists the choices
+this draft makes, Appendix B what is still open.
 
 annchain itself knows nothing about AnnData. AnnData appears here in examples; its type, fields, load and write
 are the `annchain-anndata` package’s, documented in its README.
