@@ -20,11 +20,10 @@ from annchain import (
     OutputPath,
     Plan,
     PlanError,
-    PlanStep,
     register_type,
     step,
 )
-from annchain.fields import Field, SameFieldsAs
+from annchain.fields import SameFieldsAs
 
 main = entry_points(group="console_scripts")["annchain"].load()
 
@@ -239,7 +238,7 @@ def test_a_chain_links_plans_by_paths(stored, tmp_path):
 
 def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
     c = chain(stored, tmp_path)
-    c.plans["use"].steps[1] = PlanStep.from_dict(double_step(["zz"], ["c"]))
+    c.plans["use"].steps[1].params["src"] = ["zz"]
     with pytest.raises(PlanError, match=r"plan 'use': step 2 .*reads \['\[zz\]'\]"):
         c.check()
 
@@ -365,7 +364,7 @@ def test_a_target_may_be_given_as_a_target(bag, tmp_path):
 
 def test_an_optional_output_path_is_written_when_given(bag, tmp_path):
     @step("tests:maybe_save", reads={"bag": ["fields"]})
-    def maybe_save(bag: Bag, *, fields: list[Field] | None = None, report: OutputPath | None = None):
+    def maybe_save(bag: Bag, *, fields: list[tuple] | None = None, report: OutputPath | None = None):
         if report is not None:
             with report.path.open("x") as f:
                 json.dump(sorted("/".join(k) for k in bag), f)
@@ -507,11 +506,11 @@ def test_a_load_of_a_target_an_earlier_plan_overwrites_sees_the_new_fields_not_t
 
 def test_a_write_of_a_prefix_lets_a_later_step_read_under_it(bag):
     @step("tests:put_under", writes={"bag": ["out"]})
-    def put_under(bag: Bag, *, out: Field):
+    def put_under(bag: Bag, *, out: tuple):
         bag[(*out, "a")] = np.ones(3)
 
     @step("tests:read_one", reads={"bag": ["src"]})
-    def read_one(bag: Bag, *, src: Field): ...
+    def read_one(bag: Bag, *, src: tuple): ...
 
     steps = [{"step": put_under, "inputs": {"bag": "bag"}, "out": ["u"]}]
     Plan({"bag": bag}, [*steps, {"step": read_one, "inputs": {"bag": "bag"}, "src": ["u", "a"]}]).run()
@@ -542,7 +541,7 @@ def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag,
     def checked(bag: Bag, *, n: int): ...
 
     @step("tests:load_broken", reads={"source": ["fields"]}, outputs={"bag": (Bag, SameFieldsAs("source"))})
-    def load_broken(source: BrokenPaths, *, fields: list[Field] | None = None):
+    def load_broken(source: BrokenPaths, *, fields: list[tuple] | None = None):
         return Bag()
 
     steps = [

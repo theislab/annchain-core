@@ -20,6 +20,21 @@ if TYPE_CHECKING:
     from annchain.fields import ReadOnlyFieldHandler
 
 
+Field = tuple
+"""A field as the engine holds it: a tuple path into a value, such as ``("obsm", "pca")``."""
+
+
+def path_of(handler: ReadOnlyFieldHandler, field: Any) -> Field:
+    """``field``, as ``handler.parse`` gives it, as a tuple path: through ``handler.path`` where the handler has one."""
+    path = getattr(handler, "path", None)
+    return tuple(path(field)) if path is not None else field
+
+
+def parse_path(handler: ReadOnlyFieldHandler, f: Any) -> Field:
+    """``f``, in the type's notation, parsed by ``handler``, as a tuple path."""
+    return path_of(handler, handler.parse(f))
+
+
 @dataclass(frozen=True)
 class RegisteredType:
     """A registered class, or an opaque one."""

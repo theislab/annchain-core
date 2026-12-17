@@ -39,7 +39,6 @@
 .. autosummary::
     :toctree: generated
 
-    Field
     SameFieldsAs
     FieldHandler
     ReadOnlyFieldHandler

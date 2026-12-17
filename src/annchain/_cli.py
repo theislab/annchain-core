@@ -21,10 +21,11 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import yaml
 
-from annchain import Chain, InputPaths, Plan, PlanError, PlanStep, get_step, installed_steps
+from annchain import Chain, InputPaths, Plan, PlanError, get_step, installed_steps
 
 
 def _pairs(items: list[str], what: str) -> dict[str, str]:
@@ -41,8 +42,8 @@ def _absolute(p: str | Path, folder: str | Path | None) -> Path:
     return (Path(folder or ".") / p).resolve()
 
 
-def _inline(tokens: list[str]) -> list[PlanStep]:
-    """``STEP k=v ... then STEP k=v ...`` as steps; a key naming one of the step's inputs binds it."""
+def _inline(tokens: list[str]) -> list[dict[str, Any]]:
+    """``STEP k=v ... then STEP k=v ...`` as plan steps, as a plan file holds them; a key naming an input binds it."""
     steps, segment = [], []
     for t in [*tokens, "then"]:
         if t != "then":
@@ -54,7 +55,7 @@ def _inline(tokens: list[str]) -> list[PlanStep]:
         inputs = set(get_step(name).inputs)
         pairs = {k: yaml.safe_load(v) for k, v in _pairs(kv, name).items()}
         given = {k: v for k, v in pairs.items() if k in inputs}
-        steps.append(PlanStep(name, inputs=given, params={k: v for k, v in pairs.items() if k not in inputs}))
+        steps.append({"step": name, "inputs": given} | {k: v for k, v in pairs.items() if k not in inputs})
         segment = []
     return steps
 

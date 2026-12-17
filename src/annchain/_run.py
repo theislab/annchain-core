@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from annchain._step import BoundStep
-from annchain._types import OutputPath, RegisteredType, coerce_paths, is_paths, type_of
-from annchain.fields import Field, SameFieldsAs
+from annchain._types import Field, OutputPath, RegisteredType, coerce_paths, is_paths, type_of
+from annchain.fields import SameFieldsAs
 from annchain.fields.utils import (
     field_is_under,
     field_is_under_any,

@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 from annchain._run import ExpectedFields, fields_of, input_problems, lacking
 from annchain._step import BoundStep, bind
-from annchain._types import InputPaths, RegisteredType, coerce_paths, is_paths, type_of
-from annchain.fields import Field, SameFieldsAs
+from annchain._types import Field, InputPaths, RegisteredType, coerce_paths, is_paths, parse_path, type_of
+from annchain.fields import SameFieldsAs
 from annchain.fields.utils import format_field
 
 if TYPE_CHECKING:
@@ -115,7 +115,7 @@ def _return_problems(name: str, fields: Sequence | None, objs: dict[str, _PlanOb
     if len(fields) == 0:
         return [f"returns no fields of {name!r}; give null for the whole object"]
     try:
-        parsed = [obj.type.handler.parse(f) for f in fields]
+        parsed = [parse_path(obj.type.handler, f) for f in fields]
     except Exception as e:  # noqa: BLE001  # the type's handler may raise anything: report it with the rest
         return [f"returns {name!r}: {e}"]
     if any(len(f) == 0 for f in parsed):
