@@ -44,3 +44,8 @@ table.annchain-params td:nth-child(2),
 table.annchain-params td:nth-child(3) {
     white-space: nowrap;
 }
+
+/* a step's signature, under its name */
+.annchain-signature {
+    white-space: pre-wrap;
+}

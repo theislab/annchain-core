@@ -13,9 +13,9 @@ and this project adheres to [Semantic Versioning][].
 ### Added
 
 - `annchain.sphinxext`, a Sphinx extension whose `autostep` and `autosteps` directives document steps as a plan uses
-  them, by registered name: the docstring, then the contract from the `@step` declaration (fields read and written,
-  new outputs, targets, each kind in its own colour), the docstring's examples of plan steps, and a table of its
-  parameters, whose `Field` type links to `annchain_fields_doc`. The docs' "Documenting a step" says what a step's
+  them, by registered name: the signature, the docstring, the contract from the `@step` declaration (each input and
+  parameter with its type, fields read and written, new outputs, targets, each kind in its own colour), the
+  docstring's examples of plan steps, and a table of its parameters. `Field` links to `annchain_fields_doc`. The docs' "Documenting a step" says what a step's
   docstring holds.
 
 ### Changed

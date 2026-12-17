@@ -30,10 +30,11 @@ Leave out the fields it reads and writes, its new outputs and its targets: they 
 ## The rest, from the declaration
 
 With `annchain.sphinxext` in a package’s `conf.py`, a step is documented as a plan uses it, by its registered name:
-its docstring, then its contract (the fields it reads of each input, the fields it writes, its new outputs and its
-targets, each kind in its own colour), its examples (or, without any, a line with its required parameters), and a
-table of its parameters with their types and defaults. Set `annchain_fields_doc` to the document that explains the
-type’s fields, and a `Field` parameter’s type links there. A field parameter shows as its name, a template as a plan writes a field, `[varm, {out[1]}]`.
+its signature, its docstring, its contract, its examples (or, without any, a line with its required parameters), and
+a table of its parameters with their defaults and descriptions. The contract lists each data input with its type and
+what the step reads and writes through it, each parameter with its type, then its new outputs and its targets, each
+kind of field in its own colour. A template shows as a plan writes a field, `[varm, {out[1]}]`. Set
+`annchain_fields_doc` to the document that explains the type’s fields, and `Field` in the signature links there.
 
 ```python
 extensions = [..., "annchain.sphinxext"]

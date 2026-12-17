@@ -7,22 +7,27 @@ installed step whose name starts with a prefix::
 
     .. autosteps:: anndata:
 
-Each step shows its docstring, its contract (the fields it reads and writes, its new outputs and its targets, each in
-its own colour), how a plan gives it (its docstring's ``Examples``), and a table of its parameters.
-``:annchain-step:`anndata:add_pca``` links to it. Set ``annchain_fields_doc`` to the document that explains the
-type's fields, and a ``Field`` parameter's type links there.
+Each step shows its signature, its docstring, its contract (per data input and its type, what it reads and writes
+through each parameter and its type, its new outputs and its targets, each kind in its own colour), how a plan gives
+it (its docstring's ``Examples``), and a table of its parameters. ``:annchain-step:`anndata:add_pca``` links to it.
+Set ``annchain_fields_doc`` to the document that explains the type's fields, and ``Field`` in the signature links
+there.
 """
 
 from __future__ import annotations
 
 import inspect
 import json
+import re
+import typing
 from collections.abc import Iterable
 from importlib.metadata import version
 from pathlib import Path
+from types import NoneType, UnionType
 from typing import Any
 
 from annchain import Step, get_step, installed_steps
+from annchain._step import _signature
 from annchain.fields import SameFieldsAs
 
 KINDS = ("read", "write", "output", "target")
@@ -39,41 +44,76 @@ def _entry(kind: str, e: Any) -> str:
     return _role(kind, "[" + ", ".join("null" if x is None else str(x) for x in e) + "]")
 
 
-def _entries(kind: str, es: Iterable[Any]) -> str:
-    return " ".join(_entry(kind, e) for e in es) or "none"
+def _format(a: Any) -> str:
+    """An annotation as written, its classes without their module: ``dict[str, AnnData]``, ``int | None``."""
+    if isinstance(a, str):
+        return re.sub(r"\b[A-Za-z_]\w*\.(?=[A-Za-z_])", "", a)  # under `from __future__ import annotations`
+    if a is None or a is NoneType:
+        return "None"
+    if (arg := getattr(a, "__forward_arg__", None)) is not None:
+        return _format(arg)
+    if typing.get_origin(a) in (typing.Union, UnionType):
+        return " | ".join(map(_format, typing.get_args(a)))
+    if (origin := typing.get_origin(a)) is not None:
+        return f"{_format(origin)}[{', '.join(map(_format, typing.get_args(a)))}]"
+    return getattr(a, "__name__", str(a))
 
 
-def _output(name: str, cls: Any, fields: Any) -> str:
-    out = _role("output", name)
-    if isinstance(fields, SameFieldsAs):
-        what = f"the fields it reads of ``{fields.name}``"
-        if fields.drop is not None:
-            what += f", except those ``{fields.drop}`` names"
-        kind = cls.__name__ if cls is not None else f"of ``{fields.name}``'s type"
-        return f"{out} ({kind}): {what}"
-    if fields is None:
-        return f"{out} ({cls.__name__}): its fields known once the step runs"
-    return f"{out} ({cls.__name__}): {_entries('output', fields)}"
+def types_of(s: Step) -> dict[str, str]:
+    """Input or parameter -> its annotation as written; a field parameter's as ``Field`` (``Field`` is a tuple)."""
+    out, kinds = {}, _kinds(s)
+    for p in _signature(s.fn).parameters.values():
+        if p.annotation is p.empty:
+            continue
+        out[p.name] = _format(p.annotation)
+        if not isinstance(p.annotation, str) and kinds.get(p.name, "target") != "target":
+            t = "list[Field]" if p.name in s.lists else "Field"
+            out[p.name] = f"{t} | None" if p.name in s.nullable else t
+    return out
+
+
+def signature(s: Step) -> str:
+    """The Python call of ``s`` with its annotations and defaults, without a return type."""
+    types, parts = types_of(s), []
+    for p in _signature(s.fn).parameters.values():
+        if p.kind is p.KEYWORD_ONLY and "*" not in parts:
+            parts.append("*")
+        part = f"{p.name}: {types[p.name]}" if p.name in types else p.name
+        parts.append(part if p.default is p.empty else f"{part} = {p.default!r}")
+    return f"{s.fn.__name__}({', '.join(parts)})"
 
 
 def contract(s: Step) -> list[str]:
-    """The reST field list of what ``s`` declares: the fields it reads and writes, its new outputs and targets."""
-    reads = []
+    """A reST list of what ``s`` declares, with types: per input what it reads and writes, its new outputs and targets."""
+    types = types_of(s)
+
+    def chips(kind: str, es: Iterable[Any]) -> str:
+        return " ".join(
+            _role(kind, f"{e}: {types[e]}") if isinstance(e, str) and e in types else _entry(kind, e) for e in es
+        )
+
+    lines = []
     for n in s.input_names:
+        given = f"``{n}: {types[n]}``" if n in types else f"``{n}``"
         if n in s.reads_all:
-            reads.append(f"``{n}``: whole, holding {_entries('read', s.reads.get(n, ()))}")
+            reads = f"reads it whole, holding {chips('read', s.reads.get(n, ()))}"
         elif n in s.reads:
-            reads.append(f"``{n}``: {_entries('read', s.reads[n])}")
+            reads = f"reads {chips('read', s.reads[n])}"
         else:
-            reads.append(f"``{n}``: whole")
-    lines = [f":Reads: {'; '.join(reads)}"]
-    if s.writes:
-        writes = (f"``{n}``: {_entries('write', es)}" for n, es in s.writes.items())
-        lines.append(f":Writes: {'; '.join(writes)}")
-    if s.outputs:
-        lines.append(f":New outputs: {'; '.join(_output(o, *d) for o, d in s.outputs.items())}")
-    if s.targets:
-        lines.append(f":Targets: {' '.join(_role('target', t) for t in s.targets)}")
+            reads = "reads it whole"
+        writes = f"; writes {chips('write', s.writes[n])}" if n in s.writes else ""
+        lines.append(f"- {given} {reads}{writes}")
+    for o, (cls, fields) in s.outputs.items():
+        if isinstance(fields, SameFieldsAs):
+            kind = _format(cls) if cls is not None else types.get(fields.name, f"{fields.name}'s type")
+            what = f"with the fields it reads of ``{fields.name}``"
+            if fields.drop is not None:
+                what += f", except those ``{fields.drop}`` names"
+        else:
+            kind = _format(cls)
+            what = "its fields known once the step runs" if fields is None else f"holding {chips('output', fields)}"
+        lines.append(f"- makes {_role('output', f'{o}: {kind}')} {what}")
+    lines += [f"- writes the path {_role('target', f'{t}: {types[t]}')}" for t in s.targets]
     return lines
 
 
@@ -120,17 +160,6 @@ def _kinds(s: Step) -> dict[str, str]:
     return kinds | dict.fromkeys(s.targets, "target")
 
 
-def _type(s: Step, p: inspect.Parameter, kinds: dict[str, str], fields_doc: str | None) -> str:
-    if p.name in s.targets:
-        t = "path it writes"
-    elif p.name in kinds:
-        field = f":doc:`Field <{fields_doc}>`" if fields_doc else "``Field``"
-        t = f"list[{field}]" if p.name in s.lists else field
-    else:
-        t = inspect.formatannotation(s._annotation(p.name))
-    return f"{t} or null" if p.name in s.nullable else t
-
-
 def _default(p: inspect.Parameter) -> str:
     if p.default is p.empty:
         return "required"
@@ -141,7 +170,7 @@ def step_rst(s: Step, napoleon_config: Any = None, fields_doc: str | None = None
     """The reST that documents ``s``: its docstring, contract, how a plan gives it, and its parameters.
 
     The docstring's ``Examples``, plan steps in YAML, show how a plan gives it; without them, a line with its required
-    parameters does. ``fields_doc`` is the document a ``Field`` parameter's type links to.
+    parameters does. ``fields_doc`` is the document ``Field`` in the signature links to.
     """
     from sphinx.ext.napoleon.docstring import NumpyDocstring
 
@@ -150,7 +179,15 @@ def step_rst(s: Step, napoleon_config: Any = None, fields_doc: str | None = None
     kinds = _kinds(s)
     given = [f"inputs: {{{', '.join(f'{n}: ...' for n in s.input_names)}}}"] if s.input_names else []
     given += [f"{p.name}: ..." for p in params if p.default is p.empty]
+    sig = signature(s).replace("\\", "\\\\").replace("*", "\\*")
+    if fields_doc:
+        sig = re.sub(r"\bField\b", f":doc:`Field <{fields_doc}>`", sig)
     body = [
+        ".. parsed-literal::",
+        "   :class: annchain-signature",
+        "",
+        f"   {sig}",
+        "",
         *str(NumpyDocstring(rest, napoleon_config, what="function")).splitlines(),
         "",
         ".. rubric:: Contract",
@@ -177,10 +214,10 @@ def step_rst(s: Step, napoleon_config: Any = None, fields_doc: str | None = None
             "   :class: annchain-params",
             "",
         ]
-        body += ["   * - Parameter", "     - Type", "     - Default", *(["     - Description"] if described else [])]
+        body += ["   * - Parameter", "     - Default", *(["     - Description"] if described else [])]
         for p in params:
             name = _role(kinds[p.name], p.name) if kinds.get(p.name) else f"``{p.name}``"
-            body += [f"   * - {name}", f"     - {_type(s, p, kinds, fields_doc)}", f"     - {_default(p)}"]
+            body += [f"   * - {name}", f"     - {_default(p)}"]
             body += [f"     - {descriptions.get(p.name, '')}"] if described else []
         body.append("")
     return [f".. annchain-step:: {s.name}", "", *(f"   {line}" if line else "" for line in body)]
