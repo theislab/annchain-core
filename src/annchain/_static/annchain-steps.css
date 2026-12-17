@@ -38,3 +38,9 @@ code.annchain-target {
     color: var(--annchain-target);
     background: color-mix(in srgb, var(--annchain-target) 14%, transparent);
 }
+
+/* a parameter's type and default stay on one line */
+table.annchain-params td:nth-child(2),
+table.annchain-params td:nth-child(3) {
+    white-space: nowrap;
+}
