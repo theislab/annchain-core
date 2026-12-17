@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Changed
+
+- The specification is reorganised by reader: an overview, terms in the order they build on each other, then plans
+  and chains, steps, types, and one list of what is refused and when. No rule changed, so it is still version 0.8;
+  its sections are renumbered.
+
 ## [0.4.0] - 2026-12-17
 
 ### Changed
