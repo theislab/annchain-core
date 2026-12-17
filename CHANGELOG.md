@@ -18,12 +18,27 @@ and this project adheres to [Semantic Versioning][].
   docstring's examples of plan steps, and a table of its parameters. The docs' "Documenting a step" says what a step's
   docstring holds.
 
+## [0.5.0] - 2026-12-17
+
+### Added
+
+- A field handler may give steps field objects instead of tuple paths: its `parse` returns them, `field_types` names
+  their classes and `path(field)` gives a field's tuple path, which the engine keeps using. A step annotates a field
+  parameter with those classes, alone, `| None` or `list[...]`, and such a parameter is a field parameter whether or
+  not `reads` or `writes` names it. Templates such as `["varm", "{out[1]}"]`, `SameFieldsAs(drop=...)`, `bind()` and
+  plan files use the paths, so a plan given a field object in Python writes it as a list.
+
 ### Changed
 
 - The specification is reorganised by reader: an overview, terms in the order they build on each other, then plans
   and chains, steps, types, and what the planner and engine check. Its sections are renumbered. It drops the backends
   section and inverse transforms from its open questions, and says that a type's handler may convert what it selects
-  or puts, which the type should document.
+  or puts, which the type should document. Version 0.9 adds field objects (§4.4, §5.2).
+
+### Removed
+
+- `annchain.fields.Field`, a name for `tuple` (breaking): annotate a field parameter with its type's field classes, or
+  `tuple` for a type whose fields are tuple paths.
 
 ## [0.4.0] - 2026-12-17
 

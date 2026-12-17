@@ -1,6 +1,6 @@
 # annchain specification
 
-Version 0.8, draft, December 2026.
+Version 0.9, draft, December 2026.
 
 annchain runs plans: steps over named objects, each step declaring which fields it reads and which
 it adds. This document states what annchain guarantees and what it requires of the steps it runs: how types and
@@ -60,8 +60,9 @@ Each term is defined here once; the section in brackets holds its rules.
 **Data**
 
 - **Type**: the Python class a step's data input or new output is annotated with, such as `ad.AnnData` (§5).
-- **Field**: a named part of a value of a type, a non-empty tuple path such as `("obsm", "pca")` (§4.2). A plan writes it
-  in the type's notation, for AnnData a JSON list such as `[obsm, pca]` (§5.2). **Element**: the value at a field.
+- **Field**: a named part of a value of a type. The engine holds it as a non-empty tuple path such as `("obsm", "pca")`
+  (§4.2); a step gets it as the type's field object (§4.4). A plan writes it in the type's notation, for AnnData a JSON
+  list such as `[obsm, pca]` (§5.2). **Element**: the value at a field.
 - **Fielded type**: a type registered with a field handler, so it has fields. **Opaque type**: any other class; a step
   gets its values whole (§5.1).
 - **Field handler**: the object that parses, lists and selects the fields of a fielded type (§5.2).
@@ -165,7 +166,8 @@ For anyone who writes a plan, in YAML, on the command line or in Python.
 
 ### 3.7 Plan files
 
-- A plan written to YAML names every parameter, defaults included, so it runs the same after a default changes.
+- A plan written to YAML names every parameter, defaults included, so it runs the same after a default changes. A field
+  parameter is written as its tuple paths, as lists, also where Python gave a field object.
 - Writing a plan to YAML MUST refuse in-memory inputs, and refuses a default that YAML cannot hold.
 - A plan file names its steps, so it reruns where they are registered: by an installed `annchain.steps` entry point,
   or by importing their module first. Checking refuses a step it cannot find, saying so.
@@ -218,7 +220,6 @@ For anyone who writes a step.
 import anndata as ad
 
 from annchain import step
-from annchain.fields import Field
 
 
 @step(
@@ -226,7 +227,7 @@ from annchain.fields import Field
     reads={"adata": ["use", "mask_obs"]},
     writes={"adata": ["out", ["varm", "{out[1]}"]]},
 )
-def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mask_obs: Field | None = None):
+def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mask_obs: tuple | None = None):
     """PCA of ``use`` fitted on the ``mask_obs`` rows: the projection into ``out``, the loadings into ``varm``."""
     ...  # the code that runs (§4.8)
 ```
@@ -251,7 +252,7 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   none.
 - A field a step declares it writes or outputs may be a prefix: the planner lets a later read under it pass, and the
   run checks it.
-- `Field` and `FieldHandler` are in `annchain.fields`.
+- `FieldHandler` and `SameFieldsAs` are in `annchain.fields`.
 
 ### 4.3 Reads and writes
 
@@ -267,16 +268,20 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
 
 ### 4.4 Field parameters
 
-- A field parameter's value is parsed by the handler of its input's type.
+- A field parameter's value is parsed by the handler of its input's type (§5.2). The step gets the type's field
+  objects; templates, `drop` and plan files use their tuple paths.
+- A field parameter is annotated with its type's field classes (`field_types`, §5.2): one class, a union of them,
+  either with `| None`, or `list[...]` of them. A type whose fields are tuple paths has no field classes; its field
+  parameters are annotated `tuple`, `list[tuple]` or not at all.
+- A parameter annotated with a fielded input's field classes is a field parameter, whether or not `reads` or `writes`
+  names it, such as a load's `lazy`; so is one annotated `list[tuple]`. When the step's fielded inputs are of several
+  types whose classes both fit, the step MUST name it in `reads` or `writes` instead.
 - A field parameter annotated `list[...]` or `tuple[...]` holds several fields and arrives as a tuple of them. Any
   other, bare `list` and unannotated included, holds one field.
-- A parameter annotated `list[Field]` is a field parameter too, whether or not `reads` or `writes` names it, such as a
-  load's `lazy`. Its value is parsed by the handler of the step's fielded inputs. When they are of several types, the
-  step MUST name it in `reads` or `writes` instead.
 - What `None` and `[]` mean:
   - a single field parameter that is `None` names no field;
-  - one annotated `list[Field] | None` that is `None` names every field, and `[]` names none;
-  - one annotated `list[Field]` MUST refuse `None`;
+  - a list field parameter annotated `| None` that is `None` names every field, and `[]` names none;
+  - one not annotated `| None` MUST refuse `None`;
   - a list parameter that is `None` MUST NOT name what a step writes.
 
 ### 4.5 New outputs
@@ -286,8 +291,8 @@ def add_pca(adata: ad.AnnData, *, use: Field, out: Field, n_comps: int = 50, mas
   - `(class, fields)`: a fielded class with exactly those fields, given as in `reads`;
   - `SameFieldsAs(input)`: a new object of the input's class with exactly the fields the step reads of that input;
   - `(class, SameFieldsAs(input))`: the same, of another class, such as a load's output from its path input.
-- `SameFieldsAs(input, drop=param)` leaves out the fields a `list[Field]` parameter (not `| None`) names, and those
-  under them.
+- `SameFieldsAs(input, drop=param)` leaves out the fields a list field parameter (not `| None`) names, and those under
+  them.
 - The input `SameFieldsAs` names MUST have fields: of plain `InputPaths` or an opaque input, give the class alone. It
   MUST NOT name a collection.
 - A new output MUST NOT be named like an input: a step adds fields to an input with `writes`.
@@ -421,11 +426,18 @@ For anyone who adds a type, usually in a plugin.
 
 `handler` is an object with the `FieldHandler` protocol, from `annchain.fields`:
 
-- `parse(f)`: a field from the type's notation, such as a JSON list. It raises on anything else.
+- `parse(f)`: a field object from the type's notation, such as a JSON list, or from a Python value that names a field.
+  It raises on anything else.
 - `fields(value)`: every field of `value` and its element, without loading data.
 - `select(value, fields)`: a new value holding only `fields` (prefixes included), its arrays shared but read-only.
   `fields` is `None` for every field.
 - `put(value, field, element)`: add `element` to `value` as `field`.
+
+The engine holds fields as tuple paths, and the other methods take and give them. A handler whose field objects are not
+tuple paths also has:
+
+- `field_types`: a tuple of the classes its field objects are, which field parameters are annotated with (§4.4);
+- `path(field)`: the field object as a tuple path.
 
 `select` and `put` MAY convert an element; a type SHOULD document what they convert.
 

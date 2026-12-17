@@ -1,7 +1,4 @@
-"""Chained steps that declare the fields they read and write.
-
-See ``docs/spec.md``.
-"""
+"""Chained steps that declare the fields they read and write; see ``docs/spec.md``."""
 
 from annchain._plan import Chain, Plan, PlanError, PlanStep
 from annchain._step import BoundOutputJSON, BoundStepJSON, Step, get_step, installed_steps, step

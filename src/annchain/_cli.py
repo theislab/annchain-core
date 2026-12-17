@@ -1,18 +1,6 @@
 """``annchain``: chains from a shell or a workflow engine.
 
-  annchain bind STEP [--set KEY=VALUE ...]
-  annchain check CHAIN.yml
-  annchain chain -f CHAIN.yml [--plan PLAN] [--input NAME=PATH ...] [--target PATH=PATH ...]
-  annchain chain --input NAME=PATH ... then STEP KEY=VALUE ... then STEP ...
-  annchain list
-
-VALUEs are YAML, so a field is its JSON list: --set out='[obsm, pca]'. In an inline chain, a KEY naming one of the
-step's inputs binds it to an object, here the load's output: anndata:add_pca adata=adata use='[layers, null]'
-out='[obsm, pca]'.
-
-A chain file holds one plan (inputs, steps, returns) or several (plans: {name: {inputs, steps, returns}}). --plan runs
-one of them; --input replaces one of its inputs and --target one of its target paths, e.g. with the paths a workflow
-engine staged.
+VALUEs are YAML, so a field is its JSON list: --set out='[obsm, pca]'.
 """
 
 from __future__ import annotations

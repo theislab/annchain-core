@@ -1,10 +1,4 @@
-"""Plans and chains.
-
-A :class:`Plan` is steps over named objects, checked as a whole before anything runs, then run in memory in one process.
-Data enters through steps that read paths (loads) and leaves through steps that write :class:`OutputPath` paths, the
-targets. A :class:`Chain` is plans in order, linked by paths: a later plan reads what an earlier one writes, so each
-plan can be its own process.
-"""
+"""Plans, checked as a whole and run in memory, and chains: plans linked by the paths they write and read."""
 
 from __future__ import annotations
 
@@ -19,7 +13,7 @@ import yaml
 from annchain._planner import PlanError, _exists, checked, checked_chain, object_names
 from annchain._run import call
 from annchain._step import BoundStepJSON, Step, _path, _plain, bind
-from annchain._types import InputPaths, OutputPath, type_of
+from annchain._types import InputPaths, OutputPath, parse_path, type_of
 from annchain.fields.utils import fields_not_provided, format_field
 
 
@@ -59,6 +53,8 @@ class PlanStep:
                 out[p.name] = {"path": where(bound.targets[p.name]), "overwrite": True}
             elif p.name in bound.targets:
                 out[p.name] = where(bound.targets[p.name])
+            elif p.name in bound.field_paths:  # a field parameter as its tuple path; YAML cannot hold a field object
+                out[p.name] = _plain(bound.field_paths[p.name])
             elif p.name in self.params:
                 out[p.name] = _plain(self.params[p.name])
             else:
@@ -216,7 +212,7 @@ def _select_returned(name: str, value: Any, fields: Sequence | None) -> Any:
         return value
     handler = type_of(type(value)).handler
     assert handler is not None  # the planner refuses fields of an opaque object
-    parsed = tuple(map(handler.parse, fields))
+    parsed = tuple(parse_path(handler, field) for field in fields)
     if missing := fields_not_provided(parsed, handler.fields(value)):
         raise ValueError(f"returns {list(map(format_field, missing))} of {name!r}, which it does not hold")
     return handler.select(value, parsed)

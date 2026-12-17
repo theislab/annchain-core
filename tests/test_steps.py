@@ -6,7 +6,7 @@ from toy import Bag, BagPaths, double, load
 
 import annchain
 from annchain import InputPaths, register_type, step
-from annchain.fields import Field, SameFieldsAs
+from annchain.fields import SameFieldsAs
 
 
 class SubBag(Bag):
@@ -52,7 +52,7 @@ def test_a_parameter_typed_as_fields_is_parsed_without_being_read(bag):
     seen = []
 
     @step("tests:typed_fields", reads={"bag": ["src"]})
-    def typed(bag: Bag, *, src: Field, also: list[Field], one: Field | None = None, keys: tuple[str, ...] = ()):
+    def typed(bag: Bag, *, src: tuple, also: list[tuple], one: tuple | None = None, keys: tuple[str, ...] = ()):
         seen.append((also, one, keys))
 
     typed(bag, src=["a"], also=[["m", "x"]], one=["a"], keys=["k"])
@@ -62,7 +62,7 @@ def test_a_parameter_typed_as_fields_is_parsed_without_being_read(bag):
         typed.bind({"src": ["a"], "also": "a"})
 
     @step("tests:two_types")
-    def two(bag: Bag, files: BagPaths, *, also: list[Field]): ...
+    def two(bag: Bag, files: BagPaths, *, also: list[tuple]): ...
 
     with pytest.raises(TypeError, match=r"also is typed as fields, of inputs of two types; list it in reads or writes"):
         two.bind({"also": [["a"]]})
@@ -198,7 +198,7 @@ def test_validate_params_takes_the_parameters_it_names_as_the_step_does():
 
 def test_none_for_a_list_of_fields_is_every_field_and_drop_leaves_some_out():
     @step("tests:take", reads={"bag": ["keep"]}, outputs={"taken": SameFieldsAs("bag", drop="drop")})
-    def take(bag: Bag, *, keep: list[Field] | None = None, drop: list[Field] = []):  # noqa: B006
+    def take(bag: Bag, *, keep: list[tuple] | None = None, drop: list[tuple] = []):  # noqa: B006
         return Bag({f: v for f, v in bag.items() if not any(f[: len(d)] == d for d in drop)})
 
     bag = Bag({("a",): np.ones(1), ("m", "x"): np.ones(1), ("m", "y"): np.ones(1)})
@@ -210,7 +210,7 @@ def test_none_for_a_list_of_fields_is_every_field_and_drop_leaves_some_out():
 
     def drops_wrong(bag: Bag, *, k: int = 1): ...
 
-    with pytest.raises(TypeError, match="drops 'k', which is not a parameter annotated list"):
+    with pytest.raises(TypeError, match="drops 'k', which is not a list field parameter"):
         _ = step("tests:drops_wrong", outputs={"o": SameFieldsAs("bag", drop="k")})(drops_wrong).inputs
 
 

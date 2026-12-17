@@ -58,16 +58,8 @@ def _format(a: Any) -> str:
 
 
 def types_of(s: Step) -> dict[str, str]:
-    """Input or parameter -> its annotation as written; a field parameter's as ``Field`` (``Field`` is a tuple)."""
-    out, kinds = {}, _kinds(s)
-    for p in _signature(s.fn).parameters.values():
-        if p.annotation is p.empty:
-            continue
-        out[p.name] = _format(p.annotation)
-        if not isinstance(p.annotation, str) and kinds.get(p.name, "target") != "target":
-            t = "list[Field]" if p.name in s.lists else "Field"
-            out[p.name] = f"{t} | None" if p.name in s.nullable else t
-    return out
+    """Input or parameter -> its annotation as written."""
+    return {p.name: _format(p.annotation) for p in _signature(s.fn).parameters.values() if p.annotation is not p.empty}
 
 
 def signature(s: Step) -> str:
