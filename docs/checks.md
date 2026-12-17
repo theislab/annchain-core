@@ -61,8 +61,8 @@ message.
 [Your own step on the command line](#your-own-step-on-the-command-line).
 
 A step that takes a field in several representations must handle each and give the same result. The engine itself
-never converts a value; a step that converts says what it costs, and a plan can use one to read a lazy or backed field
-into memory once for several readers.
+never converts a value; a step that converts says which representations it takes, and a plan can use one to read a
+lazy or backed field into memory once for several readers.
 
 ## Whole values
 
