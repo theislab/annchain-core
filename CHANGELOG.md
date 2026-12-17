@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning][].
   docstring's examples of plan steps, and a table of its parameters. The docs' "Documenting a step" says what a step's
   docstring holds.
 
+### Changed
+
+- Specification §4.9: a step documents the representations it takes or refuses and the dtypes it writes, no longer
+  its cost (what it reads, copies or holds in memory), which goes stale as the code changes.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added
