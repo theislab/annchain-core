@@ -29,7 +29,7 @@ extensions = [
 ]
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "tests"))
-import frames  # noqa: E402, F401  # registers the worked example's steps, which documenting_steps renders
+import frames  # noqa: E402, F401  # registers example:* for documenting_steps
 
 myst_enable_extensions = [*DEFAULTS.myst_enable_extensions, "substitution"]
 myst_substitutions = {

@@ -1,10 +1,12 @@
+from typing import Literal
+
 import frames
-import pytest
+from sphinx.cmd.build import build_main
 from toy import Bag, load, save
 
 from annchain import OutputPath, step
 from annchain.fields import SameFieldsAs
-from annchain.sphinxext import contract, signature, split_sections, step_rst
+from annchain.sphinxext import step_rst
 
 
 @step(
@@ -20,58 +22,80 @@ def full(
     """Declares one of everything."""
 
 
-def test_a_contract_states_every_declaration_with_its_type_in_its_colour():
-    assert contract(full) == [
-        "- ``bag: Bag`` reads :annchain-read:`src: tuple` :annchain-read:`[m, {out[0]}]`; writes "
-        ":annchain-write:`out: tuple` :annchain-write:`[layers, null]`",
-        "- ``other: Bag`` reads it whole, holding :annchain-read:`src: tuple`",
-        "- ``opaque: int`` reads it whole",
-        "- makes :annchain-output:`fitted: Bag` holding :annchain-output:`src: tuple`",
-        "- makes :annchain-output:`later: Bag` its fields known once the step runs",
-        "- makes :annchain-output:`kept: Bag` with the fields it reads of ``other``, except those ``drop`` names",
-        "- writes the path :annchain-target:`target: OutputPath | None`",
+@step("tests:docs", reads={"bag": ["src"]})
+def documented(bag: Bag, *, src: tuple, flavor: Literal["a", "b"] = "a", sep: str = ""):
+    """A step whose docstring a plain Sphinx build must take.
+
+    Parameters
+    ----------
+    flavor
+        Which one:
+
+        - ``a``, the first;
+        - ``b``, the second.
+
+    Examples
+    --------
+    >>> documented(Bag({}), src=("x",))
+    """
+
+
+def test_a_contract_states_every_declaration_in_its_colour():
+    assert [line for line in step_rst(full) if line.startswith("   - ")] == [
+        "   - ``bag`` reads :annchain-read:`src` :annchain-read:`[m, {out[0]}]`; writes "
+        ":annchain-write:`out` :annchain-write:`[layers, null]`",
+        "   - ``other`` reads it whole, holding :annchain-read:`src`",
+        "   - ``opaque`` reads it whole",
+        "   - makes :annchain-output:`fitted: Bag` holding :annchain-output:`src`",
+        "   - makes :annchain-output:`later: Bag` its fields known once the step runs",
+        "   - makes :annchain-output:`kept: Bag` with the fields it reads of ``other``, except those ``drop`` names",
+        "   - writes the path :annchain-target:`target`",
     ]
 
 
 def test_a_contract_leaves_out_what_a_step_does_not_declare():
-    assert not any("writes" in line for line in contract(load))
-    assert "- writes the path :annchain-target:`target: OutputPath`" in contract(save)
+    assert not any("writes" in line for line in step_rst(load))
+    assert "   - writes the path :annchain-target:`target`" in step_rst(save)
 
 
-def test_a_signature_has_the_annotations_and_no_return_type():
-    assert signature(full) == (
-        "full(bag: Bag, other: Bag, opaque: int, *, src: tuple, out: tuple, drop: list[tuple], "
+def test_a_signature_has_the_annotations_and_defaults_and_no_return_type():
+    assert (
+        "      full(bag: Bag, other: Bag, opaque: int, *, src: tuple, out: tuple, drop: list[tuple], "
         "target: OutputPath | None = None)"
+    ) in step_rst(full)
+    assert "      documented(bag: Bag, *, src: tuple, flavor: Literal['a', 'b'] = 'a', sep: str = '')" in step_rst(
+        documented
     )
 
 
-def test_parameters_and_examples_are_split_from_the_docstring():
-    rest, params, examples = split_sections(frames.add_ratio.fn.__doc__)
-    assert params == {"num": "The numerator column.", "den": "The denominator column.", "out": "The column to add."}
-    assert examples == [
-        '- {step: "example:add_ratio", inputs: {frame: frame}, num: [hits], den: [total], out: [ratio]}'
-    ]
-    assert "Parameters" not in rest and "Examples" not in rest and "Notes" in rest
-
-
-def test_a_step_is_documented_as_a_plan_uses_it():
+def test_plan_steps_show_how_a_plan_gives_a_step_and_other_examples_stay_in_its_docstring():
     rst = step_rst(frames.add_ratio)
-    assert rst[0] == ".. annchain-step:: example:add_ratio"
     assert '      - {step: "example:add_ratio", inputs: {frame: frame}, num: [hits], den: [total], out: [ratio]}' in rst
-    assert (
+    assert not any("Examples" in line for line in rst)
+    assert any(">>> documented(" in line for line in step_rst(documented))
+
+
+def test_a_step_without_plan_examples_shows_its_required_parameters():
+    line = (
         '      - {step: "tests:contract", inputs: {bag: ..., other: ..., opaque: ...}, src: ..., out: ..., drop: ...}'
-        in (step_rst(full))
-    )  # no Examples: a line with its required parameters
-    assert "      add_ratio(frame: DataFrame, \\*, num: tuple, den: tuple, out: tuple)" in rst
-    assert "      * - :annchain-write:`out`" in rst and "        - The column to add." in rst
-    assert "        - Description" in rst
-    assert "        - Description" not in step_rst(full)  # no Parameters section, no empty column
+    )
+    assert line in step_rst(full)
+    assert '      - {step: "tests:docs", inputs: {bag: ...}, src: ...}' in step_rst(documented)
 
 
-def test_the_directives_build(tmp_path):
-    sphinx = pytest.importorskip("sphinx.cmd.build")
-    (tmp_path / "conf.py").write_text('extensions = ["annchain.sphinxext"]\n')
-    (tmp_path / "index.rst").write_text("T\n=\n\n.. autostep:: tests:contract\n\n.. autosteps:: example:\n")
-    assert sphinx.build_main(["-q", "-W", "-b", "html", str(tmp_path), str(tmp_path / "out")]) == 0
-    html = (tmp_path / "out" / "index.html").read_text()
+def build(tmp_path, index: str) -> tuple[int, str]:
+    (tmp_path / "conf.py").write_text('extensions = ["sphinx.ext.napoleon", "annchain.sphinxext"]\n')
+    (tmp_path / "index.rst").write_text(f"T\n=\n\n{index}\n")
+    code = build_main(["-q", "-W", "-b", "html", str(tmp_path), str(tmp_path / "out")])
+    return code, (tmp_path / "out" / "index.html").read_text() if code == 0 else ""
+
+
+def test_the_directive_builds_one_step_or_a_pattern_and_the_role_links(tmp_path):
+    code, html = build(tmp_path, ".. autostep:: tests:*\n\n.. autostep:: example:*\n\nSee :annchain-step:`tests:docs`.")
+    assert code == 0
     assert "annchain-read" in html and "example:write_frame" in html and "annchain-steps.css" in html
+    assert 'href="#annchain-step-tests-docs"' in html
+
+
+def test_an_unknown_step_fails_the_build(tmp_path):
+    assert build(tmp_path, ".. autostep:: tests:missing")[0] != 0
