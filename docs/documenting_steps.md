@@ -1,7 +1,7 @@
 # Documenting a step
 
 A step’s `@step` declaration already says what it reads, writes and makes. Its docstring says the rest: what it
-computes, what its parameters mean, and what it costs.
+computes and what its parameters mean.
 
 ## The docstring
 
@@ -13,9 +13,9 @@ computes, what its parameters mean, and what it costs.
 3. **`Parameters`**, NumPy style: what each keyword parameter means; the contract names the data inputs. Types and
    defaults come from the annotations; leave them out.
 
-4. **`Notes`**: the cost. Which representations it takes (in memory, lazy, backed), what it loads into memory or
-   densifies, and the dtype it computes and writes in. annchain does not track representations, so only the docstring
-   can say this.
+4. **`Notes`**: which representations it takes or refuses (in memory, lazy, backed) and the dtypes it writes.
+   annchain does not track representations, so only the docstring can say this. Leave out the cost, what it reads,
+   copies or holds in memory: it goes stale as the code changes.
 
 5. **`Examples`**: one or more plan steps in YAML, with real field names, as a plan gives the step:
 
