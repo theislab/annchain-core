@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
 ### Added
 
 - A field handler may give steps field objects instead of tuple paths: its `parse` returns them, `field_types` names
