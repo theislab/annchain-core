@@ -10,11 +10,19 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Added
+
+- `annchain.sphinxext`, a Sphinx extension: with it in `conf.py`, each step is documented as a function with its
+  contract, its registered name, the fields it reads and writes, its new outputs and its targets, from its `@step`
+  declaration. The docs' "Documenting a step" says what a step's docstring holds besides. A step is now a routine
+  to `inspect.isroutine`, which is how Sphinx knows to document it as a function.
+
 ### Changed
 
 - The specification is reorganised by reader: an overview, terms in the order they build on each other, then plans
-  and chains, steps, types, and one list of what is refused and when. No rule changed, so it is still version 0.8;
-  its sections are renumbered.
+  and chains, steps, types, and what the planner and engine check. Its sections are renumbered. It drops the backends
+  section and inverse transforms from its open questions, and says that a type's handler may convert what it selects
+  or puts, which the type should document.
 
 ## [0.4.0] - 2026-12-17
 

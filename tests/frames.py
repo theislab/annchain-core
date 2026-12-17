@@ -78,7 +78,23 @@ def read_frame(source: FramePaths, *, fields: list[Field] | None = None):
 
 @step("example:add_ratio", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
 def add_ratio(frame: pd.DataFrame, *, num: Field, den: Field, out: Field):
-    """``num / den``, as column ``out``."""
+    """``num / den``, as column ``out``.
+
+    pandas division: a zero in ``den`` gives ``inf``, a missing value ``NaN``.
+
+    Parameters
+    ----------
+    num
+        The numerator column.
+    den
+        The denominator column.
+    out
+        The column to add.
+
+    Notes
+    -----
+    Takes columns of any dtype pandas divides, in memory; ``out`` is a new column of their result dtype.
+    """
     frame[out[0]] = frame[num[0]] / frame[den[0]]
 
 

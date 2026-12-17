@@ -161,6 +161,10 @@ class Step:
         """The keyword-only parameters."""
         return [p for p in _signature(self.fn).parameters.values() if p.kind is p.KEYWORD_ONLY]
 
+    def __get__(self, obj: object, objtype: type | None = None) -> Step:
+        """The step itself, as without this; it makes a step a routine to ``inspect``, so Sphinx documents it as one."""
+        return self
+
     def __call__(self, *args, **kwargs):
         from annchain._plan import Plan, PlanStep
 

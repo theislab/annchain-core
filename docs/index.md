@@ -17,6 +17,7 @@ use_cases.md
 :maxdepth: 1
 
 checks.md
+writing_steps.md
 new_type.md
 ```
 
