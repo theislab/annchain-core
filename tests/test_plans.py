@@ -273,7 +273,7 @@ def either_then_int(empty_bag=False):
 
 
 def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
-    assert Plan({"bag": bag}, either_then_int()).run() == {"got": 3}
+    assert Plan({"bag": bag}, either_then_int(), returns={"got": None}).run() == {"got": 3}
 
 
 def test_cli_target_keeps_overwrite(tmp_path, monkeypatch):
@@ -383,7 +383,8 @@ def shout(word: str):
 
 def test_a_string_in_python_is_a_value(stored):
     assert shout("world") == "WORLD"
-    assert Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}]).run()["loud"] == "WORLD"
+    plan = Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}], returns={"loud": None})
+    assert plan.run()["loud"] == "WORLD"
 
 
 @step("tests:load_unseen", outputs={"bag": Bag})
@@ -571,7 +572,7 @@ def test_a_written_plan_names_every_parameter(stored, tmp_path):
     assert Plan.from_dict({"inputs": {"n": 3}, "steps": []}).inputs == {"n": 3}  # a value that is no path stays one
 
 
-def test_a_plan_returns_what_its_last_step_makes_and_frees_each_object_after_its_last_reader():
+def test_an_object_is_freed_after_its_last_reader_and_a_chain_drops_what_it_returns():
     made = []
 
     @step("tests:make_bag", outputs={"bag": Bag})
@@ -588,7 +589,9 @@ def test_a_plan_returns_what_its_last_step_makes_and_frees_each_object_after_its
         {"step": copy_read, "inputs": {"bag": "bag"}},
         {"step": alive, "inputs": {"copy": "copy"}},
     ]
-    assert Plan({}, steps).run() == {"n": 0}  # the last step's outputs; bag is gone once copied
+    assert Plan({}, steps, returns={"n": None}).run() == {"n": 0}  # bag is gone once copied
+    Chain({"p": Plan({}, steps, returns={"bag": None})}).run()
+    assert made[1]() is None
 
 
 @step("tests:pair")
@@ -673,6 +676,35 @@ REFUSED = {
         r"step 1 \(tests:double\): reads \['\[zz\]'\] of 'bag', which no input or earlier step provides",
     ),
     "an unknown plan": (lambda e: Chain({}), r"no plan 'x'", {"only": "x"}),
+    "returns an object no input or step makes": (
+        lambda e: Plan({"bag": e.bag}, [], returns={"nothing": None}),
+        r"returns 'nothing', which no input or step makes",
+    ),
+    "returns a field the object lacks": (
+        lambda e: Plan({"bag": e.bag}, [], returns={"bag": [["zz"]]}),
+        r"returns \['\[zz\]'\] of 'bag', which no input or step provides",
+    ),
+    "returns fields of an opaque value": (
+        lambda e: Plan({"xs": [1, 2]}, [], returns={"xs": [["a"]]}),
+        r"returns fields of 'xs', of type list, which is returned whole; give null",
+    ),
+    "returns fields of paths": (
+        lambda e: Plan({"src": toy.BagPaths(e.stored)}, [], returns={"src": [["a"]]}),
+        r"returns fields of 'src', of type tests:bag-paths, which is returned whole; give null",
+    ),
+    "returns a field that does not parse": (
+        lambda e: Plan({"bag": e.bag}, [], returns={"bag": ["a"]}),
+        r"returns 'bag': a bag field is a list of names",
+    ),
+    "returns no fields": (lambda e: Plan({"bag": e.bag}, [], returns={"bag": []}), r"returns no fields of 'bag'"),
+    "returns the empty field": (
+        lambda e: Plan({"bag": e.bag}, [], returns={"bag": [[]]}),
+        r"returns \[\] of 'bag', which is no field; give null",
+    ),
+    "returns while a step cannot be bound": (
+        lambda e: Plan({"bag": e.bag}, [{"step": copy_read, "inputs": {"bag": "bag"}, "nope": 1}], returns={"x": None}),
+        r"(?s)takes no parameter.*returns 'x', which no input or step makes",
+    ),
 }
 
 
@@ -701,7 +733,7 @@ FAILS = {
     "a plan dict with other keys": (
         lambda e: Plan.from_dict({"inputs": {}, "steps": [], "extra": 1}),
         ValueError,
-        r"a plan has inputs and steps, not \['extra'\]",
+        r"a plan has inputs, steps and returns, not \['extra'\]",
     ),
     "a file of several plans loaded as one": (
         lambda e: Plan.load(write(e.tmp_path / "c.yml", "plans: {}")),
@@ -727,6 +759,14 @@ FAILS = {
     ),
     "the one path of several": (lambda e: InputPaths([e.stored, e.stored]).path, ValueError, "has several paths"),
     "no paths": (lambda e: InputPaths([]), ValueError, "InputPaths needs a path"),
+    **{
+        f"returns {what}": (lambda e, r=returns: Plan({}, [], returns=r), ValueError, "returns maps object names to")
+        for what, returns in [
+            ("as a string", {"bag": "a"}),
+            ("as a list", ["bag"]),
+            ("with a key not a str", {1: None}),
+        ]
+    },
 }
 
 
@@ -734,3 +774,71 @@ FAILS = {
 def test_a_mistake_fails_with_what_is_wrong(e, do, error, message):
     with pytest.raises(error, match=message):
         do(e)
+
+
+@step("tests:make_any", outputs={"bag": Bag})
+def make_any():
+    """A bag whose fields are known once the step runs."""
+    return Bag({("a",): np.ones(2), ("m", "x"): np.ones(2)})
+
+
+@step("tests:copy_mx", reads={"bag": [["m", "x"]]}, outputs={"copy": SameFieldsAs("bag")})
+def copy_mx(bag: Bag):
+    return Bag(bag)
+
+
+def test_returns_objects_as_they_end(bag, tmp_path):
+    steps = [double_step(["a"], ["b"]), {"step": copy_read, "inputs": {"bag": "bag"}}, double_step(["b"], ["c"])]
+    steps.append(save_step(tmp_path / "t.json", [["a"]]))
+    got = Plan({"bag": bag}, steps, returns={"bag": [["c"], ["m"]], "copy": None}).run()
+    assert set(got["bag"]) == {("c",), ("m", "x")}  # c added by the second writer; m a prefix
+    assert got["bag"]["c",].tolist() == [0.0, 4.0, 8.0]
+    assert set(got["copy"]) == {("a",)}  # copy is read by nothing, and kept to the end
+
+
+def test_returns_round_trips_through_yaml(stored, tmp_path):
+    d = {"inputs": {"src": str(stored)}, "steps": [load_step("src")]}
+    assert "returns" not in Plan.from_dict(d).to_dict()
+    plan = Plan.from_dict({**d, "returns": {"bag": (("a",),)}})
+    assert plan.to_dict()["returns"] == {"bag": [["a"]]}  # tuples as lists
+    plan.to_yaml(path := tmp_path / "plan.yml")
+    loaded = Plan.load(path)
+    assert loaded.returns == {"bag": [["a"]]}
+    assert loaded.run()["bag"]["a",].tolist() == [1.0, 2.0, 3.0]
+
+
+def test_without_returns_a_plan_returns_nothing(bag):
+    assert Plan({"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}]).run() == {}
+
+
+def test_a_missing_returned_field_fails_before_later_targets(tmp_path):
+    steps = [{"step": make_any}, save_step(tmp_path / "t.json", [["a"]])]
+    plan = Plan({}, steps, returns={"bag": [["zz"]]})
+    plan.check()  # the bag's fields are known once make_any runs
+    for run in (plan.run, Chain({"p": plan}).run):
+        with pytest.raises(ValueError, match=r"returns \['\[zz\]'\] of 'bag', which it does not hold"):
+            run()
+        assert not (tmp_path / "t.json").exists()
+
+
+def test_returns_a_prefix_of_a_field_known_only_at_run_time():
+    steps = [{"step": make_any}, {"step": copy_mx, "inputs": {"bag": "bag"}}]
+    assert set(Plan({}, steps, returns={"copy": [["m"]]}).run()["copy"]) == {("m", "x")}
+
+
+def test_objects_come_back_in_the_order_returns_names_them():
+    got = Plan({"xs": [1, 2]}, [{"step": make_any}], returns={"bag": None, "xs": None}).run()
+    assert list(got) == ["bag", "xs"]  # xs is taken before make_any runs
+
+
+def test_null_returns_the_object_itself_and_fields_a_selection(bag):
+    assert Plan({"bag": bag}, [], returns={"bag": None}).run()["bag"] is bag
+    part = Plan({"bag": bag}, [], returns={"bag": [["a"]]}).run()["bag"]
+    assert part is not bag and set(part) == {("a",)}
+
+
+def test_returns_names_an_output_by_its_new_name(bag):
+    steps = [{"step": copy_read, "inputs": {"bag": "bag"}, "outputs": {"copy": "kept"}}]
+    assert set(Plan({"bag": bag}, steps, returns={"kept": [["a"]]}).run()["kept"]) == {("a",)}
+    with pytest.raises(PlanError, match=r"returns 'copy', which no input or step makes"):
+        Plan({"bag": bag}, steps, returns={"copy": None}).check()

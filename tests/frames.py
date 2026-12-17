@@ -49,7 +49,8 @@ class FramePaths(InputPaths):
 class FramePathsFieldHandler:
     """A store's columns, from its metadata: the planner checks a plan before any data is read."""
 
-    parse = FrameFieldHandler.parse
+    def parse(self, f):
+        return FrameFieldHandler().parse(f)
 
     def fields(self, paths: FramePaths) -> dict[Field, Any]:
         g = zarr.open_group(paths.path, mode="r")

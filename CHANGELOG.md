@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Changed
+
+- `Plan.run()` returns the objects the plan's new `returns` names, and nothing (`{}`) without it; it no longer
+  returns the last step's new outputs. A direct call of a step returns its new outputs as before. See spec §8.1.
+
 ## [0.3.0] - 2026-12-16
 
 ### Changed

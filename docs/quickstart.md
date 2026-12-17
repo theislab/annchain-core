@@ -199,7 +199,7 @@ plan = Plan(
     ],
 )
 plan.check()  # raises PlanError listing every problem; else what each step reads and writes
-plan.run()  # checks again, runs, writes the targets; returns what the last step makes, here nothing
+plan.run()  # checks again, runs, writes the targets; returns what `returns` names, here nothing
 plan.to_yaml("split.yml")  # the plan as a file, its paths relative to the file
 ```
 

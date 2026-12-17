@@ -180,8 +180,7 @@ class Step:
                 objects |= {f"{n}[{k}]": x for k, x in v.items()}
             else:
                 inputs[n], objects[n] = n, v
-        state = Plan(objects, [PlanStep(self, inputs=inputs, params=kwargs)]).run()
-        new = {o: state[o] for o in self.outputs}
+        new = Plan(objects, [PlanStep(self, inputs=inputs, params=kwargs)], returns=dict.fromkeys(self.outputs)).run()
         return None if not new else next(iter(new.values())) if len(new) == 1 else new
 
 

@@ -10,8 +10,9 @@ VALUEs are YAML, so a field is its JSON list: --set out='[obsm, pca]'. In an inl
 step's inputs binds it to an object, here the load's output: anndata:add_pca adata=adata use='[layers, null]'
 out='[obsm, pca]'.
 
-A chain file holds one plan (inputs, steps) or several (plans: {name: {inputs, steps}}). --plan runs one of them;
---input replaces one of its inputs and --target one of its target paths, e.g. with the paths a workflow engine staged.
+A chain file holds one plan (inputs, steps, returns) or several (plans: {name: {inputs, steps, returns}}). --plan runs
+one of them; --input replaces one of its inputs and --target one of its target paths, e.g. with the paths a workflow
+engine staged.
 """
 
 from __future__ import annotations

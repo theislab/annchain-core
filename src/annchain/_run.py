@@ -67,22 +67,25 @@ class ExpectedFields:
         )
 
 
-def input_problems(bound: BoundStep, inp: str, name: str, expected: ExpectedFields) -> list[str]:
-    """What stops ``bound`` from taking an object holding ``expected`` as its input ``inp``; planner and run both ask.
+def lacking(fields: Iterable[Field], expected: ExpectedFields) -> list[Field]:
+    """Which of ``fields`` an object holding ``expected`` lacks; one under or above an unknown prefix is left to the run."""
+    if expected.all_unknown:
+        return []
+    unknown = expected.unknown_under
+    return [
+        f
+        for f in fields_not_provided(tuple(fields), expected.present)
+        if not field_is_under_any(f, unknown) and not any(field_is_under(u, f) for u in unknown)
+    ]
 
-    A read under or above a prefix of ``expected.unknown_under`` is left to the run.
-    """
+
+def input_problems(bound: BoundStep, inp: str, name: str, expected: ExpectedFields) -> list[str]:
+    """What stops ``bound`` from taking an object holding ``expected`` as its input ``inp``; planner and run both ask."""
     reads, writes = bound.reads[inp], bound.writes.get(inp, ())
-    have, unknown = expected.present, expected.unknown_under
+    have = expected.present
     out = []
-    if not expected.all_unknown and (
-        lacking := [
-            f
-            for f in fields_not_provided(reads, have)
-            if not field_is_under_any(f, unknown) and not any(field_is_under(u, f) for u in unknown)
-        ]
-    ):
-        out.append(f"reads {list(map(format_field, lacking))} of {name!r}, which no input or earlier step provides")
+    if missing := lacking(reads, expected):
+        out.append(f"reads {list(map(format_field, missing))} of {name!r}, which no input or earlier step provides")
     if clash := [format_field(w) for w in writes if any(field_is_under(h, w) or field_is_under(w, h) for h in have)]:
         out.append(f"would overwrite {clash} of {name!r}")
     return out
@@ -163,15 +166,15 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
             if isinstance(fields, SameFieldsAs):
                 drop = bound.dropped(fields)
                 want = {f for f in before[fields.name, None] if not field_is_under_any(f, drop)}
-                undeclared, lacking = have.keys() - want, want - have.keys()
+                undeclared, missing = have.keys() - want, want - have.keys()
             elif fields is None:  # known once the step runs
-                undeclared, lacking = set(), set()
+                undeclared, missing = set(), set()
             else:
-                undeclared, lacking = set(fields_under_none(have, fields)), set(fields_not_provided(fields, have))
-            if undeclared or lacking:
+                undeclared, missing = set(fields_under_none(have, fields)), set(fields_not_provided(fields, have))
+            if undeclared or missing:
                 raise ValueError(
                     f"{bound.name}: output {o!r} has {sorted(map(format_field, undeclared))} undeclared, "
-                    f"lacks {sorted(map(format_field, lacking))}"
+                    f"lacks {sorted(map(format_field, missing))}"
                 )
     for (n, k), fields in added.items():
         for f, element in fields.items():
