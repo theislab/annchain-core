@@ -549,8 +549,6 @@ Each could reasonably go the other way.
 
 ## Appendix B. Open
 
-- **Inverse transforms**: an `inverse=` function per fitted step, or `annchain.invert(chain, field)`, to map
-  predictions back through whitening, z-score and PCA.
 - **File-valued parameters** (a model folder, a gene-mapping table): declared, so the planner checks they exist and a
   workflow stages and caches them. Needed for `add_embedding`, which applies a model folder to write `[obsm, out]`.
 - **Resource and environment labels** per plan (`gpu`, `env=concept`) for workflow engines.
