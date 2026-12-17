@@ -31,8 +31,6 @@ extensions = [
 sys.path.insert(0, str(Path(__file__).parent.parent / "tests"))
 import frames  # noqa: E402, F401  # registers the worked example's steps, which documenting_steps renders
 
-annchain_fields_doc = "new_type"  # a Field parameter's type links to where the example's fields are explained
-
 myst_enable_extensions = [*DEFAULTS.myst_enable_extensions, "substitution"]
 myst_substitutions = {
     "requires_python": info["Requires-Python"],

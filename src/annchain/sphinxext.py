@@ -10,8 +10,6 @@ installed step whose name starts with a prefix::
 Each step shows its signature, its docstring, its contract (per data input and its type, what it reads and writes
 through each parameter and its type, its new outputs and its targets, each kind in its own colour), how a plan gives
 it (its docstring's ``Examples``), and a table of its parameters. ``:annchain-step:`anndata:add_pca``` links to it.
-Set ``annchain_fields_doc`` to the document that explains the type's fields, and ``Field`` in the signature links
-there.
 """
 
 from __future__ import annotations
@@ -166,11 +164,11 @@ def _default(p: inspect.Parameter) -> str:
     return f"``{p.default if isinstance(p.default, str) else json.dumps(p.default, default=str)}``"
 
 
-def step_rst(s: Step, napoleon_config: Any = None, fields_doc: str | None = None) -> list[str]:
+def step_rst(s: Step, napoleon_config: Any = None) -> list[str]:
     """The reST that documents ``s``: its docstring, contract, how a plan gives it, and its parameters.
 
     The docstring's ``Examples``, plan steps in YAML, show how a plan gives it; without them, a line with its required
-    parameters does. ``fields_doc`` is the document ``Field`` in the signature links to.
+    parameters does.
     """
     from sphinx.ext.napoleon.docstring import NumpyDocstring
 
@@ -180,8 +178,6 @@ def step_rst(s: Step, napoleon_config: Any = None, fields_doc: str | None = None
     given = [f"inputs: {{{', '.join(f'{n}: ...' for n in s.input_names)}}}"] if s.input_names else []
     given += [f"{p.name}: ..." for p in params if p.default is p.empty]
     sig = signature(s).replace("\\", "\\\\").replace("*", "\\*")
-    if fields_doc:
-        sig = re.sub(r"\bField\b", f":doc:`Field <{fields_doc}>`", sig)
     body = [
         ".. parsed-literal::",
         "   :class: annchain-signature",
@@ -240,8 +236,7 @@ def setup(app) -> dict[str, Any]:
             if not (names := self.names()):
                 raise self.error(f"no installed step's name starts with {self.arguments[0]!r}")
             config = self.config if hasattr(self.config, "napoleon_use_param") else None
-            fields_doc = self.config.annchain_fields_doc
-            rst = (line for n in names for line in step_rst(get_step(n), config, fields_doc))
+            rst = (line for n in names for line in step_rst(get_step(n), config))
             return self.parse_text_to_nodes("\n".join(rst))
 
     class AutoSteps(AutoStep):
@@ -250,7 +245,6 @@ def setup(app) -> dict[str, Any]:
         def names(self) -> list[str]:
             return sorted(n for n in installed_steps() if n.startswith(self.arguments[0]))
 
-    app.add_config_value("annchain_fields_doc", None, "env", types=frozenset({str, type(None)}))
     app.add_object_type("annchain-step", "annchain-step", objname="annchain step", indextemplate="pair: %s; step")
     app.add_directive("autostep", AutoStep)
     app.add_directive("autosteps", AutoSteps)

@@ -62,8 +62,7 @@ def test_a_step_is_documented_as_a_plan_uses_it():
         '      - {step: "tests:contract", inputs: {bag: ..., other: ..., opaque: ...}, src: ..., out: ..., drop: ...}'
         in (step_rst(full))
     )  # no Examples: a line with its required parameters
-    linked = "      add_ratio(frame: DataFrame, \\*, num: :doc:`Field <fields>`, den: :doc:`Field <fields>`, out: :doc:`Field <fields>`)"
-    assert linked in step_rst(frames.add_ratio, fields_doc="fields")
+    assert "      add_ratio(frame: DataFrame, \\*, num: Field, den: Field, out: Field)" in rst
     assert "      * - :annchain-write:`out`" in rst and "        - The column to add." in rst
     assert "        - Description" in rst
     assert "        - Description" not in step_rst(full)  # no Parameters section, no empty column
