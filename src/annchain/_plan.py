@@ -53,7 +53,7 @@ class PlanStep:
                 out[p.name] = {"path": where(bound.targets[p.name]), "overwrite": True}
             elif p.name in bound.targets:
                 out[p.name] = where(bound.targets[p.name])
-            elif p.name in bound.field_paths:  # as tuple paths: a field given as an object in Python is written too
+            elif p.name in bound.field_paths:  # a field parameter as its tuple path; YAML cannot hold a field object
                 out[p.name] = _plain(bound.field_paths[p.name])
             elif p.name in self.params:
                 out[p.name] = _plain(self.params[p.name])
