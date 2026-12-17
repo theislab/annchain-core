@@ -1,0 +1,40 @@
+/* annchain.sphinxext: a step's contract, each kind of field in its own colour */
+code.annchain-field {
+    border-radius: 0.35em;
+    padding: 0.05em 0.4em;
+    font-weight: 600;
+    --annchain-read: #1a7f37;
+    --annchain-write: #bc4c00;
+    --annchain-output: #0969da;
+    --annchain-target: #8250df;
+}
+html[data-theme="dark"] code.annchain-field {
+    --annchain-read: #4ac26b;
+    --annchain-write: #f0883e;
+    --annchain-output: #58a6ff;
+    --annchain-target: #bc8cff;
+}
+@media (prefers-color-scheme: dark) {
+    html:not([data-theme="light"]) code.annchain-field {
+        --annchain-read: #4ac26b;
+        --annchain-write: #f0883e;
+        --annchain-output: #58a6ff;
+        --annchain-target: #bc8cff;
+    }
+}
+code.annchain-read {
+    color: var(--annchain-read);
+    background: color-mix(in srgb, var(--annchain-read) 14%, transparent);
+}
+code.annchain-write {
+    color: var(--annchain-write);
+    background: color-mix(in srgb, var(--annchain-write) 14%, transparent);
+}
+code.annchain-output {
+    color: var(--annchain-output);
+    background: color-mix(in srgb, var(--annchain-output) 14%, transparent);
+}
+code.annchain-target {
+    color: var(--annchain-target);
+    background: color-mix(in srgb, var(--annchain-target) 14%, transparent);
+}

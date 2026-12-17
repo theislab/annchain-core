@@ -161,10 +161,6 @@ class Step:
         """The keyword-only parameters."""
         return [p for p in _signature(self.fn).parameters.values() if p.kind is p.KEYWORD_ONLY]
 
-    def __get__(self, obj: object, objtype: type | None = None) -> Step:
-        """Return the step; defining ``__get__`` makes ``inspect.isroutine`` true, so autodoc documents a step as a function."""
-        return self
-
     def __call__(self, *args, **kwargs):
         from annchain._plan import Plan, PlanStep
 

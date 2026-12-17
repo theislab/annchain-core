@@ -94,6 +94,10 @@ def add_ratio(frame: pd.DataFrame, *, num: Field, den: Field, out: Field):
     Notes
     -----
     Takes columns of any dtype pandas divides, in memory; ``out`` is a new column of their result dtype.
+
+    Examples
+    --------
+    - {step: "example:add_ratio", inputs: {frame: frame}, num: [hits], den: [total], out: [ratio]}
     """
     frame[out[0]] = frame[num[0]] / frame[den[0]]
 

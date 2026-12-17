@@ -12,9 +12,11 @@ and this project adheres to [Semantic Versioning][].
 
 ### Added
 
-- `annchain.sphinxext`, a Sphinx extension: with it in `conf.py`, each step is documented as a function with its
-  contract, its registered name, the fields it reads and writes, its new outputs and its targets, from its `@step`
-  declaration. The docs' "Documenting a step" says what a step's docstring holds besides.
+- `annchain.sphinxext`, a Sphinx extension whose `autostep` and `autosteps` directives document steps as a plan uses
+  them, by registered name: the docstring, then the contract from the `@step` declaration (fields read and written,
+  new outputs, targets, each kind in its own colour), the docstring's examples of plan steps, and a table of its
+  parameters, whose `Field` type links to `annchain_fields_doc`. The docs' "Documenting a step" says what a step's
+  docstring holds.
 
 ### Changed
 
