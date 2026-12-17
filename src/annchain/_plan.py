@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +19,8 @@ import yaml
 from annchain._planner import PlanError, _exists, checked, checked_chain, object_names
 from annchain._run import call
 from annchain._step import BoundStepJSON, Step, _path, _plain, bind
-from annchain._types import InputPaths, OutputPath
+from annchain._types import InputPaths, OutputPath, type_of
+from annchain.fields.utils import fields_not_provided, format_field
 
 
 class PlanStep:
@@ -91,9 +92,25 @@ class Plan:
     folder
         What relative paths, of inputs and targets, are relative to; by default the working directory when the plan
         is made.
+    returns
+        What :meth:`run` returns: object name -> its fields to keep (``None``: the object itself), as the object is
+        once the plan ends. Without it, :meth:`run` returns nothing.
     """
 
-    def __init__(self, inputs: Mapping[str, Any], steps, *, folder: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        inputs: Mapping[str, Any],
+        steps,
+        *,
+        folder: str | Path | None = None,
+        returns: Mapping[str, list | tuple | None] | None = None,
+    ) -> None:
+        if returns is not None and (
+            not isinstance(returns, Mapping)
+            or not all(isinstance(k, str) and (v is None or isinstance(v, list | tuple)) for k, v in returns.items())
+        ):
+            raise ValueError(f"returns maps object names to lists of fields, or to null, not {returns!r}")
+        self.returns = dict(returns or {})
         self.folder = Path.cwd() if folder is None else Path(folder).resolve()
         self.inputs = {
             k: type(v)(_path(p, folder) for p in v.paths) if isinstance(v, InputPaths) else v for k, v in inputs.items()
@@ -102,14 +119,14 @@ class Plan:
 
     @classmethod
     def from_dict(cls, d: Mapping, folder: str | Path | None = None) -> Plan:
-        if extra := set(d) - {"inputs", "steps"}:
-            raise ValueError(f"a plan has inputs and steps, not {sorted(extra)}")
+        if extra := set(d) - {"inputs", "steps", "returns"}:
+            raise ValueError(f"a plan has inputs, steps and returns, not {sorted(extra)}")
         inputs = {}
         for k, v in (d.get("inputs") or {}).items():  # a path or a list of them is an InputPaths
             paths = [v] if isinstance(v, str | Path) else v
             is_paths = isinstance(paths, list) and len(paths) > 0 and all(isinstance(p, str | Path) for p in paths)
             inputs[k] = InputPaths(_path(p, folder) for p in paths) if is_paths else v
-        return cls(inputs, d["steps"], folder=folder)
+        return cls(inputs, d["steps"], folder=folder, returns=d.get("returns"))
 
     @classmethod
     def load(cls, path: str | Path) -> Plan:
@@ -129,7 +146,8 @@ class Plan:
             if not isinstance(v, InputPaths):
                 raise ValueError(f"input {k!r} is an in-memory {type(v).__name__}; write it to a path first")
             inputs[k] = where(v.paths[0]) if len(v.paths) == 1 else [where(p) for p in v.paths]
-        return {"inputs": inputs, "steps": [s.to_dict(where, self.folder) for s in self.steps]}
+        out = {"inputs": inputs, "steps": [s.to_dict(where, self.folder) for s in self.steps]}
+        return out | ({"returns": _plain(self.returns)} if self.returns else {})
 
     def to_yaml(self, path: str | Path) -> None:
         """Write the plan to ``path``, its paths relative to the file."""
@@ -145,13 +163,25 @@ class Plan:
     def run(self) -> dict[str, Any]:
         """Check, then run every step in memory, each write step writing its target.
 
-        Returns the new outputs of the last step. Every other object is dropped after the last step that reads it, so
-        what nothing else holds is freed as the plan runs. In-memory inputs get
-        the fields steps add, as a step called directly adds them; pass copies to keep the originals.
+        Returns the objects ``returns`` names, in its order (``{}`` without it). With ``null``, the object itself: an
+        in-memory input is the caller's own. With fields, a new object with only those, whose data may be the
+        original's, read-only: copy what you will write to. In-memory inputs get the fields steps add, as a step called
+        directly adds them; pass copies to keep the originals.
         """
         bound_steps = checked(self)
         last = {name: i for i, s in enumerate(self.steps) for v in s.inputs.values() for name in object_names(v)}
-        state, new = dict(self.inputs), {}
+        settled = dict.fromkeys(self.returns, -1)  # the last step that makes or writes to it
+        for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
+            written = [s.outputs.get(o, o) for o in bound.outputs]
+            written += [n for inp in bound.writes for n in object_names(s.inputs[inp])]
+            settled |= {n: i for n in written if n in settled}
+        take_after: dict[int, list[str]] = {}  # taken once settled, so a missing field fails before later targets
+        for n, i in settled.items():
+            take_after.setdefault(i, []).append(n)
+        state = dict(self.inputs)
+        returned = dict.fromkeys(self.returns)
+        for n in take_after.get(-1, []):
+            returned[n] = _select_returned(n, state[n], self.returns[n])
         for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
             on_disk = {k: p for k, p in bound.targets.items() if _exists(p)}
             if existing := [str(p) for k, p in on_disk.items() if k not in bound.overwrite_targets]:
@@ -173,9 +203,23 @@ class Plan:
                 raise ValueError(f"{bound.name}: nothing was written to {missing}")
             state.update(new)
             del values
+            for n in take_after.get(i, []):
+                returned[n] = _select_returned(n, state[n], self.returns[n])
             for name in [n for n in state if last.get(n, -1) <= i]:
                 del state[name]
-        return new
+        return returned
+
+
+def _select_returned(name: str, value: Any, fields: Sequence | None) -> Any:
+    """``value`` with only ``fields`` (``None``: ``value`` itself), shared or copied as a step's input is."""
+    if fields is None:
+        return value
+    handler = type_of(type(value)).handler
+    assert handler is not None  # the planner refuses fields of an opaque object
+    parsed = tuple(map(handler.parse, fields))
+    if missing := fields_not_provided(parsed, handler.fields(value)):
+        raise ValueError(f"returns {list(map(format_field, missing))} of {name!r}, which it does not hold")
+    return handler.select(value, parsed)
 
 
 def _read_yaml(path: str | Path) -> dict:
@@ -202,7 +246,7 @@ class Chain:
 
     @classmethod
     def load(cls, path: str | Path) -> Chain:
-        """``plans: {name: {inputs, steps}, ...}``, or one plan (named ``main``); paths relative to the file."""
+        """``plans: {name: {inputs, steps, returns}}``, or one plan (named ``main``); paths relative to the file."""
         d = _read_yaml(path)
         folder = Path(path).parent
         if "plans" not in d:

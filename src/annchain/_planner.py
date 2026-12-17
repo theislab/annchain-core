@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import functools
 import operator
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import UnionType
 from typing import TYPE_CHECKING, Any
 
-from annchain._run import ExpectedFields, fields_of, input_problems
+from annchain._run import ExpectedFields, fields_of, input_problems, lacking
 from annchain._step import BoundStep, bind
 from annchain._types import InputPaths, RegisteredType, coerce_paths, is_paths, type_of
 from annchain.fields import Field, SameFieldsAs
+from annchain.fields.utils import format_field
 
 if TYPE_CHECKING:
     from annchain._plan import Plan, PlanStep
@@ -97,7 +98,31 @@ def simulate(
             continue
         bound_steps.append(bound)
         errors += [f"step {i} ({bound.name}): {e}" for e in _check_step(s, bound, objs, earlier_targets, new_targets)]
+    for name, fields in plan.returns.items():
+        errors += _return_problems(name, fields, objs)
     return bound_steps, errors, new_targets
+
+
+def _return_problems(name: str, fields: Sequence | None, objs: dict[str, _PlanObject]) -> list[str]:
+    """What stops the plan from returning ``fields`` (``None``: the object itself) of the object ``name`` once it ends."""
+    if name not in objs:
+        return [f"returns {name!r}, which no input or step makes (have {sorted(objs)})"]
+    obj = objs[name]
+    if fields is None:
+        return []
+    if obj.type.handler is None or is_paths(obj.type.cls):
+        return [f"returns fields of {name!r}, of type {obj.type.name}, which is returned whole; give null"]
+    if len(fields) == 0:
+        return [f"returns no fields of {name!r}; give null for the whole object"]
+    try:
+        parsed = [obj.type.handler.parse(f) for f in fields]
+    except Exception as e:  # noqa: BLE001  # the type's handler may raise anything: report it with the rest
+        return [f"returns {name!r}: {e}"]
+    if any(len(f) == 0 for f in parsed):
+        return [f"returns [] of {name!r}, which is no field; give null for the whole object"]
+    if missing := lacking(parsed, obj.expected):
+        return [f"returns {list(map(format_field, missing))} of {name!r}, which no input or step provides"]
+    return []
 
 
 def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], earlier_targets, new_targets) -> list[str]:

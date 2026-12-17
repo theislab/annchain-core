@@ -53,6 +53,7 @@ steps:
   - {step: "tests:load", inputs: {source: f2}, outputs: {bag: b2}}
   - {step: "tests:total_each", inputs: {bags: {first: b1, second: b2}}}
   - {step: "tests:stack", inputs: {bags: {first: b1, second: b2}}}
+returns: {stacked: null}
 """
     )
     assert Plan.load(plan).run()["stacked"]["a",].tolist() == [1, 2, 3]
@@ -68,9 +69,10 @@ def test_what_is_written_to_each_member_is_known_to_later_steps():
             {"step": total_each, "inputs": {"bags": {"x": "x", "y": "y"}}},
             {"step": double, "inputs": {"bag": "y"}, "src": ["total"], "out": ["t"]},
         ],
+        returns={"x": [["total"]]},
     )
-    plan.run()
-    assert y["t",].tolist() == [8.0] and ("total",) in x
+    assert ("total",) in plan.run()["x"]  # written as a member
+    assert y["t",].tolist() == [8.0]
 
 
 @pytest.mark.parametrize(

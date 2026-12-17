@@ -276,12 +276,10 @@ A load step’s (§2) input is a path type (§3.1), and its new output is `SameF
 
 ### 6.4 Lifetime and memory
 
-- An object loaded or made in a plan stays in memory until the last step that reads it, then the engine drops it,
-  unless the last step makes it: `Plan.run()` returns the last step's new outputs. The engine holds nothing else
-  after a plan ends, so what nothing else holds is freed as the plan runs.
-- A plan's peak memory is about what it loads, plus what its steps add, plus the largest step's working memory. The
-  engine does not bound it; the chain's author bounds it by placing plan boundaries and by loading fields lazily or
-  backed for steps that take them so.
+- An object loaded or made in a plan stays in memory until the last step that reads it, then the engine drops it.
+  What the plan returns (§8.1) is taken after the last step that makes or writes to it and kept to the end; a chain
+  drops it when that plan ends. The engine holds nothing else after a plan ends, so what nothing else holds is freed
+  as the plan runs.
 - An in-memory input gets the fields steps add, as a direct call adds them. If a plan fails part-way, earlier additions
   remain in those objects; a rerun needs fresh inputs.
 
@@ -305,13 +303,23 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
 
 ### 8.1 Plans
 
-- A plan is `inputs` and `steps`. In YAML, on the command line, and in a plan given as a dict (`Plan.from_dict`, a
-  `Chain` of dicts), every input is a path, or a list of paths read as one `InputPaths`. `Plan(...)` in Python takes
-  each input as given: a file MUST be given as `InputPaths(...)`, and a string is a string.
+- A plan is `inputs`, `steps` and, optionally, `returns`. In YAML, on the command line, and in a plan given as a
+  dict (`Plan.from_dict`, a `Chain` of dicts), every input is a path, or a list of paths read as one `InputPaths`.
+  `Plan(...)` in Python takes each input as given: a file MUST be given as `InputPaths(...)`, and a string is a
+  string.
 - Relative paths of inputs and targets are relative to the plan file; in Python, to the plan's `folder`, by default the
   working directory when the plan is made. No other parameter is resolved as a path.
 - A plan step names its `step`, binds each data input to an object (`inputs`), MAY rename new outputs (`outputs`, by
   default their own names), and gives its parameters.
+- `returns` maps the names of objects to the fields `Plan.run()` returns of each, as the object is once the plan ends
+  (`null`: the object itself), such as `returns: {hid_panel: [[layers, null], [obs]], scaler: null}`. A name is an
+  input's, or a step's new output's after `outputs` renames it (§8.3). `Plan.run()` returns `{name: object}`, in the
+  order `returns` names them. With `null` it is the object itself, so an in-memory input is the caller's own. With
+  fields it is what the type's `select` gives a step's input (§5.4): a new object holding only those fields, whose
+  data MAY be the original's, read-only: a caller copies what it writes to. An object of a path type or an opaque one
+  is returned whole, with `null`. Without `returns`, `Plan.run()` returns nothing (`{}`): a plan that only writes
+  files needs none. A direct call of a step is a plan of that step returning its new outputs. A chain, and
+  `annchain chain`, drop what each plan returns; its `returns` is still checked.
 - A plan written to YAML names every parameter, defaults included, so it runs the same after a default changes.
   Writing MUST refuse in-memory inputs, since the file could not run elsewhere; a default that YAML cannot hold is
   refused too. A plan file names its steps, so it reruns where they are registered: by an installed `annchain.steps`
@@ -331,10 +339,13 @@ readers. A step that converts SHOULD document the cost, such as loading a whole 
   - a step reads a field no input or earlier step provides, or writes one that exists;
   - a new output takes a name in use, or two of a step's outputs take one name;
   - a target exists, is written twice in the chain, lies inside another target, or lies inside one of the plan's
-    inputs.
+    inputs;
+  - `returns` names an object no input or step makes, fields of an opaque object or of paths, no fields, the empty
+    field `[]`, or a field the object lacks once the plan ends. A field not known until the plan runs is checked
+    right after the last step that makes or writes to the object, before later steps write their targets.
 - The planner SHOULD report every problem at once; it MAY stop at the first problem within one step's parameters. A
-  step that cannot be bound is skipped, so later steps MAY report problems that follow from it, such as a missing
-  object.
+  step that cannot be bound is skipped, so later steps and `returns` MAY report problems that follow from it, such as
+  a missing object.
 - Checking raises `PlanError`, a `ValueError`. Parameters other than field parameters and targets are checked only by
   the step's `validate_params`.
 
