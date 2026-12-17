@@ -7,9 +7,11 @@ fields it reads and writes, its new outputs and its targets, so a docstring need
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from importlib.metadata import version
 from typing import Any
 
-from annchain._step import Step
+from annchain import Step
 from annchain.fields import SameFieldsAs
 
 
@@ -24,7 +26,7 @@ def _entry(e: Any) -> str:
     return _code("[" + ", ".join("null" if x is None else str(x) for x in e) + "]")
 
 
-def _entries(es: Any) -> str:
+def _entries(es: Iterable[Any]) -> str:
     return ", ".join(map(_entry, es)) or "none"
 
 
@@ -68,4 +70,4 @@ def setup(app) -> dict[str, Any]:
     """Add each step's contract to its docstring."""
     app.setup_extension("sphinx.ext.autodoc")
     app.connect("autodoc-process-docstring", _add_contract)
-    return {"parallel_read_safe": True}
+    return {"version": version("annchain"), "parallel_read_safe": True}

@@ -14,8 +14,7 @@ and this project adheres to [Semantic Versioning][].
 
 - `annchain.sphinxext`, a Sphinx extension: with it in `conf.py`, each step is documented as a function with its
   contract, its registered name, the fields it reads and writes, its new outputs and its targets, from its `@step`
-  declaration. The docs' "Documenting a step" says what a step's docstring holds besides. A step is now a routine
-  to `inspect.isroutine`, which is how Sphinx knows to document it as a function.
+  declaration. The docs' "Documenting a step" says what a step's docstring holds besides.
 
 ### Changed
 

@@ -8,7 +8,7 @@ computes, what its parameters mean, and what it costs.
 1. **A summary line**: what the step computes.
 2. **The method**: the library and settings it uses, and how close its results are across the representations it takes
    (see the {doc}`specification <spec>`), such as the solver a PCA uses for numpy and for dask input.
-3. **`Parameters`**, NumPy style: what each parameter means. Types and defaults come from the annotations; leave them
+3. **`Parameters`**, NumPy style: what each keyword parameter means; the contract names the data inputs. Types and defaults come from the annotations; leave them
    out.
 4. **`Notes`**: the cost. Which representations it takes (in memory, lazy, backed), what it loads into memory or
    densifies, and the dtype it computes and writes in. annchain does not track representations, so only the docstring

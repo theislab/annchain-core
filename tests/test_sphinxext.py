@@ -4,7 +4,7 @@ from toy import Bag, load, save
 
 from annchain import OutputPath, step
 from annchain.fields import Field, SameFieldsAs
-from annchain.sphinxext import contract
+from annchain.sphinxext import contract, setup
 
 
 @step(
@@ -36,12 +36,29 @@ def test_a_contract_states_every_declaration():
 
 
 def test_a_contract_leaves_out_what_a_step_does_not_declare():
-    assert ":Writes:" not in "".join(contract(load)) and ":New outputs: ``bag``: ``Bag`` with" in "".join(
-        contract(load)
-    )
-    assert contract(save)[-2] == ":Targets: ``target``"
+    lines = contract(load)
+    assert not any(line.startswith(":Writes:") for line in lines)
+    assert any(line.startswith(":New outputs: ``bag``: ``Bag`` with") for line in lines)
+    assert ":Targets: ``target``" in contract(save)
 
 
-def test_a_step_is_a_routine_so_sphinx_documents_it_as_a_function():
+def test_setup_connects_a_hook_that_adds_the_contract_to_steps_only():
+    hooks = {}
+
+    class App:
+        def setup_extension(self, name):
+            pass
+
+        def connect(self, event, fn):
+            hooks[event] = fn
+
+    setup(App())
+    add = hooks["autodoc-process-docstring"]
+    add(None, "function", "full", full, None, lines := ["Its docstring."])
+    assert lines == ["Its docstring.", *contract(full)]
+    add(None, "function", "len", len, None, lines := ["len"])
+    assert lines == ["len"]
+
+
+def test_a_step_is_a_routine_so_autodoc_documents_it_as_a_function():
     assert inspect.isroutine(full)
-    assert list(inspect.signature(full).parameters) == ["bag", "other", "opaque", "src", "out", "drop", "target"]

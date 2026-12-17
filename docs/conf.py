@@ -28,7 +28,9 @@ extensions = [
     "annchain.sphinxext",
 ]
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "tests"))  # the worked example's steps, rendered in writing_steps
+sys.path.insert(
+    0, str(Path(__file__).parent.parent / "tests")
+)  # the worked example's steps, rendered in documenting_steps
 
 myst_enable_extensions = [*DEFAULTS.myst_enable_extensions, "substitution"]
 myst_substitutions = {
