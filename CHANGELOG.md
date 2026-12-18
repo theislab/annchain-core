@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning][].
 
 ### Changed
 
+- The engine is published as `annchain-core`, from theislab/annchain-core. `annchain` on PyPI is now the AnnData
+  package (formerly `annchain-anndata`), which installs it: `pip install annchain` gives both. Code is unchanged:
+  `import annchain` is the engine. Upgrade from `annchain` 0.5 in a fresh environment, or `pip uninstall annchain`
+  first; pip may otherwise remove the engine's files while it removes the old `annchain`.
+
 - Specification §4.9: a step documents the representations it takes or refuses and the dtypes it writes, not its
   cost.
 

@@ -3,7 +3,7 @@ build-backend = "hatchling.build"
 requires = [ "hatch-vcs", "hatchling" ]
 
 [project]
-name = "annchain"
+name = "annchain-core"
 description = "Chained steps that declare the fields they read and write"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -30,8 +30,8 @@ dependencies = [
 ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://annchain.readthedocs.io/"
-urls.Homepage = "https://github.com/theislab/annchain"
-urls.Source = "https://github.com/theislab/annchain"
+urls.Homepage = "https://github.com/theislab/annchain-core"
+urls.Source = "https://github.com/theislab/annchain-core"
 scripts.annchain = "annchain._cli:main"
 
 [dependency-groups]
@@ -68,6 +68,7 @@ typecheck = [
 
 [tool.hatch]
 version.source = "vcs"
+build.targets.wheel.packages = [ "src/annchain" ]  # the import name is still annchain
 build.targets.sdist.exclude = [ "/docs", "/tests" ]
 envs.default.installer = "uv"
 envs.default.dependency-groups = [ "dev" ]

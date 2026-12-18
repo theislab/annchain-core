@@ -248,7 +248,7 @@ def setup(app) -> dict[str, Any]:
         name = f"annchain-{kind}"
         app.add_role(name, roles.CustomRole(name, roles.code_role, {"class": ["annchain-field", name]}))
     app.connect("builder-inited", _add_css)
-    return {"version": version("annchain"), "parallel_read_safe": True}
+    return {"version": version("annchain-core"), "parallel_read_safe": True}
 
 
 def _add_css(app) -> None:

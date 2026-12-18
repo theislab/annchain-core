@@ -5,11 +5,11 @@ annchain runs **steps**: functions that declare which fields of their input they
 X. The engine gives a step only the fields it reads, read-only, and keeps only the fields it declared. Steps are chained
 into a **plan**, which is checked as a whole before anything runs.
 
-AnnData support (its type, `anndata:load`, `anndata:write` and the analysis steps) is the `annchain-anndata` package; see
+AnnData support (its type, `anndata:load`, `anndata:write` and the analysis steps) is the `annchain` package, which installs this engine; see
 {doc}`installation`. `annchain list` shows the installed steps. `annchain bind STEP` names a step’s required parameters,
 and `annchain bind STEP --set KEY=VALUE ...` shows all its parameters with their defaults and the fields it reads and
 writes with those values. The parameters of every AnnData step are listed in the
-[annchain-anndata README](https://github.com/theislab/annchain-anndata#steps).
+[annchain README](https://github.com/theislab/annchain#steps).
 
 ## Bases and stores
 
@@ -106,7 +106,7 @@ fields it reads and writes, per input.
 
 A load tells the planner, from metadata alone, which fields its output has, so each read is checked before anything
 runs. For what `anndata:load` reads and how (`lazy: [[layers, null]]` for a PCA that streams X), see the
-[annchain-anndata](https://github.com/theislab/annchain-anndata#bases-and-stores) README.
+[annchain](https://github.com/theislab/annchain#bases-and-stores) README.
 
 ## Load a base and its stores
 
