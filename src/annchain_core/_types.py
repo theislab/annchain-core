@@ -11,7 +11,7 @@ from types import UnionType
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from annchain.fields import ReadOnlyFieldHandler
+    from annchain_core.fields import ReadOnlyFieldHandler
 
 
 def path_of(handler: ReadOnlyFieldHandler, field: Any) -> tuple:

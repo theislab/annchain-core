@@ -4,7 +4,7 @@ import pytest
 import zarr
 from frames import add_ratio
 
-from annchain import Chain, InputPaths, Plan, PlanError
+from annchain_core import Chain, InputPaths, Plan, PlanError
 
 
 def write(frame, path):

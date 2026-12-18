@@ -32,7 +32,7 @@ dependencies = [
 urls.Documentation = "https://annchain.readthedocs.io/"
 urls.Homepage = "https://github.com/theislab/annchain-core"
 urls.Source = "https://github.com/theislab/annchain-core"
-scripts.annchain = "annchain._cli:main"
+scripts.annchain = "annchain_core._cli:main"
 
 [dependency-groups]
 dev = [
@@ -68,7 +68,7 @@ typecheck = [
 
 [tool.hatch]
 version.source = "vcs"
-build.targets.wheel.packages = [ "src/annchain" ]  # the import name is still annchain
+build.targets.wheel.packages = [ "src/annchain_core" ]
 build.targets.sdist.exclude = [ "/docs", "/tests" ]
 envs.default.installer = "uv"
 envs.default.dependency-groups = [ "dev" ]
@@ -151,7 +151,7 @@ strict = true
 testpaths = [ "tests" ]
 
 [tool.coverage]
-run.source = [ "annchain" ]
+run.source = [ "annchain_core" ]
 run.omit = [
   "**/test_*.py",
 ]

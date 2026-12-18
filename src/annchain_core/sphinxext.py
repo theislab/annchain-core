@@ -1,6 +1,6 @@
 """A Sphinx extension that documents steps as a plan uses them, with their contract from their declaration.
 
-Add ``"annchain.sphinxext"`` to ``extensions`` in ``conf.py``, then document a step by its registered name, or every
+Add ``"annchain_core.sphinxext"`` to ``extensions`` in ``conf.py``, then document a step by its registered name, or every
 installed step a pattern matches::
 
     .. autostep:: anndata:add_pca
@@ -28,10 +28,10 @@ from sphinx.ext.napoleon.docstring import NumpyDocstring
 from sphinx.util import logging
 from sphinx.util.docutils import SphinxDirective
 
-from annchain import Step, get_step, installed_steps
-from annchain._step import _signature
-from annchain._types import type_of
-from annchain.fields import SameFieldsAs
+from annchain_core import Step, get_step, installed_steps
+from annchain_core._step import _signature
+from annchain_core._types import type_of
+from annchain_core.fields import SameFieldsAs
 
 _NAPOLEON = Config(napoleon_use_param=False)
 _WIDTH = 88

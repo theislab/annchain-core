@@ -4,9 +4,9 @@ import frames
 from sphinx.cmd.build import build_main
 from toy import Bag, load
 
-from annchain import OutputPath, register_type, step
-from annchain.fields import SameFieldsAs
-from annchain.sphinxext import step_rst
+from annchain_core import OutputPath, register_type, step
+from annchain_core.fields import SameFieldsAs
+from annchain_core.sphinxext import step_rst
 
 
 @step(
@@ -166,7 +166,7 @@ def test_a_step_without_plan_examples_shows_its_inputs_and_required_parameters_t
 
 
 def build(tmp_path, index: str) -> tuple[int, str]:
-    (tmp_path / "conf.py").write_text('extensions = ["sphinx.ext.napoleon", "annchain.sphinxext"]\n')
+    (tmp_path / "conf.py").write_text('extensions = ["sphinx.ext.napoleon", "annchain_core.sphinxext"]\n')
     (tmp_path / "index.rst").write_text(f"T\n=\n\n{index}\n")
     code = build_main(["-q", "-W", "-b", "html", str(tmp_path), str(tmp_path / "out")])
     return code, (tmp_path / "out" / "index.html").read_text() if code == 0 else ""

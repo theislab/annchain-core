@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from toy import Bag, double
 
-from annchain import Plan, PlanError, step
-from annchain.fields import SameFieldsAs
+from annchain_core import Plan, PlanError, step
+from annchain_core.fields import SameFieldsAs
 
 
 @step("tests:total_each", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})

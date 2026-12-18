@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-18
+
+### Changed
+
+- The engine's import name is `annchain_core`, matching its package and repository (breaking): `import annchain_core`,
+  `from annchain_core.fields import SameFieldsAs`, and `"annchain_core.sphinxext"` in a Sphinx `conf.py`. `import
+  annchain` is now the `annchain` package, AnnData's steps, which re-exports the engine's API, so `annchain.Plan` and
+  `from annchain import step` keep working with it installed. Entry point groups (`annchain.steps`,
+  `annchain.types`), step names, plan files and the `annchain` command are unchanged.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added

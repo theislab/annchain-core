@@ -219,7 +219,7 @@ For anyone who writes a step.
 ```python
 import anndata as ad
 
-from annchain import step
+from annchain_core import step
 
 
 @step(
@@ -252,7 +252,7 @@ def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mas
   none.
 - A field a step declares it writes or outputs may be a prefix: the planner lets a later read under it pass, and the
   run checks it.
-- `FieldHandler` and `SameFieldsAs` are in `annchain.fields`.
+- `FieldHandler` and `SameFieldsAs` are in `annchain_core.fields`.
 
 ### 4.3 Reads and writes
 
@@ -425,7 +425,7 @@ For anyone who adds a type, usually in a plugin.
 
 ### 5.2 Field handlers
 
-`handler` is an object with the `FieldHandler` protocol, from `annchain.fields`:
+`handler` is an object with the `FieldHandler` protocol, from `annchain_core.fields`:
 
 - `parse(f)`: a field object from the type's notation, such as a JSON list, or from a Python value that names a field.
   It raises on anything else.

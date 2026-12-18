@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
-from annchain import Plan, register_type, step
+from annchain_core import Plan, register_type, step
 
 
 @dataclass(frozen=True)
@@ -96,4 +96,4 @@ def test_a_plan_file_holds_field_objects_as_lists():
 
 def test_field_is_gone():
     with pytest.raises(ImportError):
-        from annchain.fields import Field  # noqa: F401
+        from annchain_core.fields import Field  # noqa: F401

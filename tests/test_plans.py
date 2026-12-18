@@ -14,7 +14,7 @@ import pytest
 import toy
 from toy import Bag
 
-from annchain import (
+from annchain_core import (
     Chain,
     InputPaths,
     OutputPath,
@@ -23,7 +23,7 @@ from annchain import (
     register_type,
     step,
 )
-from annchain.fields import SameFieldsAs
+from annchain_core.fields import SameFieldsAs
 
 main = entry_points(group="console_scripts")["annchain"].load()
 
@@ -330,7 +330,7 @@ def test_a_plugin_from_an_entry_point_in_its_own_process(stored, tmp_path):
     )
     (plugin / "ext_steps.py").write_text("""\
 import numpy as np
-from annchain import step
+from annchain_core import step
 from toy import Bag
 
 @step("ext:sum", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
@@ -737,7 +737,7 @@ FAILS = {
     "a file of several plans loaded as one": (
         lambda e: Plan.load(write(e.tmp_path / "c.yml", "plans: {}")),
         ValueError,
-        "holds several plans; load it with annchain.Chain.load",
+        "holds several plans; load it with annchain_core.Chain.load",
     ),
     "a chain file with other keys": (
         lambda e: Chain.load(write(e.tmp_path / "c.yml", "plans: {}\nextra: 1")),

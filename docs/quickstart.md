@@ -31,7 +31,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
-from annchain_anndata import write
+from annchain import write
 
 rng = np.random.default_rng(0)
 n_cells, n_genes = 200, 50
@@ -54,7 +54,7 @@ In Python, relative paths are relative to the working directory. In a plan file 
 A step called on an AnnData adds its fields to it, like scanpy:
 
 ```python
-from annchain_anndata import add_mask, add_pca, add_split_labels
+from annchain import add_mask, add_pca, add_split_labels
 
 add_mask(adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])
 add_split_labels(
@@ -115,7 +115,7 @@ array:
 
 ```python
 from annchain import InputPaths
-from annchain_anndata import load
+from annchain import load
 
 adata = load(
     InputPaths(["data/cells.zarr", "prep/pca.zarr"]),

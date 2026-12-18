@@ -3,8 +3,8 @@
 ## Declaring steps
 
 ```{eval-rst}
-.. module:: annchain
-.. currentmodule:: annchain
+.. module:: annchain_core
+.. currentmodule:: annchain_core
 
 .. autosummary::
     :toctree: generated
@@ -20,7 +20,7 @@
 ## Types
 
 ```{eval-rst}
-.. currentmodule:: annchain
+.. currentmodule:: annchain_core
 
 .. autosummary::
     :toctree: generated
@@ -33,8 +33,8 @@
 ## Fields
 
 ```{eval-rst}
-.. module:: annchain.fields
-.. currentmodule:: annchain.fields
+.. module:: annchain_core.fields
+.. currentmodule:: annchain_core.fields
 
 .. autosummary::
     :toctree: generated
@@ -46,12 +46,12 @@
 
 ### Field utilities
 
-Helpers for writing a {class}`~annchain.fields.FieldHandler`: matching fields against prefixes, as the planner does,
+Helpers for writing a {class}`~annchain_core.fields.FieldHandler`: matching fields against prefixes, as the planner does,
 and formatting them for messages.
 
 ```{eval-rst}
-.. module:: annchain.fields.utils
-.. currentmodule:: annchain.fields.utils
+.. module:: annchain_core.fields.utils
+.. currentmodule:: annchain_core.fields.utils
 
 .. autosummary::
     :toctree: generated
@@ -65,7 +65,7 @@ and formatting them for messages.
 ## Plans and chains
 
 ```{eval-rst}
-.. currentmodule:: annchain
+.. currentmodule:: annchain_core
 
 .. autosummary::
     :toctree: generated
