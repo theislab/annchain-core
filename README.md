@@ -47,7 +47,8 @@ pip install "annchain[scanpy]"
 ```
 
 installs this engine, `annchain-core`, with AnnData support: its type, load and write, and steps such as
-`anndata:add_pca`. `pip install annchain-core` installs the engine alone.
+`anndata:add_pca`. `pip install annchain-core` installs the engine alone, imported as `annchain_core`;
+`import annchain` gives the AnnData steps and re-exports the engine.
 
 For more details, see the [installation][] section in the docs.
 

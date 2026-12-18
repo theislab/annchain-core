@@ -6,10 +6,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from annchain._step import BoundStep
-from annchain._types import OutputPath, RegisteredType, coerce_paths, is_paths, type_of
-from annchain.fields import SameFieldsAs
-from annchain.fields.utils import (
+from annchain_core._step import BoundStep
+from annchain_core._types import OutputPath, RegisteredType, coerce_paths, is_paths, type_of
+from annchain_core.fields import SameFieldsAs
+from annchain_core.fields.utils import (
     field_is_under,
     field_is_under_any,
     fields_not_provided,

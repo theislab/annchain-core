@@ -15,7 +15,7 @@ import anndata as ad
 import dask.array as da
 from scipy.sparse import csr_matrix
 
-from annchain import step
+from annchain_core import step
 
 
 def _filter(block, min_count):
@@ -75,7 +75,7 @@ import json
 
 import zarr
 
-from annchain import InputPaths, OutputPath, step
+from annchain_core import InputPaths, OutputPath, step
 
 
 @step("example:open_array", outputs={"array": zarr.Array})
@@ -120,7 +120,7 @@ the parameters it names as keywords, and to the step:
 import anndata as ad
 import numpy as np
 
-from annchain import step
+from annchain_core import step
 
 
 def _check(out: tuple) -> None:
@@ -137,8 +137,8 @@ def add_detected(adata: ad.AnnData, *, out: tuple, min_count: float = 1):
 From Python, the step is a function:
 
 ```python
-from annchain import InputPaths
-from annchain_anndata import load
+from annchain_core import InputPaths
+from annchain import load
 from mysteps import add_detected
 
 adata = load(InputPaths("data/cells.zarr"), fields=[["layers", None]])

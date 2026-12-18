@@ -13,8 +13,8 @@ from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any, TypedDict
 
-from annchain._types import OutputPath, load_entry_points, parse_path, path_of, type_of
-from annchain.fields import ReadOnlyFieldHandler, SameFieldsAs
+from annchain_core._types import OutputPath, load_entry_points, parse_path, path_of, type_of
+from annchain_core.fields import ReadOnlyFieldHandler, SameFieldsAs
 
 STEPS: dict[str, Step] = {}
 
@@ -107,7 +107,7 @@ class Step:
 
     @functools.cached_property
     def targets(self) -> tuple[str, ...]:
-        """Parameters annotated :class:`~annchain.OutputPath`: paths the step writes."""
+        """Parameters annotated :class:`~annchain_core.OutputPath`: paths the step writes."""
         return tuple(p.name for p in self._params if self._annotation(p.name) is OutputPath)
 
     @functools.cached_property
@@ -173,7 +173,7 @@ class Step:
         return [p for p in _signature(self.fn).parameters.values() if p.kind is p.KEYWORD_ONLY]
 
     def __call__(self, *args, **kwargs):
-        from annchain._plan import Plan, PlanStep
+        from annchain_core._plan import Plan, PlanStep
 
         if len(args) > len(self.input_names):
             raise TypeError(
@@ -293,7 +293,7 @@ class BoundStep:
 
     ``params`` are filled in, field parameters parsed and targets as paths; ``reads`` / ``writes`` per input the fields
     it reads (``reads_whole``: the inputs it reads whole, those fields still required) and adds; ``outputs`` per new output its
-    class and fields (``None``: none, or known once the step runs; or a :class:`~annchain.fields.SameFieldsAs`).
+    class and fields (``None``: none, or known once the step runs; or a :class:`~annchain_core.fields.SameFieldsAs`).
     """
 
     step: Step
@@ -460,7 +460,7 @@ def get_step(name_or_step: str | Step) -> Step:
     if isinstance(name_or_step, Step):
         return name_or_step
     if callable(name_or_step):
-        raise TypeError(f"{name_or_step!r} is not declared with @annchain.step")
+        raise TypeError(f"{name_or_step!r} is not declared with @annchain_core.step")
     if name_or_step not in STEPS:
         load_entry_points("annchain.steps")  # an entry point may register any steps, whatever its name
     if name_or_step not in STEPS:

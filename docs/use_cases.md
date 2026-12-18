@@ -39,7 +39,7 @@ a dask array; the PCA is scanpy’s on dask, so annchain needs no PCA of its own
 
 ```python
 from annchain import InputPaths, Plan
-from annchain_anndata import load
+from annchain import load
 
 plates = {
     p: load(

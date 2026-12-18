@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 from toy import Bag, BagPaths, double, load
 
-import annchain
-from annchain import InputPaths, register_type, step
-from annchain.fields import SameFieldsAs
+import annchain_core
+from annchain_core import InputPaths, register_type, step
+from annchain_core.fields import SameFieldsAs
 
 
 class SubBag(Bag):
@@ -14,15 +14,15 @@ class SubBag(Bag):
 
 
 def test_a_step_is_found_by_name():
-    assert annchain.get_step("tests:double") is double and "tests:double" in annchain.installed_steps()
+    assert annchain_core.get_step("tests:double") is double and "tests:double" in annchain_core.installed_steps()
     assert double.bind({"src": ["a"], "out": ["b"]})["step"] == "tests:double"
 
 
 def test_a_description_has_the_keys_its_type_declares():
     bound = load.bind()
-    assert bound.keys() == annchain.BoundStepJSON.__annotations__.keys()
+    assert bound.keys() == annchain_core.BoundStepJSON.__annotations__.keys()
     for output in bound["outputs"].values():
-        assert output.keys() == annchain.BoundOutputJSON.__annotations__.keys()
+        assert output.keys() == annchain_core.BoundOutputJSON.__annotations__.keys()
 
 
 def test_a_direct_call_adds_the_written_field(bag):
@@ -297,8 +297,8 @@ def _takes_sealed(sealed: Sealed): ...
             r"output 'o' is SameFieldsAs\('bg'\), which is not an input",
         ),
         (
-            lambda: annchain.get_step(_takes_bag),  # type: ignore[arg-type]
-            r"is not declared with @annchain\.step",
+            lambda: annchain_core.get_step(_takes_bag),  # type: ignore[arg-type]
+            r"is not declared with @annchain_core\.step",
         ),
         (
             lambda: step("tests:reads_no_param", reads={"bag": ["nope"]})(_takes_bag),

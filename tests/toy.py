@@ -4,9 +4,9 @@ import json
 
 import numpy as np
 
-from annchain import InputPaths, OutputPath, register_type, step
-from annchain.fields import SameFieldsAs
-from annchain.fields.utils import field_is_under_any
+from annchain_core import InputPaths, OutputPath, register_type, step
+from annchain_core.fields import SameFieldsAs
+from annchain_core.fields.utils import field_is_under_any
 
 
 class Bag(dict):

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from annchain import Chain, InputPaths, Plan, PlanError, PlanStep, get_step, installed_steps
+from annchain_core import Chain, InputPaths, Plan, PlanError, PlanStep, get_step, installed_steps
 
 
 def _pairs(items: list[str], what: str) -> dict[str, str]:

@@ -9,8 +9,8 @@ import anndata as ad
 import pandas as pd
 import zarr
 
-from annchain import InputPaths, OutputPath, register_type, step
-from annchain.fields import SameFieldsAs
+from annchain_core import InputPaths, OutputPath, register_type, step
+from annchain_core.fields import SameFieldsAs
 
 
 class FrameFieldHandler:

@@ -10,11 +10,11 @@ from typing import Any
 
 import yaml
 
-from annchain._planner import PlanError, _exists, checked, checked_chain, object_names
-from annchain._run import call
-from annchain._step import BoundStepJSON, Step, _path, _plain, bind
-from annchain._types import InputPaths, OutputPath, parse_path, type_of
-from annchain.fields.utils import fields_not_provided, format_field
+from annchain_core._planner import PlanError, _exists, checked, checked_chain, object_names
+from annchain_core._run import call
+from annchain_core._step import BoundStepJSON, Step, _path, _plain, bind
+from annchain_core._types import InputPaths, OutputPath, parse_path, type_of
+from annchain_core.fields.utils import fields_not_provided, format_field
 
 
 class PlanStep:
@@ -128,7 +128,7 @@ class Plan:
     def load(cls, path: str | Path) -> Plan:
         """A plan from YAML; relative paths are relative to the file. A file of several plans is a :class:`Chain`."""
         if "plans" in (d := _read_yaml(path)):
-            raise ValueError(f"{path} holds several plans; load it with annchain.Chain.load")
+            raise ValueError(f"{path} holds several plans; load it with annchain_core.Chain.load")
         return cls.from_dict(d, Path(path).parent)
 
     def to_dict(self, relative_to: str | Path | None = None) -> dict:
