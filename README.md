@@ -33,7 +33,8 @@ annchain chain --input cells=data/cells.zarr \
   then anndata:write adata=adata target=pca.zarr fields='[[obs, split], [obsm, pca], [varm, pca], [uns, pca]]'
 ```
 
-See the [quickstart][] and the [specification][].
+The `annchain` command comes with [annchain][]; this engine has no command of its own. See the [quickstart][] and
+the [specification][].
 
 ## Getting started
 

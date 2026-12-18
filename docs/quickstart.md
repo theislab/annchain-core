@@ -6,7 +6,7 @@ X. The engine gives a step only the fields it reads, read-only, and keeps only t
 into a **plan**, which is checked as a whole before anything runs.
 
 AnnData support (its type, `anndata:load`, `anndata:write` and the analysis steps) is the `annchain` package, which installs this engine; see
-{doc}`installation`. `annchain list` shows the installed steps. `annchain bind STEP` names a step’s required parameters,
+{doc}`installation`. That package also installs the `annchain` command: `annchain list` shows the installed steps. `annchain bind STEP` names a step’s required parameters,
 and `annchain bind STEP --set KEY=VALUE ...` shows all its parameters with their defaults and the fields it reads and
 writes with those values. The parameters of every AnnData step are listed in the
 [annchain README](https://github.com/theislab/annchain#steps).
