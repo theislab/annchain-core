@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
 ### Removed
 
 - The `annchain` command (`list`, `bind`, `check`, `chain`): it is in the annchain package now
