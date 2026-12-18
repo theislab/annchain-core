@@ -32,7 +32,6 @@ dependencies = [
 urls.Documentation = "https://annchain.readthedocs.io/"
 urls.Homepage = "https://github.com/theislab/annchain-core"
 urls.Source = "https://github.com/theislab/annchain-core"
-scripts.annchain = "annchain_core._cli:main"
 
 [dependency-groups]
 dev = [

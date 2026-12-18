@@ -1,11 +1,9 @@
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import weakref
-from importlib.metadata import entry_points
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,8 +22,6 @@ from annchain_core import (
     step,
 )
 from annchain_core.fields import SameFieldsAs
-
-main = entry_points(group="console_scripts")["annchain"].load()
 
 
 def load_step(source="raw", **params):
@@ -275,50 +271,9 @@ def test_an_output_of_several_classes_feeds_a_step_taking_one(bag):
     assert Plan({"bag": bag}, either_then_int(), returns={"got": None}).run() == {"got": 3}
 
 
-def test_cli_target_keeps_overwrite(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    Plan({}, [{"step": write_dirs, "target": {"path": "w", "overwrite": True}}], folder=tmp_path).to_yaml(
-        g := tmp_path / "w.yml"
-    )
-    (tmp_path / "moved").mkdir()
-    main(["chain", "-f", str(g), "--target", "w=moved"])
-    assert [p.name for p in (tmp_path / "moved").iterdir()] == ["new"]
-
-
 def test_check_shows_an_overwrite_target(tmp_path):
     target = {"path": str(tmp_path / "d"), "overwrite": True}
     assert Plan({}, [{"step": write_dirs, "target": target}]).check()[0]["params"]["target"] == target
-
-
-def test_cli_runs_one_plan_with_staged_paths(stored, tmp_path, monkeypatch, capsys):
-    chain(stored, tmp_path).to_yaml(f := tmp_path / "chain.yml")
-    monkeypatch.chdir(tmp_path)
-    main(["check", str(f)])
-    main(["list"])
-    main(["bind", "tests:double", "--set", "src=[a]", "--set", "out=[b]"])
-    shown = capsys.readouterr().out
-    assert '"plan": "prep", "step": "tests:load"' in shown  # check: what each step reads and writes
-    assert "\ntests:double\n" in shown and '"step": "tests:double"' in shown  # list, then bind
-    main(["chain", "-f", str(f), "--plan", "prep", "--target", "b.json=staged.json"])
-    assert read(tmp_path / "staged.json") == {"b": [2.0, 4.0, 6.0]}
-    main(["chain", "-f", str(f), "--plan", "use", "--input", f"raw=[{stored}, staged.json]"])
-    assert read(tmp_path / "c.json") == {"c": [4.0, 8.0, 12.0]}
-    main(
-        [
-            "chain",
-            "--input",
-            f"raw={stored}",
-            "then",
-            "tests:load",
-            "source=raw",
-            "then",
-            "tests:save",
-            "bag=bag",
-            "target=inline.json",
-            "fields=[[a]]",
-        ]
-    )
-    assert read(tmp_path / "inline.json") == {"a": [1.0, 2.0, 3.0]}
 
 
 def test_a_plugin_from_an_entry_point_in_its_own_process(stored, tmp_path):
@@ -343,7 +298,7 @@ def total(bag: Bag):
     tests = os.path.dirname(__file__)
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(plugin), tests, *sys.path])}
     run = subprocess.run(
-        [shutil.which("annchain", path=os.path.dirname(sys.executable)), "chain", "-f", str(f)],  # the command
+        [sys.executable, "-c", "import sys; from annchain_core import Chain; Chain.load(sys.argv[1]).run()", str(f)],
         env=env,
         capture_output=True,
         text=True,
@@ -414,42 +369,6 @@ def test_relative_paths_are_taken_from_where_the_plan_is_made(stored, tmp_path, 
 def copy_read(bag: Bag):
     """A new bag of the fields read: ``a``."""
     return Bag(bag)
-
-
-@pytest.mark.parametrize(
-    ("argv", "message"),
-    [
-        (["chain"], r"^give a chain file \(-f\) or inline steps after 'then'$"),
-        (["chain", "--plan", "p", "then", "tests:load"], r"--plan and --target choose in a chain file"),
-        (["chain", "--target", "a=b", "then", "tests:load"], r"--plan and --target choose in a chain file"),
-        (["bind", "nosuch:step"], r"no step 'nosuch:step'"),
-        (["bind", "tests:double", "--set", "src=[a]"], r"needs the parameters \['out'\]"),
-        (["bind", "tests:double", "--set", "src"], r"--set takes KEY=VALUE, got 'src'"),
-        (["chain", "then", "then", "tests:load"], r"an empty step between 'then's"),
-        (["chain", "-f", "{chain}", "then", "tests:load"], r"give a chain file \(-f\) or inline steps .*, not both"),
-        (["chain", "-f", "{chain}", "--input", "raw=x"], r"--input and --target replace one plan's"),
-        (["chain", "-f", "{chain}", "--plan", "nope"], r"no plan 'nope'"),
-        (["chain", "-f", "{chain}", "--plan", "prep", "--input", "zz=x"], r"plan 'prep' has no inputs \['zz'\]"),
-        (
-            ["chain", "-f", "{chain}", "--plan", "prep", "--input", "raw=3"],
-            r"--input raw takes a path or a list of them",
-        ),
-        (
-            ["chain", "-f", "{chain}", "--plan", "prep", "--input", "raw=[]"],
-            r"--input raw takes a path or a list of them",
-        ),
-        (["chain", "-f", "{chain}", "--plan", "prep", "--target", "nope.json=x.json"], r"writes no target"),
-        (["check", "{broken}"], r"the chain has problems:\n.*do not exist"),
-    ],
-)
-def test_the_cli_says_what_is_wrong(argv, message, stored, tmp_path):
-    files = {
-        "chain": tmp_path / "chain.yml",
-        "broken": write(tmp_path / "b.yml", "inputs: {raw: gone.json}\nsteps: []"),
-    }
-    chain(stored, tmp_path).to_yaml(files["chain"])
-    with pytest.raises(SystemExit, match=message):
-        main([a.format(**files) for a in argv])
 
 
 def test_a_field_an_earlier_step_writes_may_be_read(bag):

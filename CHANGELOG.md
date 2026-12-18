@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Removed
+
+- The `annchain` command (`list`, `bind`, `check`, `chain`): it is in the annchain package now
+  ([theislab/annchain#28](https://github.com/theislab/annchain/pull/28)), on this engine's public API.
+
 ## [0.7.0] - 2026-12-18
 
 ### Changed

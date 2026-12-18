@@ -403,8 +403,9 @@ engine checks.
   steps.
 - `annchain list` (`installed_steps()`) shows what is installed. `get_step(name)` finds a step, loading the group if the
   step is not registered yet.
-- The CLI uses only the public API: `annchain bind` prints `Step.bind(params)`, and `annchain check` prints what each
-  step reads and writes, from `Chain.check()`.
+- The `annchain` command is in the annchain package, not the engine, so it uses only the engine's public API:
+  `annchain bind` prints `Step.bind(params)`, and `annchain check` prints what each step reads and writes, from
+  `Chain.check()`.
 
 ## 5. Types
 
