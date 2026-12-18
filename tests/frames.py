@@ -77,7 +77,8 @@ def read_frame(source: FramePaths, *, fields: list[tuple] | None = None):
 def add_ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
     """``num / den``, as column ``out``.
 
-    pandas division: a zero in ``den`` gives ``inf``, a missing value ``NaN``.
+    pandas division: a zero in ``den`` gives ``inf``, a missing value ``NaN``. Takes columns of any dtype pandas
+    divides, in memory; ``out`` is a new column of their result dtype.
 
     Parameters
     ----------
@@ -87,10 +88,6 @@ def add_ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
         The denominator column.
     out
         The column to add.
-
-    Notes
-    -----
-    Takes columns of any dtype pandas divides, in memory; ``out`` is a new column of their result dtype.
 
     Examples
     --------

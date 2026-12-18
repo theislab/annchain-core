@@ -1,35 +1,68 @@
-/* annchain.sphinxext: a step's contract, each kind of field in its own colour */
+/* annchain.sphinxext: the fields a step reads, writes and makes, each kind in its own colour */
 code.annchain-field {
-    --annchain-read: #1a7f37;
-    --annchain-write: #bc4c00;
-    --annchain-output: #0969da;
-    --annchain-target: #8250df;
-    border-radius: 0.35em;
-    padding: 0.05em 0.4em;
-    font-weight: 600;
-    color: var(--c);
-    background: color-mix(in srgb, var(--c) 14%, transparent);
+    --annchain-read: #0550ae;
+    --annchain-write: #953800;
+    --annchain-output: #8250df;
+    --annchain-mute: #57606a;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--c, inherit);
 }
 html[data-theme="dark"] code.annchain-field {
-    --annchain-read: #4ac26b;
-    --annchain-write: #f0883e;
-    --annchain-output: #58a6ff;
-    --annchain-target: #bc8cff;
+    --annchain-read: #79c0ff;
+    --annchain-write: #ffa657;
+    --annchain-output: #d2a8ff;
+    --annchain-mute: #8b949e;
 }
-code.annchain-read {
+code.annchain-read,
+code.annchain-write,
+code.annchain-output,
+code.annchain-param {
+    font-weight: 700;
+}
+code.annchain-read,
+code.annchain-read-index {
     --c: var(--annchain-read);
 }
-code.annchain-write {
+code.annchain-write,
+code.annchain-write-index {
     --c: var(--annchain-write);
 }
-code.annchain-output {
+code.annchain-output,
+code.annchain-output-index {
     --c: var(--annchain-output);
 }
-code.annchain-target {
-    --c: var(--annchain-target);
+/* an index into a parameter, ``[1]`` of ``out[1]``: its parameter's colour, lighter */
+code.annchain-param,
+code.annchain-param-index {
+    --c: var(--pst-color-text-base, #1f2328);
+}
+code.annchain-read-index,
+code.annchain-write-index,
+code.annchain-output-index,
+code.annchain-param-index {
+    color: color-mix(in srgb, var(--c) 65%, var(--annchain-mute));
+}
+/* the structure around a parameter: ``adata[``, ``A.varm[`` */
+code.annchain-acc {
+    --c: var(--annchain-mute);
 }
 
 /* a step's signature, under its name */
 .annchain-signature pre {
-    white-space: pre-wrap;
+    white-space: pre;
+}
+
+/* one step from the next */
+dl.annchain-step > dt {
+    font-size: 1.25rem;
+    margin-top: 2.5rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid var(--pst-color-border, #d0d7de);
+}
+@media (max-width: 40em) {
+    dl.annchain-step > dd {
+        margin-left: 0;
+    }
 }

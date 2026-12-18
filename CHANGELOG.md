@@ -12,8 +12,8 @@ and this project adheres to [Semantic Versioning][].
 
 ### Added
 
-- `annchain.sphinxext`: an `autostep` directive and an `annchain-step` role that document a step with its contract; see
-  "Documenting a step".
+- `annchain.sphinxext`: an `autostep` directive and an `annchain-step` role that document a step with the fields it
+  reads, writes and makes, as its body indexes them; see "Documenting a step".
 
 ### Changed
 
