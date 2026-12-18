@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
 ### Added
 
 - `annchain.sphinxext`: an `autostep` directive and an `annchain-step` role that document a step with the fields it
