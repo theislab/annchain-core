@@ -78,5 +78,5 @@ and formatting them for messages.
 
 ## AnnData
 
-AnnData’s type and steps are the [annchain-anndata](https://github.com/theislab/annchain-anndata) package, documented in
+AnnData’s type and steps are the [annchain](https://github.com/theislab/annchain) package, documented in
 its README.

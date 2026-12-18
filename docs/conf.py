@@ -11,7 +11,7 @@ from scverse_doc.config import DEFAULTS
 
 # NOTE: If you installed your project in editable mode, this might be stale.
 #       If this is the case, reinstall it to refresh the metadata
-info = metadata("annchain")
+info = metadata("annchain-core")
 project = info["Name"]
 author = info["Author"]
 copyright = f"{datetime.now():%Y}, {author}."

@@ -19,7 +19,7 @@ normative” and notes marked **Why** explain and give examples; they set no req
 this draft makes, Appendix B what is still open.
 
 annchain itself knows nothing about AnnData. AnnData appears here in examples; its type, fields, load and write
-are the `annchain-anndata` package’s, documented in its README.
+are the `annchain` package’s, documented in its README.
 
 ## 1. Overview (not normative)
 
@@ -448,7 +448,7 @@ The protocol does no I/O: loading and writing are steps.
 
 ### 5.3 Path types
 
-- A path type is a subclass of `InputPaths` registered with a handler, such as `annchain-anndata`'s `AnnDataPaths`.
+- A path type is a subclass of `InputPaths` registered with a handler, such as the `annchain` package's `AnnDataPaths`.
 - Its `fields(paths)` lists the fields the files hold, each element saying how the field is stored, from metadata
   only. It raises on files that cannot be read as one value: for AnnData, a store of another shape than its base, or a
   field in two stores.

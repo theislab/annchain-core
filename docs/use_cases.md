@@ -143,7 +143,7 @@ the same order. The z-score and whitening statistics are in `uns` under their ke
 predictions back.
 
 - Exists: all of it.
-- Needs: inverse transforms, from the package whose steps fitted them (annchain-anndata).
+- Needs: inverse transforms, from the package whose steps fitted them (`annchain`).
 
 ## 4. A two-pass groupby at scale
 

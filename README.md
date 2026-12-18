@@ -1,11 +1,11 @@
-# annchain
+# annchain-core
 
 ⚠️Warning: no stable api yet. Design is under process.
 
 [![Tests][badge-tests]][tests]
 [![Documentation][badge-docs]][documentation]
 
-[badge-tests]: https://img.shields.io/github/actions/workflow/status/theislab/annchain/test.yaml?branch=main
+[badge-tests]: https://img.shields.io/github/actions/workflow/status/theislab/annchain-core/test.yaml?branch=main
 [badge-docs]: https://app.readthedocs.org/projects/annchain/badge/
 
 Chained steps that declare the fields they read and write, checked as a whole before anything runs.
@@ -19,7 +19,7 @@ Chained steps that declare the fields they read and write, checked as a whole be
   by an input or an earlier step, nothing overwritten, and no unknown or invalid parameter.
 - The same step runs in Python (in memory, like scanpy), from the `annchain` command, or as a workflow task.
 
-Types and steps are registered by plugins: `annchain-anndata` makes AnnData a type whose fields are named by JSON lists
+Types and steps are registered by plugins: [annchain][], the package most people install, makes AnnData a type whose fields are named by JSON lists
 (`[obsm, pca]`, `[layers, null]` for X), with its load, write, select, sort, concat and analysis steps. `anndata:load`
 reads a **base**, any AnnData file, together with the **stores** `anndata:write` wrote for it. `anndata:write` writes a
 new store: every field of its input, or only those its `fields` lists.
@@ -43,11 +43,11 @@ in particular, the [API documentation][].
 ## Installation
 
 ```bash
-pip install annchain
+pip install "annchain[scanpy]"
 ```
 
-AnnData support (its type, load and write, and steps such as `anndata:add_pca`) is the `annchain-anndata` package:
-`pip install "annchain-anndata[scanpy]"` installs annchain with it.
+installs this engine, `annchain-core`, with AnnData support: its type, load and write, and steps such as
+`anndata:add_pca`. `pip install annchain-core` installs the engine alone.
 
 For more details, see the [installation][] section in the docs.
 
@@ -64,11 +64,12 @@ If you found a bug, please use the [issue tracker][].
 
 > t.b.a
 
-[quickstart]: https://github.com/theislab/annchain/blob/main/docs/quickstart.md
-[specification]: https://github.com/theislab/annchain/blob/main/docs/spec.md
+[annchain]: https://github.com/theislab/annchain
+[quickstart]: https://github.com/theislab/annchain-core/blob/main/docs/quickstart.md
+[specification]: https://github.com/theislab/annchain-core/blob/main/docs/spec.md
 [scverse discourse]: https://discourse.scverse.org/
-[issue tracker]: https://github.com/theislab/annchain/issues
-[tests]: https://github.com/theislab/annchain/actions/workflows/test.yaml
+[issue tracker]: https://github.com/theislab/annchain-core/issues
+[tests]: https://github.com/theislab/annchain-core/actions/workflows/test.yaml
 [documentation]: https://annchain.readthedocs.io
 [installation]: https://annchain.readthedocs.io/page/installation.html
 [changelog]: https://annchain.readthedocs.io/page/changelog.html
