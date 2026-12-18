@@ -45,9 +45,11 @@ test = [
   "pandas",
   "pytest",
   "scipy",
+  "sphinx",
   "zarr",
 ]
 doc = [
+  "anndata",                     # the worked example's steps, rendered in the docs
   "ipykernel",
   "ipython",
   "pandas",
@@ -55,6 +57,7 @@ doc = [
   "scverse-misc[sphinx]>=0.1.8",
   "sphinx-autodoc-typehints",
   "sphinxcontrib-bibtex>=1",
+  "zarr",
 ]
 typecheck = [
   "mypy",
@@ -68,7 +71,6 @@ version.source = "vcs"
 build.targets.sdist.exclude = [ "/docs", "/tests" ]
 envs.default.installer = "uv"
 envs.default.dependency-groups = [ "dev" ]
-envs.docs.extra-dependencies = [ "annchain-anndata" ]
 envs.docs.scripts.build = "sphinx-build -M html docs docs/_build -W {args}"
 envs.docs.scripts.clean = "git clean -fdX -- {args:docs}"
 envs.docs.scripts.open = "python -m webbrowser -t docs/_build/html/index.html"

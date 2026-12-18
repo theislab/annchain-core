@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Added
+
+- `annchain.sphinxext`: an `autostep` directive and an `annchain-step` role that document a step with the fields it
+  reads, writes and makes, as its body indexes them; see "Documenting a step".
+
+### Changed
+
+- Specification §4.9: a step documents the representations it takes or refuses and the dtypes it writes, not its
+  cost.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

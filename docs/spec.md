@@ -352,7 +352,8 @@ What a step is given is shared where that is safe and copied where it is not; th
 - Conversion, rechunking included, belongs to a step. A step MAY convert its own input, or a plan MAY use a separate
   step, such as `anndata:add_materialized`, to read a lazy or backed field into memory once for several readers. See
   [checks](checks.md).
-- A step that converts SHOULD document the cost, such as loading a whole field or changing its sparse layout.
+- A step SHOULD document the representations it takes or refuses and the dtypes it writes, and SHOULD NOT document its
+  cost, such as loading a whole field or changing its sparse layout: that goes stale as the code changes.
 
 ### 4.10 What a step guarantees
 

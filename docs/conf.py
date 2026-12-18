@@ -2,8 +2,10 @@
 # `scverse_doc` sets the theme and shared defaults, see https://scverse-doc.readthedocs.io
 # For the full list of options, see https://www.sphinx-doc.org/page/usage/configuration.html
 
+import sys
 from datetime import datetime
 from importlib.metadata import metadata
+from pathlib import Path
 
 from scverse_doc.config import DEFAULTS
 
@@ -23,7 +25,11 @@ extensions = [
     "sphinxcontrib.bibtex",
     "sphinx_autodoc_typehints",
     "IPython.sphinxext.ipython_console_highlighting",
+    "annchain.sphinxext",
 ]
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "tests"))
+import frames  # noqa: E402, F401  # registers example:* for documenting_steps
 
 myst_enable_extensions = [*DEFAULTS.myst_enable_extensions, "substitution"]
 myst_substitutions = {
