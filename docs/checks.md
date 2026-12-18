@@ -157,7 +157,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mysteps"
 version = "0.1.0"
-dependencies = ["annchain", "annchain-anndata"]
+dependencies = ["annchain"]
 
 [project.entry-points."annchain.steps"]
 mysteps = "mysteps"
