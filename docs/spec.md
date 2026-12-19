@@ -3,34 +3,31 @@
 Version 0.9, draft, December 2026.
 
 This specification defines how `annchain-core` checks and runs plans and what it requires of steps and field
-handlers. The [annchain package](https://github.com/theislab/annchain) supplies the AnnData types and steps
-used in the examples.
+handlers.
 
 MUST, MUST NOT, SHOULD, SHOULD NOT and MAY have their RFC 2119 meanings. The overview, examples and notes
 marked **Why** are informative.
 
 ## 1. Overview
 
-A plan that loads two fields of an AnnData, fits a PCA, and writes the result to a new zarr store:
+The [DataFrame example](new_type.md) registers columns as fields. This plan reads two columns,
+computes their ratio and writes just the result.
 
 ```yaml
-inputs: {cells: cells.zarr}
+inputs: {counts: counts.zarr}
 steps:
-  - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null], [var, shared]], lazy: [[layers, null]]}
-  - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_var: [var, shared], out: [obsm, pca]}
-  - {step: "anndata:write", inputs: {adata: adata}, target: pca.zarr, fields: [[obsm, pca], [varm, pca], [uns, pca]]}
+  - {step: "example:read_frame", inputs: {source: counts}, fields: [[hits], [total]]}
+  - {step: "example:add_ratio", inputs: {frame: frame}, num: [hits], den: [total], out: [ratio]}
+  - {step: "example:write_frame", inputs: {frame: frame}, target: ratio.zarr, fields: [[ratio]]}
 ```
 
-- The plan has one input, `cells`, a path.
-- `anndata:load` is a load step. It reads two **fields** of `cells` into a new **object**, `adata`: X (written
-  `[layers, null]`), lazily as a dask array, and the `var` column `shared`.
-- `anndata:add_pca` reads X and `[var, shared]` of `adata`, and adds `[obsm, pca]`, `[varm, pca]` and `[uns, pca]` to
-  it.
-- `anndata:write` is a write step. It writes three of those fields to `pca.zarr`, the plan's **target**.
+- `example:read_frame` loads `hits` and `total` from `counts.zarr` into a DataFrame named `frame`.
+- `example:add_ratio` returns the new column. The engine adds it to `frame` as `ratio`.
+- `example:write_frame` writes `ratio` to the target `ratio.zarr`.
 
-Before anything runs, the planner checks the plan as a whole: `cells.zarr` exists and holds both fields, every field a
-step reads is there when it runs, nothing a step adds exists already, `pca.zarr` does not exist, and every parameter is
-known. A later plan can load `[cells.zarr, pca.zarr]` as one AnnData; plans linked this way form a **chain**.
+Before running, the planner checks that the source has both columns, that the steps can read the fields
+they need and that the target is available. In a chain, a later plan can declare a read of `ratio`
+before the first plan creates the file (§3.8).
 
 What annchain guarantees, in short:
 
@@ -48,10 +45,10 @@ Each term is defined here once; the section in brackets holds its rules.
 
 **Data**
 
-- **Type**: the Python class a step's data input or new output is annotated with, such as `ad.AnnData` (§5).
-- **Field**: a named part of a value of a type. The engine holds it as a non-empty tuple path such as `("obsm", "pca")`
-  (§4.2); a step gets it as the type's field object (§4.4). A plan writes it in the type's notation, for AnnData a JSON
-  list such as `[obsm, pca]` (§5.2). **Element**: the value at a field.
+- **Type**: the Python class declared for a step input or new output, such as `pandas.DataFrame` (§5).
+- **Field**: a named part of an object. The plan uses the type’s notation (§5.2), the engine uses a non-empty
+  tuple path (§4.2) and the step receives the type’s field object (§4.4). In the DataFrame example, `[hits]`
+  in YAML becomes `("hits",)` in Python. The **element** at that field is the column itself.
 - **Fielded type**: a type registered with a field handler, so it has fields. **Opaque type**: any other class; a step
   gets its values whole (§5.1).
 - **Field handler**: the object that parses, lists and selects the fields of a fielded type (§5.2).
@@ -126,7 +123,7 @@ returned by the load can differ from the one written (§4.9).
 
 - `Plan.run()` always returns a dict, including for a single step or a single result. Without `returns` it returns `{}`.
 - `returns` maps object names to the fields to keep, in result order. A name can refer to an input or a new output
-  after renaming. For example, `returns: {cells: [[obs, split], [obsm, pca]], model: null}`.
+  after renaming. For example, `returns: {frame: [[ratio]]}` keeps only the ratio column.
 - `null` (`None` in Python) keeps the whole final value. Paths and opaque values take only `null`. A list keeps
   just the selected fields, including fields under a prefix (§5.2). Both forms return a separate container for
   a caller's writable fielded input, even when every field is selected. Storage can be shared. Copy shared data
@@ -160,7 +157,7 @@ returned by the load can differ from the one written (§4.9).
   - A load of that path sees the fields the target's write step reads. A read of anything else MUST be refused.
   - Where the write step reads an object whose fields under a prefix are known only once it runs (an object loaded
     from plain `InputPaths`, or a new output declared as a fielded class alone), a read under that prefix passes and
-    is checked when the later plan runs. A write of `[obsm]` of such an object lets a later load read `[obsm, pca]`.
+    is checked when the later plan runs.
   - A path an earlier plan overwrites is taken to hold what that plan writes, not what it holds now.
   - A load of several paths, some existing and some written by an earlier plan, sees both: the pending fields as
     above, and what the path type's handler lists for the paths that exist.
@@ -183,19 +180,14 @@ For anyone who writes a step.
 ### 4.1 Declaring a step
 
 ```python
-import anndata as ad
+import pandas as pd
 
 from annchain_core import step
 
 
-@step(
-    "example:add_pca",
-    reads={"adata": ["use", "mask_obs"]},
-    writes={"adata": ["out", ["varm", "{out[1]}"]]},
-)
-def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mask_obs: tuple | None = None):
-    """PCA of ``use`` fitted on the ``mask_obs`` rows: the projection into ``out``, the loadings into ``varm``."""
-    ...  # the code that runs (§4.8)
+@step("example:add_ratio", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
+def add_ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
+    return {"out": frame[num[0]] / frame[den[0]]}
 ```
 
 - A step is a function declared with `@step`. Its body is the code that runs; there is no other.
@@ -206,7 +198,7 @@ def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mas
   **target**, a path the step writes. A step MAY have several; `None` writes nothing.
 - `step`, `inputs` and `outputs` are reserved, since a plan step uses them: a step with a parameter or data
   input of these names MUST be refused.
-- Step names MUST be namespaced (`anndata:add_pca`).
+- Step names MUST be namespaced (`example:add_ratio`).
 - A step's name SHOULD say what kind of step it is: `add_*` only adds fields; a plain verb (`select`, `concat`, `load`,
   `write`) makes a new object or moves data in or out.
 
@@ -214,8 +206,8 @@ def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mas
 
 - A field is a non-empty tuple. There is no field for the whole value: `[]` as a field MUST be refused, and "every
   field" is `None` (§4.4) or `reads_all` (§4.3).
-- A prefix holds every field under it: reading `("obsm",)` reads every `obsm` field, and MUST be refused when there is
-  none.
+- A prefix selects every field whose path begins with it. A read MUST be refused if no field matches.
+  The DataFrame example uses one-part paths, so each read by path selects one column.
 - A field a step declares it writes or outputs may be a prefix: the planner lets a later read under it pass, and the
   run checks it.
 - `FieldHandler` and `SameFieldsAs` are in `annchain_core.fields`.
@@ -227,7 +219,8 @@ def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mas
   must still be there.
 - Each entry of such a list is one of:
   - a parameter name, which makes that parameter a field parameter (§4.4);
-  - a template list, formatted with the bound parameters, such as `["varm", "{out[1]}"]`.
+  - a template list formatted with the bound parameters. For example, `["{out[0]}_count"]` gives `[ratio_count]`
+    when `out` is `[ratio]`.
 - Any other entry, a callable or a name that is no parameter included, MUST be refused when the step is declared:
   every field a step touches follows from a field parameter or a template. Naming an opaque input in `reads` or
   `writes` MUST be refused.
@@ -240,7 +233,7 @@ def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mas
   either with `| None`, or `list[...]` of them. A type whose fields are tuple paths has no field classes; its field
   parameters are annotated `tuple`, `list[tuple]` or not at all.
 - A parameter annotated with a fielded input's field classes is a field parameter, whether or not `reads` or `writes`
-  names it, such as a load's `lazy`; so is one annotated `list[tuple]`. When the step's fielded inputs are of several
+  names it. So is one annotated `list[tuple]`. When the step's fielded inputs are of several
   types whose classes both fit, the step MUST name it in `reads` or `writes` instead.
 - A field parameter annotated `list[...]` or `tuple[...]` holds several fields and arrives as a tuple of them. Any
   other, bare `list` and unannotated included, holds one field.
@@ -252,8 +245,8 @@ def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mas
 
 ### 4.5 New outputs
 
-Declare a new object on the step with `@step(..., outputs={"model": Model})`. A plan step can rename it
-with `outputs={"model": "fitted"}`. The plan exposes it to the caller with `returns={"fitted": None}`.
+The load in §1 declares `outputs={"frame": (pd.DataFrame, SameFieldsAs("source"))}`. A plan step can
+rename that output with `outputs={"frame": "counts_frame"}`. Later steps and `returns` use the new name.
 
 - Each entry in the step's `outputs` is one of:
   - a class. A fielded class alone has its fields known once the step runs, and they are not checked;
@@ -277,11 +270,11 @@ with `outputs={"model": "fitted"}`. The plan exposes it to the caller with `retu
 ### 4.7 Collections
 
 - A data input annotated `dict[str, T]` is a collection: it takes several objects of type `T`, its members.
-- A plan binds it to `{member: object}`, such as `inputs: {parts: {plate1: p1, plate2: p2}}`.
+- A plan binds it to `{member: object}`, such as `inputs: {parts: {a: first_frame, b: second_frame}}`.
   The step gets a dict mapping each member name to its value.
-- A field declared on a collection, such as `[obsm, pca]`, is that field of every member, and a write adds it to every
+- A field declared on a collection, such as `[hits]`, is that field of every member, and a write adds it to every
   member. A single member cannot be addressed.
-- An error about a field names the member: `parts[plate1]`.
+- An error about a field names the member: `parts[a]`.
 - Nothing is registered for a collection; there is no list form.
 
 ### 4.8 How a step is called
@@ -292,11 +285,11 @@ bound parameters by name. It fills in defaults, parses field parameters (§4.4) 
 as an `OutputPath`.
 
 - For a fielded object, the handler supplies a new container holding only the declared reads (§5.2).
-  An AnnData selection also keeps the observation and variable names. Path types follow §5.3.
+  Path types follow §5.3.
 - An opaque input is the value itself.
 
-The declaration fixes the return shape for every call. For example, with `writes={"adata": ["out"]}` and
-`outputs={"model": Model}`, return `({"out": values}, model)`, or `({}, model)` when `out=None`.
+The declaration fixes the return shape for every call. In §1, `read_frame` returns a DataFrame,
+`add_ratio` returns a dict of writes and `write_frame` returns `None`.
 
   | Declared on the step | Implementation returns                                  |
   | -------------------- | ------------------------------------------------------- |
@@ -305,12 +298,14 @@ The declaration fixes the return shape for every call. For example, with `writes
   | Only `outputs`       | The single object, or a dict by output name for several |
   | Both                 | `(writes, outputs)` using the same forms as above       |
 
+- A step declaring both `writes={"frame": ["out"]}` and `outputs={"summary": float}` returns
+  `({"out": column}, summary)`. If `out` is optional and set to `None`, it still returns `({}, summary)`.
 - For one written input, return `{key: value}`. For a collection, wrap these fields by member name.
   For several written inputs, wrap each result by input name. Include every written input and member,
   using `{}` for fields when a parameter selects none. For example,
-  `{"cells": {"out": values}, "parts": {"a": {}, "b": {}}}`.
+  `{"frame": {"out": column}, "parts": {"a": {}, "b": {}}}`.
 - A string matching a write parameter for that input names the single field it selects. Otherwise the handler
-  parses the key as a field, such as `("varm", "pca")`. For a list parameter, return each field by path.
+  parses the key as a field, such as `("ratio",)`. For a list parameter, return each field by path.
   A field under a declared prefix counts. Return each path only once.
 
 The step borrows every selected field, even on a whole-object read. A handler MAY share or copy data (§5.2).
@@ -318,35 +313,29 @@ Neither choice gives the step permission to modify it.
 
 ### 4.9 Representations and conversions
 
-- How an element is held (a NumPy array, a SciPy sparse matrix, a dask array, a backed handle on disk) is not part of
-  its type or field, and annchain does not track it: the planner checks fields and parameters only.
-- The engine itself converts no value and changes no chunking: a step gets each field as the type's handler selects
-  it, a dask array or a backed handle included. The handler's `select` and `put` are the type's code and MAY convert
-  an element on the way, as a copy or in another form (§5.2).
-- A step that takes only some representations checks them at the start of its body and raises before it computes
-  anything. A step that checks nothing takes its inputs in whatever form they have.
-- A step that accepts several representations of a field MUST give the same result for each, within its documented
-  tolerance.
-- Conversion, rechunking included, belongs to a step. A step MAY convert its own input, or a plan MAY use a separate
-  step, such as `anndata:add_materialized`, to read a lazy or backed field into memory once for several readers. See
-  [checks](checks.md).
-- A step SHOULD document the representations it takes or refuses and the dtypes it writes, and SHOULD NOT document its
-  cost, such as loading a whole field or changing its sparse layout: that goes stale as the code changes.
+- A field can hold data in memory, a deferred computation or a handle to external storage. The planner
+  does not track this representation as part of the type or field.
+- The engine passes values through without converting or rechunking them. A handler MAY convert an element
+  when selecting or adding a field (§5.2). A step MAY convert data itself or use the result of a separate
+  conversion step.
+- A step that accepts only some representations checks its inputs before computing and raises on any
+  unsupported representation. A step that checks nothing accepts all representations.
+- A step that accepts several representations MUST give the same result for each, within its documented tolerance.
+- A step SHOULD document which representations it accepts and the dtypes it writes. It SHOULD NOT promise
+  a particular conversion cost.
 
 ### 4.10 What a step guarantees
 
 1. A step MUST return exactly its declared writes and new outputs. Each new output MUST have its declared type
    and fields. The step MUST NOT add fields to an input itself.
-2. A step MUST NOT remove or replace an input element. For AnnData this also means preserving observation and
-   variable names.
-3. A step MUST NOT modify borrowed data in place, including nested objects and sparse matrix structure. It MAY
-   modify its own private working data. For example, copy a sparse matrix before sorting its indices.
+2. A step MUST NOT remove or replace an input element or change the input’s structure or metadata.
+3. A step MUST NOT modify borrowed data in place, including nested objects. It MAY modify private working data.
 4. A step MUST read only its inputs and parameters and write only its targets. It MUST NOT retain input references
    outside its returned results. Results MAY share storage or deferred computations with inputs. The same rules
-   apply when deferred work runs, including to blocks received by a Dask task.
+   apply to inputs received by deferred computations.
 
-Even an intermediate field is borrowed at its last use. If a step returns X as a new layer, that layer may still
-share the caller’s storage after the engine drops X.
+Even an intermediate field is borrowed at its last use. Returning a column under a new name can leave both
+columns sharing storage. Dropping the original field does not give a later step permission to modify the data.
 
 See §6.2 for the checks the engine can enforce.
 
@@ -389,14 +378,12 @@ For anyone who adds a type, usually in a plugin.
 
 ### 5.1 Registering a type
 
-- A type is what kind of object a data input is, by its Python class (`ad.AnnData`), named in the step's annotation. A
-  step's declaration is written in types and fields.
-- A type is registered with `register_type(cls, name=..., handler=...)`.
-- `name` MUST be namespaced (`anndata:anndata`). A class MUST NOT be registered under two names, nor a name for two
-  classes.
+- Register a type with `register_type(cls, name=..., handler=...)`. The example registers `pd.DataFrame`
+  as `example:frame` with a handler for columns.
+- A name MUST be namespaced. A class MUST NOT be registered under two names, nor a name for two classes.
 - A subclass of a registered class is of that type.
 - A class registered without `handler`, or not registered at all, is opaque: it has no fields, and a step gets the
-  value whole. `pandas.DataFrame`, for example, is opaque unless a package registers it with a handler.
+  value whole.
 - When an annotation is not registered, the `annchain.types` entry points are loaded once, so a package can register
   its types on import.
 
@@ -430,14 +417,11 @@ The protocol does no I/O: loading and writing are steps.
 
 ### 5.3 Path types
 
-- A path type is a subclass of `InputPaths` registered with a handler, such as the `annchain` package's `AnnDataPaths`.
-- Its `fields(paths)` lists the fields the files hold, each element saying how the field is stored, from metadata
-  only. It raises on files that cannot be read as one value: for AnnData, a store of another shape than its base, or a
-  field in two stores.
-- Its `select(paths, fields)` returns the paths, and raises on a read the files cannot give: for AnnData, a whole
-  AnnData with `.raw`.
-- Its handler is read-only, with no `put`.
-- An input annotated with a path type takes plain `InputPaths`, as a plan file gives them, as that type.
+- A path type is a subclass of `InputPaths` registered with a read-only handler. The engine converts plain
+  `InputPaths` to the path type declared by the step.
+- `fields(paths)` lists fields and their storage information from metadata alone. It raises if the paths
+  cannot be read as one value. In §1 the handler for `FramePaths` lists the columns of `counts.zarr`.
+- `select(paths, fields)` returns the paths and raises if the requested read is unsupported.
 
 ### 5.4 Representations
 
@@ -463,8 +447,8 @@ The planner MUST refuse a plan in which, at least:
 1. an input path does not exist and no earlier plan writes it; a path inside an earlier target counts as not
    existing;
 2. a parameter is unknown or missing, or fails the step's `validate_params`, or a path type's handler raises;
-3. a step input is unbound, bound to no object, or bound to an object of another type (such as a path bound to an
-   AnnData input);
+3. a step input is unbound, names no object or has the wrong type (for example, passing the path `counts`
+   directly to `add_ratio` instead of the loaded `frame`).
 4. one object is bound to two inputs of a step, or one in-memory value of a fielded type is given as two plan inputs;
 5. a step reads a field no input or earlier step provides (a load reading a field the files lack included);
 6. a step writes a field that exists;
