@@ -364,6 +364,9 @@ A step:
    outside its returned results. Results MAY share storage or deferred computations with inputs. The same rules
    apply when deferred work runs, including to blocks received by a Dask task.
 
+Even an intermediate field is borrowed at its last use. If a step returns X as a new layer, that layer may still
+share the caller’s storage after the engine drops X.
+
 For example, call an in-place Scanpy function on private working data. §6.2 describes enforcement.
 
 ### 4.11 Load and write steps
