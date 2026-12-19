@@ -260,7 +260,7 @@ class BoundStepJSON(TypedDict):
     reads: dict[str, list[list[Any]] | None]
     """Input -> the fields it reads, as JSON lists; ``None``: the whole input."""
     writes: dict[str, list[list[Any]]]
-    """Input -> the fields it writes in place, as JSON lists."""
+    """Input -> the fields it returns to add, as JSON lists."""
     outputs: dict[str, BoundOutputJSON]
     """New output -> its type and fields."""
 

@@ -10,10 +10,10 @@ from typing import Any
 
 import yaml
 
-from annchain_core._planner import Keep, PlanError, _exists, checked, checked_chain, keep_after
+from annchain_core._planner import Keep, PlanError, Returns, _exists, checked, checked_chain, keep_after
 from annchain_core._run import call
 from annchain_core._step import BoundStepJSON, Step, _path, _plain, bind
-from annchain_core._types import InputPaths, OutputPath, parse_path, type_of
+from annchain_core._types import InputPaths, OutputPath, type_of
 from annchain_core.fields.utils import fields_not_provided, format_field
 
 
@@ -154,19 +154,20 @@ class Plan:
 
         Returns what each step does, as :meth:`Step.bind` gives it.
         """
-        return [b.to_json() for b in checked(self)]
+        return [b.to_json() for b in checked(self)[0]]
 
     def run(self) -> dict[str, Any]:
         """Check, then run every step in memory, each write step writing its target.
 
         Return a dict of the requested objects in order, or ``{}`` without ``returns``. Use ``None`` to keep
-        all fields. Writes belong to this run. Inputs remain unchanged, though results may share their storage.
+        all fields. Writes stay local to this run. Steps must treat inputs as borrowed. Results can share storage.
         """
-        bound_steps = checked(self)
-        keep = keep_after(self, bound_steps)
+        bound_steps, returns = checked(self)
+        initial, keep = keep_after(self, bound_steps, returns)
         state = dict(self.inputs)
-        self._retain(state, keep[0], initial=True)
-        for s, bound, after in zip(self.steps, bound_steps, keep[1:], strict=True):
+        borrowed = {id(value) for value in self.inputs.values()}
+        _retain(state, initial, returns, borrowed)
+        for s, bound, after in zip(self.steps, bound_steps, keep, strict=True):
             on_disk = {k: p for k, p in bound.targets.items() if _exists(p)}
             if existing := [str(p) for k, p in on_disk.items() if k not in bound.overwrite_targets]:
                 raise FileExistsError(f"{bound.name}: {existing[0]} exists; targets are written once")
@@ -186,38 +187,48 @@ class Plan:
             del values
             if missing := [str(p) for p in bound.targets.values() if not _exists(p)]:
                 raise ValueError(f"{bound.name}: nothing was written to {missing}")
-            self._retain(state, after)
-        return {name: state[name] for name in self.returns}
-
-    def _retain(self, state: dict[str, Any], keep: dict[str, Keep], *, initial: bool = False) -> None:
-        """Keep fields needed by later steps or returns. Copy a caller's container before adding fields."""
-        for name, future in keep.items():
-            if future is None:
-                del state[name]
-                continue
-            reads, writes = future
+            _retain(state, after, returns, borrowed)
+        # Read-only caller inputs need a separate container only if returned.
+        for name, fields in returns.items():
             value = state[name]
-            handler = type_of(type(value)).handler
-            if handler is None or isinstance(value, InputPaths):
-                continue
-            private = initial and bool(writes)
-            result = self.returns.get(name, ())
-            if result is None or () in reads:
-                if private:
-                    state[name] = handler.select(value, None)
-                if not result or writes:
-                    continue
+            if id(value) in borrowed and not isinstance(value, InputPaths):
+                if handler := type_of(type(value)).handler:
+                    state[name] = getattr(handler, "project", handler.select)(value, fields)
+        return {name: state[name] for name in returns}
+
+
+def _retain(state: dict[str, Any], keep: Keep, returns: Returns, borrowed: set[int]) -> None:
+    """Drop finished fields and isolate caller containers before writes, even under a new output name."""
+    for name, future in keep.items():
+        if future is None:
+            del state[name]
+            continue
+        reads, writes = future
+        value = state[name]
+        handler = type_of(type(value)).handler
+        if handler is None or isinstance(value, InputPaths):
+            continue
+        caller_input = id(value) in borrowed
+        wanted = returns.get(name)
+        # Check the return as soon as it is final, even before a later whole-object read.
+        have = handler.fields(value) if wanted and not writes else None
+        if have is not None and wanted and (missing := fields_not_provided(wanted, have)):
+            raise ValueError(f"returns {list(map(format_field, missing))} of {name!r}, which it does not hold")
+        if caller_input and not writes:
+            continue
+        project = getattr(handler, "project", handler.select)
+        if () in reads:
+            if caller_input:
+                state[name] = project(value, None)
+            continue
+        if have is None:
             have = handler.fields(value)
-            returned = tuple(parse_path(handler, f) for f in result or ())
-            # Check the final result before any later step writes a target.
-            if returned and not writes and (missing := fields_not_provided(returned, have)):
-                raise ValueError(f"returns {list(map(format_field, missing))} of {name!r}, which it does not hold")
-            # Preserve both sides of a possible overwrite until the writer checks it.
-            prefixes = reads.union(returned, writes)
-            parents = {w[:i] for w in writes for i in range(1, len(w))}
-            fields = [f for f in have if f in parents or any(f[:i] in prefixes for i in range(len(f) + 1))]
-            if private or len(fields) < len(have):
-                state[name] = handler.select(value, fields)
+        # Preserve both sides of a possible overwrite until the writer checks it.
+        prefixes = reads | writes
+        parents = {w[:i] for w in writes for i in range(1, len(w))}
+        fields = [f for f in have if f in parents or any(f[:i] in prefixes for i in range(1, len(f) + 1))]
+        if caller_input or len(fields) < len(have):
+            state[name] = project(value, fields)
 
 
 def _read_yaml(path: str | Path) -> dict:

@@ -59,7 +59,44 @@ def test_a_step_that_writes_and_makes_outputs_returns_both(bag):
 
     with pytest.raises(TypeError, match=r"writes fields and makes new outputs; it returns \(writes, outputs\)"):
         run_bag(fit_only, bag)
-    assert ("fit2",) not in bag
+
+
+def test_an_optional_write_keeps_the_same_return_shape(bag):
+    @step("tests:maybe_fit", writes={"bag": ["out"]}, outputs={"model": int})
+    def maybe_fit(bag: Bag, *, out: tuple | None = None):
+        return ({} if out is None else {"out": np.ones(1)}), 7
+
+    result = run_bag(maybe_fit, bag)
+    assert result["model"] == 7 and result["bag"].keys() == bag.keys()
+    assert ("fit",) in run_bag(maybe_fit, bag, out=["fit"])["bag"]
+
+
+def test_list_writes_are_returned_by_path(bag):
+    @step("tests:write_many", writes={"bag": ["outs"]})
+    def write_many(bag: Bag, *, outs: list[tuple]):
+        return {path: np.ones(1) for path in outs}
+
+    assert run_bag(write_many, bag, outs=[])["bag"].keys() == bag.keys()
+    assert ("b",) in run_bag(write_many, bag, outs=[["b"]])["bag"]
+
+
+@step("tests:bad_write", writes={"bag": ["out", "outs"]})
+def bad_write(bag: Bag, *, keys, outs: list[tuple], out: tuple | None = None):
+    return {tuple(k) if isinstance(k, list) else k: np.ones(1) for k in keys}
+
+
+@pytest.mark.parametrize(
+    ("params", "keys", "message"),
+    [
+        ({}, ["out"], "out is None"),
+        ({"outs": [["b"]]}, ["outs"], "outs is a list parameter"),
+        ({"out": ["b"]}, ["out", ["b"]], "twice"),
+        ({"out": ["b"]}, ["bad"], "bad_write.*invalid returned field"),
+    ],
+)
+def test_returned_fields_must_name_one_path_once(bag, params, keys, message):
+    with pytest.raises(ValueError, match=message):
+        run_bag(bad_write, bag, keys=keys, **({"outs": []} | params))
 
 
 def _unannotated(bag): ...
@@ -188,7 +225,6 @@ def test_what_a_step_does_is_checked(bag, declared, body, message, request):
 
     with pytest.raises((ValueError, TypeError), match=message):
         run_bag(misbehave, bag)
-    assert set(bag) == {("a",), ("m", "x")}
 
 
 def test_declaration_resolves_parameters_and_templates():

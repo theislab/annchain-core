@@ -47,8 +47,8 @@ known. A later plan can load `[cells.zarr, pca.zarr]` as one AnnData; plans link
 What annchain guarantees, in short:
 
 1. A plan, or a chain, is checked as a whole before anything runs, from declarations and file metadata (§6).
-2. A step is given only the fields it declares it reads, its arrays read-only where they can be (§4.8).
-3. A step adds only the fields it declares; the engine checks this after each call (§4.10, §6.2).
+2. A step borrows only the fields it declares it reads (§4.8). It MUST NOT modify them (§4.10).
+3. A step returns its declared writes. The engine checks and applies them (§6.2).
 4. Files enter through loads and leave through writes (§3.3). In memory, a plan leaves its inputs unchanged and
    exposes results through `returns` (§3.5–3.6).
 5. The engine itself converts no data: conversion is done by steps, and by the type's handler where it selects or puts
@@ -148,18 +148,20 @@ For anyone who writes a plan, in YAML, on the command line or in Python.
 - `returns` maps object names to the fields to keep, in result order. A name can refer to an input or a new output
   after renaming. For example, `returns: {cells: [[obs, split], [obsm, pca]], model: null}`.
 - `null` (`None` in Python) keeps the whole final value. Paths and opaque values take only `null`. A list keeps
-  just the selected fields, including fields under a prefix (§5.2). Neither form promises object identity or
-  independent storage. Copy shared data before modifying it.
+  just the selected fields, including fields under a prefix (§5.2). Both forms return a separate container for
+  a caller's writable fielded input, even when every field is selected. Storage can be shared. Copy shared data
+  before modifying it.
 - A chain checks each plan's `returns` and discards its in-memory results.
 
 ### 3.6 Execution state and memory
 
-- Writes belong to the run. The caller's objects MUST stay unchanged, even on failure. Files already written
-  are not rolled back.
-- After each step the engine keeps only fields needed by later steps or `returns`. A prefix keeps every field
-  under it. A whole-object read or return keeps every field. Runtime overwrite checks still apply (§6.2).
-- Drop an object after its last use. Otherwise, rebuild it only when there are fields to drop. Shared arrays and
-  lazy computations can keep data alive after a field is dropped.
+- Writes belong to the run. Before adding fields to a caller's object, the engine MUST make a private container,
+  even if a step returned that object under a new name. The caller's fields stay unchanged on success and failure.
+  Files already written are not rolled back.
+- After each step, drop finished objects from the run. Keep fields needed by later steps, overwrite checks or
+  `returns`. A prefix keeps its descendants. A whole-object read or return keeps every field.
+- Rebuild a private container only when dropping fields. Inputs that receive no writes can be left intact until
+  a result is requested. Other references and lazy computations may keep the underlying data alive.
 
 ### 3.7 Plan files
 
@@ -283,7 +285,10 @@ def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mas
 
 ### 4.5 New outputs
 
-- `outputs` declares a step's new outputs, by name. Each is one of:
+Declare a new object on the step with `@step(..., outputs={"model": Model})`. A plan step can rename it
+with `outputs={"model": "fitted"}`. The plan exposes it to the caller with `returns={"fitted": None}`.
+
+- Each entry in the step's `outputs` is one of:
   - a class. A fielded class alone has its fields known once the step runs, and they are not checked;
   - `(class, fields)`: a fielded class with exactly those fields, given as in `reads`;
   - `SameFieldsAs(input)`: a new object of the input's class with exactly the fields the step reads of that input;
@@ -322,16 +327,27 @@ defaults filled in, field parameters parsed to fields (a field parameter holding
 - A fielded input is a new value holding only the input's declared reads. An AnnData input holds the input's obs and
   var names and exactly those fields. The step MUST NOT add fields to it: it returns them.
 - An opaque input is the value itself.
-- Declared writes are returned, and the engine adds them (§6.2). A step that writes to one input returns
-  `{key: value}`; one that writes to several, `{input: {key: value}}`; for an input of several objects,
-  `{member: {key: value}}`. A key is a write parameter's name (`"out"`, for the field it names) or a field in the
-  type's notation (`("varm", "pca")`); a field under a declared write is a write too. For example,
-  `return {"out": projection, ("varm", key): loadings}`.
-- New outputs are returned: nothing (`None`) when there are none, the object when there is one, a dict from output
-  name to object when there are several. A step that also writes returns `(writes, outputs)`.
 
-The handler selects the input (§5.2). The step borrows every selected field, even on a whole-object read.
-A handler MAY share or copy data. Neither choice gives the step permission to modify it.
+The declaration fixes the return shape for every call. For example, with `writes={"adata": ["out"]}` and
+`outputs={"model": Model}`, return `({"out": values}, model)`, or `({}, model)` when `out=None`.
+
+  | Declared on the step | Implementation returns                                  |
+  | -------------------- | ------------------------------------------------------- |
+  | Neither              | `None`                                                  |
+  | Only `writes`        | The writes dict                                         |
+  | Only `outputs`       | The single object, or a dict by output name for several |
+  | Both                 | `(writes, outputs)` using the same forms as above       |
+
+- For one written input, return `{key: value}`. For a collection, wrap these fields by member name.
+  For several written inputs, wrap each result by input name. Include every written input and member,
+  using `{}` for fields when a parameter selects none. For example,
+  `{"cells": {"out": values}, "parts": {"a": {}, "b": {}}}`.
+- A string matching a write parameter for that input names the single field it selects. Otherwise the handler
+  parses the key as a field, such as `("varm", "pca")`. For a list parameter, return each field by path.
+  A field under a declared prefix counts. Return each path only once.
+
+The step borrows every selected field, even on a whole-object read. A handler MAY share or copy data (§5.2).
+Neither choice gives the step permission to modify it.
 
 ### 4.9 Representations and conversions
 
@@ -430,9 +446,13 @@ For anyone who adds a type, usually in a plugin.
   It raises on anything else.
 - `fields(value)`: every field of `value` and its element, without loading data.
 - `select(value, fields)`: select fields, including prefixes (`None` means every field). For a writable type,
-  adding fields to the selection MUST leave the original object's fields unchanged. Handlers SHOULD guard against
-  accidental modifications of shared data where practical.
+  adding fields to the selection MUST leave the original object's fields unchanged. A selection MUST preserve
+  the meaning of the selected data or fail. Handlers SHOULD guard against accidental changes to shared data.
 - `put(value, field, element)`: add `element` to `value` as `field`.
+
+By default the engine also uses `select` to build private containers and results. A handler MAY provide
+`project(value, fields)` for this purpose under the same requirements. This lets a type preserve data in
+a whole result even when it refuses whole-object reads by steps.
 
 The engine holds fields as tuple paths, and the other methods take and give them. A handler whose field objects are not
 tuple paths also has:
@@ -509,8 +529,8 @@ Just before a write step runs, the engine checks each of its targets again, and 
 
 After each call, the engine MUST check guarantees 1 and 2 of §4.10 (for 2, removed or replaced elements) on every input
 and output, and refuse a violation with an error naming the step, before adding anything to the plan’s objects. A
-field the step added to an input itself, a returned field it does not declare, and a declared write it did not return
-are violations of 1. The engine then adds the returned fields to the plan’s objects with the type’s `put`.
+field added in place, a duplicate or undeclared returned field, and a missing write are violations of 1.
+The engine then adds the returned fields to the plan’s objects with the type’s `put`.
 
 These guarantees assume conforming steps. The engine checks field changes. It cannot detect arbitrary mutations of
 shared storage. A handler may block a write or isolate it in a copy. An unchecked mutation can affect later steps, the

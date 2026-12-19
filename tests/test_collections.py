@@ -48,6 +48,29 @@ def test_a_plan_binds_each_member():
     assert members(stack, bags)["stacked"]["a",].tolist() == [1, 1, 0]
 
 
+def test_writes_to_an_input_and_a_collection():
+    returned = {"single": {"out": np.ones(1)}, "parts": {"a": {}, "b": {}}}
+
+    @step("tests:write_both", writes={"single": ["out"], "parts": ["other"]})
+    def both(single: Bag, parts: dict[str, Bag], *, out: tuple, other: tuple | None = None):
+        return returned
+
+    spec = {"step": both, "inputs": {"single": "x", "parts": {"a": "y", "b": "z"}}, "out": ["b"]}
+    plan = Plan({"x": one(), "y": one(), "z": one()}, [spec], returns={"x": None, "y": None})
+    got = plan.run()
+    assert ("b",) in got["x"] and set(got["y"]) == {("a",)}
+
+    del returned["parts"]
+    with pytest.raises(ValueError, match="writes to"):
+        plan.run()
+    returned["parts"] = {"a": {}}
+    with pytest.raises(ValueError, match="every member"):
+        plan.run()
+    returned["parts"]["b"] = 1
+    with pytest.raises(TypeError, match=r"parts\[b\].*as a dict"):
+        plan.run()
+
+
 def test_a_plan_file_names_each_member(tmp_path):
     for name, a in (("one", [1, 2]), ("two", [3])):
         (tmp_path / f"{name}.json").write_text(json.dumps({"a": a}))

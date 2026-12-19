@@ -733,8 +733,9 @@ def test_without_returns_a_plan_returns_nothing(bag):
     assert Plan({"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}]).run() == {}
 
 
-def test_a_missing_returned_field_fails_before_later_targets(tmp_path):
-    steps = [{"step": make_any}, save_step(tmp_path / "t.json", [["a"]])]
+@pytest.mark.parametrize("fields", [None, [["a"]]])
+def test_a_missing_returned_field_fails_before_later_targets(tmp_path, fields):
+    steps = [{"step": make_any}, save_step(tmp_path / "t.json", fields)]
     plan = Plan({}, steps, returns={"bag": [["zz"]]})
     plan.check()  # the bag's fields are known once make_any runs
     for run in (plan.run, Chain({"p": plan}).run):
@@ -754,9 +755,42 @@ def test_objects_come_back_in_the_order_returns_names_them():
 
 
 def test_null_returns_all_fields_and_fields_a_selection(bag):
-    assert Plan({"bag": bag}, [], returns={"bag": None}).run()["bag"].keys() == bag.keys()
+    for fields in (None, [["a"], ["m", "x"]]):
+        whole = Plan({"bag": bag}, [], returns={"bag": fields}).run()["bag"]
+        assert whole is not bag and whole.keys() == bag.keys()
+        assert np.shares_memory(whole["a",], bag["a",])
     part = Plan({"bag": bag}, [], returns={"bag": [["a"]]}).run()["bag"]
     assert part is not bag and set(part) == {("a",)}
+
+
+def test_a_whole_read_precedes_a_partial_return():
+    @step("tests:whole_before_return")
+    def whole(bag: Bag):
+        assert set(bag) == {("a",), ("m", "x")}
+
+    steps = [{"step": make_any}, {"step": whole, "inputs": {"bag": "bag"}}]
+    assert set(Plan({}, steps, returns={"bag": [["a"]]}).run()["bag"]) == {("a",)}
+
+
+def test_a_caller_input_returned_under_another_name_is_still_borrowed(bag):
+    @step("tests:pass_through", outputs={"copy": Bag})
+    def pass_through(value: object):
+        return value
+
+    steps = [{"step": pass_through, "inputs": {"value": "bag"}}, double_step(["a"], ["b"], obj="copy")]
+    result = Plan({"bag": bag}, steps, returns={"copy": None}).run()
+    assert ("b",) in result["copy"] and ("b",) not in bag
+
+
+def test_finished_objects_are_dropped_without_selecting_empty_containers(bag, monkeypatch):
+    select = toy.BagFieldHandler.select
+
+    def record(self, value, fields):
+        assert fields is None or fields
+        return select(self, value, fields)
+
+    monkeypatch.setattr(toy.BagFieldHandler, "select", record)
+    Plan({"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}]).run()
 
 
 def test_returns_names_an_output_by_its_new_name(bag):

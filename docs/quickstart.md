@@ -2,7 +2,7 @@
 
 annchain runs **steps**: functions that declare which fields of their input they read and which fields they add. A
 **field** names one part of an object; for an AnnData it is a JSON list such as `[obsm, pca]`, or `[layers, null]` for
-X. The engine gives a step only the fields it reads, read-only, and keeps only the fields it declared. Steps are chained
+X. A step borrows the fields it reads and returns the fields it writes. The engine checks and adds them. Steps are chained
 into a **plan**, which is checked as a whole before anything runs.
 
 AnnData support (its type, `anndata:load`, `anndata:write` and the analysis steps) is the `annchain` package, which installs this engine; see

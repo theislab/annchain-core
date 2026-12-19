@@ -19,7 +19,7 @@ from annchain_core import step
 
 
 def _filter(block, min_count):
-    block = block.copy()  # the X a step is given is read-only
+    block = block.copy()  # other tasks may share this block
     block.data[block.data < min_count] = 0
     block.eliminate_zeros()
     return block

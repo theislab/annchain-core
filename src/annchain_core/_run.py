@@ -1,4 +1,4 @@
-"""Running one step: give it only its reads, check what it added and returned, keep only that."""
+"""Running one step: give it only its reads, validate its results and apply the returned writes."""
 
 from __future__ import annotations
 
@@ -96,8 +96,12 @@ def fields_of(t: RegisteredType, value: Any) -> dict[tuple, Any]:
     return t.handler.fields(value) if t.handler is not None else {}
 
 
+def _label(name: str, member: str | None) -> str:
+    return name if member is None else f"{name}[{member}]"
+
+
 def returned_writes(
-    bound: BoundStep, writing: list[str], returned: Any, members: Mapping[str, list[Any]], name: Any
+    bound: BoundStep, returned: Any, each: Mapping[str, Mapping[Any, Any]]
 ) -> dict[tuple[str, Any], dict[tuple, Any]]:
     """The fields ``bound`` returned to write, per input and member, as exactly its declared writes.
 
@@ -106,6 +110,7 @@ def returned_writes(
     ``"out"``, or a field in the type's notation, such as ``("varm", "pca")``.
     """
     s = bound.step
+    writing = sorted(s.writes)
     if not writing:
         return {}
     if not isinstance(returned, Mapping):
@@ -116,29 +121,40 @@ def returned_writes(
     out: dict[tuple[str, Any], dict[tuple, Any]] = {}
     for n in writing:
         handler = type_of(s.inputs[n]).handler
+        assert handler is not None  # only fielded inputs can have writes
         per_member = per_input[n] if n in s.collections else {None: per_input[n]}
-        if not isinstance(per_member, Mapping) or set(per_member) != set(members[n]):
+        if not isinstance(per_member, Mapping) or set(per_member) != set(each[n]):
             raise ValueError(f"{bound.name} writes to every member of {n!r}; it returns {{member: fields}} for each")
         for k, fields in per_member.items():
             if not isinstance(fields, Mapping):
                 raise TypeError(
-                    f"{bound.name} returns the fields of {name(n, k)!r} as a dict, got {type(fields).__name__}"
+                    f"{bound.name} returns the fields of {_label(n, k)!r} as a dict, got {type(fields).__name__}"
                 )
             paths: dict[tuple, Any] = {}
             for key, value in fields.items():
-                if isinstance(key, str) and key in bound.field_paths:  # a write parameter
-                    if key in s.lists or bound.field_paths[key] is None:
-                        raise ValueError(f"{bound.name}: {key} names several fields or none; return each by its field")
-                    paths[bound.field_paths[key]] = value
+                if isinstance(key, str) and key in s.writes[n]:
+                    if key in s.lists:
+                        raise ValueError(f"{bound.name}: {key} is a list parameter; return each field separately")
+                    if bound.field_paths[key] is None:
+                        raise ValueError(f"{bound.name}: {key} is None and names no field")
+                    path = bound.field_paths[key]
                 else:
-                    paths[parse_path(handler, key)] = value  # type: ignore[arg-type]
+                    try:
+                        path = parse_path(handler, key)
+                    except Exception as e:  # a handler may raise any error for an invalid field
+                        raise ValueError(f"{bound.name}: invalid returned field {key!r}: {e}") from e
+                if path in paths:
+                    raise ValueError(f"{bound.name} returned {format_field(path)} of {_label(n, k)!r} twice")
+                paths[path] = value
             want = bound.writes[n]
             if extra := sorted(map(format_field, fields_under_none(paths.keys(), want))):
                 raise ValueError(
-                    f"{bound.name} returned {extra} for {name(n, k)!r}, which it does not declare it writes"
+                    f"{bound.name} returned {extra} for {_label(n, k)!r}, which it does not declare it writes"
                 )
             if absent := sorted(map(format_field, fields_not_provided(want, paths))):
-                raise ValueError(f"{bound.name} did not return {absent} of {name(n, k)!r}, which it declares it writes")
+                raise ValueError(
+                    f"{bound.name} did not return {absent} of {_label(n, k)!r}, which it declares it writes"
+                )
             out[n, k] = paths
     return out
 
@@ -157,14 +173,13 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
         }
         for n, a in s.inputs.items()
     }
-    name = lambda n, k: n if k is None else f"{n}[{k}]"
     problems: list[str] = []
     for n, members in each.items():
         t = type_of(s.inputs[n])
         for k, value in members.items():
             if not t.holds(value):
-                raise TypeError(f"{bound.name}: input {name(n, k)!r} takes {t.name}, got {type(value).__name__}")
-            problems += input_problems(bound, n, name(n, k), ExpectedFields(frozenset(fields_of(t, value))))
+                raise TypeError(f"{bound.name}: input {_label(n, k)!r} takes {t.name}, got {type(value).__name__}")
+            problems += input_problems(bound, n, _label(n, k), ExpectedFields(frozenset(fields_of(t, value))))
     if problems:
         raise ValueError(f"{bound.name}: {'; '.join(problems)}")
     given: dict[str, dict[Any, Any]] = {}
@@ -184,26 +199,26 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
         now = type_of(s.inputs[n]).handler.fields(given[n][k])  # type: ignore[union-attr]
         if removed := sorted(map(format_field, old.keys() - now.keys())):
             raise ValueError(
-                f"{bound.name} removed {removed} of {name(n, k)!r}, which it read; a step only adds fields"
+                f"{bound.name} removed {removed} of {_label(n, k)!r}, which it read; a step only adds fields"
             )
         if in_place := sorted(map(format_field, now.keys() - old.keys())):
             raise ValueError(
-                f"{bound.name} added {in_place} to {name(n, k)!r} in place; a step returns the fields it writes, "
+                f"{bound.name} added {in_place} to {_label(n, k)!r} in place; a step returns the fields it writes, "
                 "and the engine adds them"
             )
         if replaced := sorted(format_field(f) for f in old if not _same(now[f], old[f])):
             raise ValueError(
-                f"{bound.name} replaced {replaced} of {name(n, k)!r}, which it read; a step only adds fields"
+                f"{bound.name} replaced {replaced} of {_label(n, k)!r}, which it read; a step only adds fields"
             )
 
-    names, writing = list(bound.outputs), [n for n in s.input_names if bound.writes.get(n)]
-    if writing and names:
+    names = list(s.outputs)
+    if s.writes and names:
         if not (isinstance(result, tuple) and len(result) == 2):
             raise TypeError(f"{bound.name} writes fields and makes new outputs; it returns (writes, outputs)")
         returned, result = result
     else:
-        returned, result = (result, None) if writing else (None, result)
-    added = returned_writes(bound, writing, returned, {n: list(each[n]) for n in writing}, name)
+        returned, result = (result, None) if s.writes else (None, result)
+    added = returned_writes(bound, returned, each)
 
     if not names and result is not None:
         raise ValueError(f"{bound.name} returned a {type(result).__name__}; it declares no new outputs")
