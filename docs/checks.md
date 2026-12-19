@@ -30,9 +30,9 @@ def add_filtered(adata: ad.AnnData, *, min_count: float = 2):
     """X with counts below ``min_count`` set to zero, as ``layers["filtered"]``."""
     x = adata.X
     if isinstance(x, da.Array) and isinstance(x._meta, csr_matrix):
-        adata.layers["filtered"] = x.map_blocks(_filter, min_count, meta=csr_matrix((0, 0), dtype=x.dtype))
+        return {("layers", "filtered"): x.map_blocks(_filter, min_count, meta=csr_matrix((0, 0), dtype=x.dtype))}
     elif isinstance(x, csr_matrix):
-        adata.layers["filtered"] = _filter(x, min_count)
+        return {("layers", "filtered"): _filter(x, min_count)}
     else:
         raise TypeError(f"X is a {type(x).__name__}; add_filtered takes CSR, in memory or in dask blocks")
 ```
@@ -131,7 +131,7 @@ def _check(out: tuple) -> None:
 @step("mysteps:add_detected", reads={"adata": [["layers", None]]}, writes={"adata": ["out"]}, validate_params=_check)
 def add_detected(adata: ad.AnnData, *, out: tuple, min_count: float = 1):
     """The number of genes with at least ``min_count`` counts in X, per cell, as the obs column ``out``."""
-    adata.obs[out[1]] = np.asarray((adata.X >= min_count).sum(axis=1)).ravel()
+    return {"out": np.asarray((adata.X >= min_count).sum(axis=1)).ravel()}
 ```
 
 From Python, the step is a function:

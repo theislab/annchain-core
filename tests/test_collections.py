@@ -11,8 +11,7 @@ from annchain_core.fields import SameFieldsAs
 @step("tests:total_each", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
 def total_each(bags: dict[str, Bag]):
     """The total of ``a`` into ``total``, for every member."""
-    for b in bags.values():
-        b["total",] = np.asarray([b["a",].sum()])
+    return {k: {("total",): np.asarray([b["a",].sum()])} for k, b in bags.items()}
 
 
 @step("tests:stack", reads={"bags": [["a"]]}, outputs={"stacked": (Bag, [["a"]])})
@@ -25,7 +24,8 @@ def stack(bags: dict[str, Bag]):
 @step("tests:total_first", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
 def total_first(bags: dict[str, Bag]):
     """Declares ``total`` of every member, writes only the first."""
-    next(iter(bags.values()))["total",] = np.ones(1)
+    first = next(iter(bags))
+    return {k: {("total",): np.ones(1)} if k == first else {} for k in bags}
 
 
 def _takes_bags(bags: dict[str, Bag]): ...
@@ -110,7 +110,7 @@ def test_what_is_written_to_each_member_is_known_to_later_steps():
             PlanError,
             r"would overwrite \['\[total\]'\] of 'x'",
         ),
-        (lambda: total_first({"x": one(), "y": one()}), ValueError, r"did not write \['\[total\]'\] of 'bags\[y\]'"),
+        (lambda: total_first({"x": one(), "y": one()}), ValueError, r"did not return \['\[total\]'\] of 'bags\[y\]'"),
         (
             lambda: step("tests:copy_all", outputs={"o": SameFieldsAs("bags")})(_takes_bags).inputs,
             TypeError,

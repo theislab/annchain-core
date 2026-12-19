@@ -63,8 +63,7 @@ GOT: dict = {}
 def box_copy(box: Box, *, src: Key, out: Key, also: list[Key | Slot] = [], n: int = 1):  # noqa: B006
     """``src`` into ``out``, and its length into ``[meta, <key of out>]``."""
     GOT.update(src=src, also=also)
-    box[out.names] = box[src.names] * n
-    box[("meta", out.names[1])] = np.asarray(len(box[src.names]))
+    return {"out": box[src.names] * n, ("meta", out.names[1]): np.asarray(len(box[src.names]))}
 
 
 def test_a_step_gets_field_objects_and_a_template_formats_their_paths():

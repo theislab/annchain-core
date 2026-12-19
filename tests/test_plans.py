@@ -291,7 +291,7 @@ from toy import Bag
 @step("ext:sum", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
 def total(bag: Bag):
     "The sum of a."
-    bag["s",] = np.asarray([bag["a",].sum()])
+    return {("s",): np.asarray([bag["a",].sum()])}
 """)
     steps = [load_step(), {"step": "ext:sum", "inputs": {"bag": "bag"}}, save_step("s.json", [["s"]])]
     (f := tmp_path / "chain.yml").write_text(json.dumps({"inputs": {"raw": "in.json"}, "steps": steps}))
@@ -374,7 +374,7 @@ def copy_read(bag: Bag):
 def test_a_field_an_earlier_step_writes_may_be_read(bag):
     @step("tests:unsaid", reads={"bag": [["a"]]}, writes={"bag": [["b"]]})
     def unsaid(bag: Bag):
-        bag["b",] = bag["a",] * 2
+        return {("b",): bag["a",] * 2}
 
     Plan({"bag": bag}, [{"step": unsaid, "inputs": {"bag": "bag"}}, double_step(["b"], ["c"])]).check()
 
@@ -426,7 +426,7 @@ def test_a_load_of_a_target_an_earlier_plan_overwrites_sees_the_new_fields_not_t
 def test_a_write_of_a_prefix_lets_a_later_step_read_under_it(bag):
     @step("tests:put_under", writes={"bag": ["out"]})
     def put_under(bag: Bag, *, out: tuple):
-        bag[(*out, "a")] = np.ones(3)
+        return {(*out, "a"): np.ones(3)}
 
     @step("tests:read_one", reads={"bag": ["src"]})
     def read_one(bag: Bag, *, src: tuple): ...

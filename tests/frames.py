@@ -93,7 +93,7 @@ def add_ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
     --------
     - {step: "example:add_ratio", inputs: {frame: frame}, num: [hits], den: [total], out: [ratio]}
     """
-    frame[out[0]] = frame[num[0]] / frame[den[0]]
+    return {"out": frame[num[0]] / frame[den[0]]}
 
 
 @step("example:write_frame", reads={"frame": ["fields"]})

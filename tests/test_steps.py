@@ -32,6 +32,23 @@ def test_a_direct_call_adds_the_written_field(bag):
     assert ("c",) in sub
 
 
+def test_a_step_that_writes_and_makes_outputs_returns_both(bag):
+    @step("tests:fit_and_keep", reads={"bag": [["a"]]}, writes={"bag": [["fit"]]}, outputs={"model": int})
+    def fit_and_keep(bag: Bag):
+        return {("fit",): bag["a",] + 1}, 7
+
+    assert fit_and_keep(bag) == 7
+    np.testing.assert_array_equal(bag["fit",], [1, 2, 3])
+
+    @step("tests:fit_only", reads={"bag": [["a"]]}, writes={"bag": [["fit2"]]}, outputs={"model": int})
+    def fit_only(bag: Bag):
+        return {("fit2",): bag["a",]}
+
+    with pytest.raises(TypeError, match=r"writes fields and makes new outputs; it returns \(writes, outputs\)"):
+        fit_only(bag)
+    assert ("fit2",) not in bag
+
+
 def test_a_direct_call_takes_each_input_once(bag):
     with pytest.raises(TypeError, match=r"takes the inputs \['bag'\] positionally, got 2 arguments"):
         double(bag, bag, src=["a"], out=["b"])
@@ -115,15 +132,25 @@ def test_a_prefix_reads_every_field_under_it(bag):
         ),
         (
             {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: bag.update({("a",): np.zeros(3), ("out",): np.ones(3)}),
+            lambda bag: bag.update({("a",): np.zeros(3)}),
             "replaced",
         ),
         (
             {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: bag.__setitem__(("c",), 0),
-            r"wrote undeclared \['\[c\]'\], did not write \['\[out\]'\]",
+            lambda bag: {("c",): 0},
+            r"returned \['\[c\]'\] for 'bag', which it does not declare it writes",
         ),
-        ({"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}, lambda bag: None, r"did not write \['\[out\]'\]"),
+        ({"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}, lambda bag: {}, r"did not return \['\[out\]'\]"),
+        (
+            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
+            lambda bag: bag.__setitem__(("out",), np.ones(3)),
+            r"added \['\[out\]'\] to 'bag' in place; a step returns the fields it writes",
+        ),
+        (
+            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
+            lambda bag: None,
+            r"writes fields; it returns them as a dict, got NoneType",
+        ),
         (
             {"outputs": {"out": (Bag, [["k"]])}},
             lambda bag: Bag({("j",): np.ones(1)}),
@@ -138,6 +165,8 @@ def test_a_prefix_reads_every_field_under_it(bag):
         "replaces a field",
         "writes another field",
         "writes nothing",
+        "writes in place",
+        "returns no dict",
         "makes other fields",
         "returns a value it does not declare",
         "returns fewer outputs",

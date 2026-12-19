@@ -322,11 +322,15 @@ defaults filled in, field parameters parsed to fields (a field parameter holding
 `OutputPath` parameter as an `OutputPath` whose `path` is the target.
 
 - A fielded input is a new value holding only the input's declared reads. An AnnData input holds the input's obs and
-  var names and exactly those fields. The step adds each declared write by assigning into it:
-  `adata.obsm["pca"] = ...`, `adata.X = ...`.
+  var names and exactly those fields. The step MUST NOT add fields to it: it returns them.
 - An opaque input is the value itself.
+- Declared writes are returned, and the engine adds them (§6.2). A step that writes to one input returns
+  `{key: value}`; one that writes to several, `{input: {key: value}}`; for an input of several objects,
+  `{member: {key: value}}`. A key is a write parameter's name (`"out"`, for the field it names) or a field in the
+  type's notation (`("varm", "pca")`); a field under a declared write is a write too. For example,
+  `return {"out": projection, ("varm", key): loadings}`.
 - New outputs are returned: nothing (`None`) when there are none, the object when there is one, a dict from output
-  name to object when there are several.
+  name to object when there are several. A step that also writes returns `(writes, outputs)`.
 
 What a step is given is shared where that is safe and copied where it is not; the type’s handler decides (`select`,
 §5.2). For AnnData:
@@ -359,8 +363,8 @@ What a step is given is shared where that is safe and copied where it is not; th
 
 A step:
 
-1. MUST add exactly its declared writes and nothing else, and return exactly its declared new outputs, each of its
-   declared type with exactly its declared fields;
+1. MUST return exactly its declared writes and nothing else, add no field to an input itself, and return exactly its
+   declared new outputs, each of its declared type with exactly its declared fields;
 2. MUST NOT remove or replace an element it was given, or change obs or var names;
 3. MUST NOT change an element it was given in place, including structural changes to a sparse matrix (an assignment at
    a structural zero, sorting its indices). A step that needs another layout copies first;
@@ -510,7 +514,8 @@ Just before a write step runs, the engine checks each of its targets again, and 
 
 After each call, the engine MUST check guarantees 1 and 2 of §4.10 (for 2, removed or replaced elements) on every input
 and output, and refuse a violation with an error naming the step, before adding anything to the plan’s objects. A
-declared write the step did not add is a violation of 1. The engine then adds the new fields to the input objects.
+field the step added to an input itself, a returned field it does not declare, and a declared write it did not return
+are violations of 1. The engine then adds the returned fields to the input objects with the type’s `put`.
 
 The other guarantees are enforced only in part:
 
