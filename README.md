@@ -20,21 +20,52 @@ Chained steps that declare the fields they read and write, checked as a whole be
 - Run steps in a plan. In Python, `Plan.run()` leaves supplied objects unchanged and returns a dict of the results
   named by `returns`, or `{}` if none were requested.
 
-Types and steps are registered by plugins: [annchain][], the package most people install, makes AnnData a type whose fields are named by JSON lists
-(`[obsm, pca]`, `[layers, null]` for X), with its load, write, select, sort, concat and analysis steps. `anndata:load`
-reads a **base**, any AnnData file, together with the **stores** `anndata:write` wrote for it. `anndata:write` writes a
-new store: every field of its input, or only those its `fields` lists.
+A plugin registers types and steps: `register_type` names a class and gives its field handler, which lists, selects
+and adds a value’s fields, and `@step` declares what a function reads and writes. A DataFrame whose fields are its
+columns, and a step that adds one:
 
-```bash
-annchain chain --input cells=data/cells.zarr \
-  then anndata:load source=cells fields='[[obs, drug], [var, shared], [layers, null]]' \
-  then anndata:add_split_labels adata=adata group_by='[[obs, drug]]' out='[obs, split]' \
-  then scanpy:add_pca adata=adata use='[layers, null]' mask_var='[var, shared]' out='[obsm, pca]' \
-  then anndata:write adata=adata target=pca.zarr fields='[[obs, split], [obsm, pca], [varm, pca], [uns, pca]]'
+```python
+import pandas as pd
+
+from annchain_core import Plan, register_type, step
+
+
+class Columns:
+    """The field handler of a DataFrame: a field is one column, such as [hits]."""
+
+    def parse(self, field):
+        return tuple(field)
+
+    def fields(self, frame):
+        return {(c,): frame[c] for c in frame.columns}
+
+    def select(self, frame, fields):
+        return frame[[c for c in frame.columns if fields is None or (c,) in fields]].copy()
+
+    def put(self, frame, field, column):
+        frame[field[0]] = column
+
+
+register_type(pd.DataFrame, name="example:frame", handler=Columns())
+
+
+@step("example:add_ratio", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
+def add_ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
+    """``num / den``, as column ``out``."""
+    return {"out": frame[num[0]] / frame[den[0]]}
+
+
+counts = pd.DataFrame({"hits": [1, 3], "total": [4, 4]})
+ratio = {"step": add_ratio, "inputs": {"frame": "counts"}, "num": ["hits"], "den": ["total"], "out": ["ratio"]}
+Plan({"counts": counts}, [ratio], returns={"counts": None}).run()["counts"]["ratio"]  # 0.25, 0.75; counts unchanged
+Plan({"counts": counts}, [ratio | {"den": ["totl"]}]).check()
+# PlanError: step 1 (example:add_ratio): reads ['[totl]'] of 'counts', which no input or earlier step provides
 ```
 
-The `annchain` command comes with [annchain][]; this engine has no command of its own. See the [quickstart][] and
-the [specification][].
+The [worked example][new type] adds a load and a write that keep frames in zarr stores. [annchain][] is the
+plugin for AnnData: its fields are named by JSON lists (`[obsm, pca]`, `[layers, null]` for X), it has load, write,
+reshaping and scanpy and squidpy steps, and it installs the `annchain` command that checks and runs plan files. This
+engine has no command of its own. See the [quickstart][] and the [specification][].
 
 ## Getting started
 
@@ -44,12 +75,10 @@ in particular, the [API documentation][].
 ## Installation
 
 ```bash
-pip install "annchain[scanpy]"
+pip install annchain-core
 ```
 
-installs this engine, `annchain-core`, with AnnData support: its type, load and write, and steps such as
-`scanpy:add_pca`. `pip install annchain-core` installs the engine alone, imported as `annchain_core`;
-`import annchain` gives the AnnData steps.
+installs the engine, imported as `annchain_core`. For AnnData, install [annchain][], which requires it.
 
 For more details, see the [installation][] section in the docs.
 
@@ -74,5 +103,6 @@ If you found a bug, please use the [issue tracker][].
 [tests]: https://github.com/theislab/annchain-core/actions/workflows/test.yaml
 [documentation]: https://annchain.readthedocs.io
 [installation]: https://annchain.readthedocs.io/page/installation.html
+[new type]: https://annchain.readthedocs.io/page/new_type.html
 [changelog]: https://annchain.readthedocs.io/page/changelog.html
 [api documentation]: https://annchain.readthedocs.io/page/api.html
