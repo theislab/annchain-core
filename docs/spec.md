@@ -7,9 +7,6 @@ it adds. This document states what annchain guarantees and what it requires of t
 fields are declared, where data passes as files and where in memory, how a step receives its data, who converts it,
 and what a step must satisfy.
 
-annchain takes data to data. Training, which writes model folders, and plots and reports are out of scope: a project’s
-own commands read what annchain writes.
-
 annchain reuses the scverse stack rather than defining its own. AnnData elements are what anndata reads and writes;
 data on disk reaches streaming steps as dask arrays from anndata’s lazy reader; steps compute with scanpy,
 fast-array-utils and dask. Where this document leaves something to those libraries, annchain behaves as they do.
