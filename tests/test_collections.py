@@ -144,3 +144,14 @@ def test_what_is_written_to_each_member_is_known_to_later_steps():
 def test_a_collection_mistake_is_refused(do, error, message):
     with pytest.raises(error, match=message):
         do()
+
+
+def test_members_keep_distinct_fields_for_later_reads_and_returns():
+    steps = [
+        {"step": total_each, "inputs": {"bags": {"first": "x", "second": "y"}}},
+        {"step": double, "inputs": {"bag": "y"}, "src": ["total"], "out": ["twice"]},
+    ]
+    result = Plan({"x": one(), "y": one(2)}, steps, returns={"x": [["a"]], "y": [["twice"]]}).run()
+    assert set(result["x"]) == {("a",)}
+    assert set(result["y"]) == {("twice",)}
+    assert result["y"]["twice",].tolist() == [8]

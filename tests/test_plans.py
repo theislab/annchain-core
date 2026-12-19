@@ -789,3 +789,70 @@ def test_failure_after_a_write_leaves_the_input_unchanged(bag):
     with pytest.raises(RuntimeError, match="after b"):
         plan.run()
     assert ("b",) not in bag
+
+
+def test_a_renamed_output_keeps_its_container_until_a_field_expires():
+    made = []
+
+    @step("tests:make_for_lifetime", outputs={"bag": Bag})
+    def make():
+        bag = Bag({("m", "x"): np.ones(2), ("m", "y"): np.zeros(2), ("a",): np.arange(2)})
+        made.append(weakref.ref(bag))
+        return bag
+
+    @step("tests:read_all_before_prefix")
+    def whole(bag: Bag):
+        assert made[0]() is not None
+        assert set(bag) == {("m", "x"), ("m", "y"), ("a",)}
+
+    @step("tests:read_slot", reads={"bag": [["m"]]})
+    def slot(bag: Bag):
+        assert made[0]() is not None  # all fields still needed for the prefix read or the return
+        assert set(bag) == {("m", "x"), ("m", "y")}
+
+    @step("tests:after_slot", reads={"bag": [["a"]]})
+    def after(bag: Bag):
+        assert made[0]() is None
+        assert set(bag) == {("a",)}
+
+    steps = [{"step": make, "outputs": {"bag": "x"}}]
+    steps.extend({"step": s, "inputs": {"bag": "x"}} for s in (whole, slot, after))
+    assert set(Plan({}, steps, returns={"x": [["a"]]}).run()["x"]) == {("a",)}
+
+
+def test_output_with_no_fields_to_drop_is_returned_without_rebuilding():
+    made = []
+
+    @step("tests:keep_bag", outputs={"bag": Bag})
+    def make():
+        bag = Bag({("m", "x"): np.ones(2)})
+        made.append(weakref.ref(bag))
+        return bag
+
+    result = Plan({}, [{"step": make}], returns={"bag": [["m"]]}).run()
+    assert result["bag"] is made[0]()
+
+
+def test_unused_output_field_is_released_before_the_first_reader():
+    unused = []
+
+    @step("tests:make_extra", outputs={"bag": Bag})
+    def make():
+        extra = np.arange(2)
+        unused.append(weakref.ref(extra))
+        return Bag({("a",): np.ones(2), ("extra",): extra})
+
+    @step("tests:first_reader", reads={"bag": [["a"]]})
+    def first(bag: Bag):
+        assert unused[0]() is None
+
+    Plan({}, [{"step": make}, {"step": first, "inputs": {"bag": "bag"}}]).run()
+
+
+@pytest.mark.parametrize(("src", "out"), [(["a"], ["m"]), (["m", "x"], ["a", "child"])])
+def test_projection_cannot_hide_a_runtime_overwrite(stored, src, out):
+    steps = [{"step": load_unseen, "inputs": {"source": "raw"}}, double_step(src, out)]
+    plan = Plan({"raw": InputPaths(stored)}, steps)
+    plan.check()
+    with pytest.raises(ValueError, match="would overwrite"):
+        plan.run()

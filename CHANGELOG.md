@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning][].
 
 ### Changed
 
+- Plans drop intermediate fields after their last use. Use `returns` to keep fields you need after the run.
+
 - Run registered steps in a `Plan`. Direct calls are removed. Plan writes stay local to each run, including when a
   later step fails. To keep additions to an input named `cells`, use `returns={"cells": None}` and read
   `plan.run()["cells"]`. Without `returns` the result is `{}`.

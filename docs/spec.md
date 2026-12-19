@@ -154,16 +154,12 @@ For anyone who writes a plan, in YAML, on the command line or in Python.
 
 ### 3.6 Execution state and memory
 
-- Each run starts from the supplied inputs. The engine adds writes to the plan's objects. It MUST leave the caller's
-  objects unchanged, even if a later step fails. Files already written are not rolled back.
-- Existing fields keep their values. An implementation MAY share, release or reuse storage only if doing so preserves
-  the caller's data, later reads, returned values and deferred computations that depend on it.
-- The engine drops its reference to an object after its last use. It takes requested results after the last step
-  that creates or writes to each object and keeps them until the plan ends.
-
-> **Example:** A plan adds a normalized layer, uses it for PCA and returns only the projection. The layer never
-> appears on the caller's object. Its last reader may still share its storage with a lazy result, so omitting it
-> from `returns` gives no step permission to overwrite it.
+- Writes belong to the run. The caller's objects MUST stay unchanged, even on failure. Files already written
+  are not rolled back.
+- After each step the engine keeps only fields needed by later steps or `returns`. A prefix keeps every field
+  under it. A whole-object read or return keeps every field. Runtime overwrite checks still apply (§6.2).
+- Drop an object after its last use. Otherwise, rebuild it only when there are fields to drop. Shared arrays and
+  lazy computations can keep data alive after a field is dropped.
 
 ### 3.7 Plan files
 
@@ -546,10 +542,6 @@ Each could reasonably go the other way.
   the plan starts.
 
 ## Appendix B. Open
-
-- **Intermediate storage**: determine the last use of individual fields and when a step could receive private
-  writable storage by reusing a buffer. Consuming a field would instead remove it from subsequent reads.
-  Neither operation is part of the step API.
 
 - **File-valued parameters** (a model folder, a gene-mapping table): declared, so the planner checks they exist and a
   workflow stages and caches them. Needed for `add_embedding`, which applies a model folder to write `[obsm, out]`.

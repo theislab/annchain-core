@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import operator
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import UnionType
 from typing import TYPE_CHECKING, Any
@@ -51,6 +51,58 @@ def checked(plan: Plan) -> list[BoundStep]:
     if errors:
         raise PlanError("\n".join(errors))
     return bound_steps
+
+
+@dataclass
+class Lifetime:
+    """Last use of an object and its field prefixes. The empty prefix covers a whole-object read."""
+
+    last: int = -1
+    settled: int = -1
+    prefixes: dict[tuple, int] = field(default_factory=dict)
+    write_parents: dict[tuple, int] = field(default_factory=dict)
+    returned: tuple[tuple, ...] = ()
+
+    def needed(self, path: tuple, after: int) -> bool:
+        """Check each prefix of this field, independently of how many other fields the plan uses."""
+        return self.write_parents.get(path, -1) > after or any(
+            self.prefixes.get(path[:n], -1) > after for n in range(1, len(path) + 1)
+        )
+
+
+def lifetimes(plan: Plan, steps: list[BoundStep]) -> dict[str, Lifetime]:
+    """Compute last uses from bound paths, including each collection member and renamed output."""
+    lives = {name: Lifetime() for name in plan.inputs}
+    types = {name: type(value) for name, value in plan.inputs.items()}
+    for i, (spec, bound) in enumerate(zip(plan.steps, steps, strict=True)):
+        for out, (cls, _) in bound.outputs.items():
+            name = spec.outputs.get(out, out)
+            lives[name] = Lifetime(settled=i)
+            types[name] = cls
+        for inp, binding in spec.inputs.items():
+            for name in object_names(binding):
+                life = lives[name]
+                life.last = i
+                for path in ((),) if inp in bound.reads_whole else bound.reads[inp]:
+                    life.prefixes[path] = i
+                if inp in bound.writes:
+                    life.settled = i
+                    # An existing field above or below a write would fail the runtime overwrite check.
+                    for path in bound.writes[inp]:
+                        life.prefixes[path] = i
+                        for n in range(1, len(path)):
+                            life.write_parents[path[:n]] = i
+    for name, fields in plan.returns.items():
+        life = lives[name]
+        life.last = len(steps)
+        if fields is None:
+            life.prefixes[()] = life.last
+        else:
+            handler = type_of(types[name]).handler
+            assert handler is not None
+            life.returned = tuple(parse_path(handler, f) for f in fields)
+            life.prefixes.update(dict.fromkeys(life.returned, life.last))
+    return lives
 
 
 def checked_chain(plans: Mapping[str, Plan]) -> dict[str, list[BoundStep]]:

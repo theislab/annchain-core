@@ -4,16 +4,16 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from annchain_core._planner import PlanError, _exists, checked, checked_chain, object_names
+from annchain_core._planner import Lifetime, PlanError, _exists, checked, checked_chain, lifetimes, object_names
 from annchain_core._run import call
-from annchain_core._step import BoundStep, BoundStepJSON, Step, _path, _plain, bind
-from annchain_core._types import InputPaths, OutputPath, parse_path, type_of
+from annchain_core._step import BoundStepJSON, Step, _path, _plain, bind
+from annchain_core._types import InputPaths, OutputPath, type_of
 from annchain_core.fields.utils import fields_not_provided, format_field
 
 
@@ -163,21 +163,10 @@ class Plan:
         all fields. Writes belong to this run. Inputs remain unchanged, though results may share their storage.
         """
         bound_steps = checked(self)
-        last = {name: i for i, s in enumerate(self.steps) for v in s.inputs.values() for name in object_names(v)}
-        written_inputs: set[str] = set()
-        settled = dict.fromkeys(self.returns, -1)  # the last step that makes or writes to it
-        for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
-            written = [s.outputs.get(o, o) for o in bound.outputs]
-            written += [n for inp in bound.writes for n in object_names(s.inputs[inp])]
-            written_inputs.update(n for n in written if n in self.inputs)
-            settled |= {n: i for n in written if n in settled}
-        take_after: dict[int, list[str]] = {}  # taken once settled, so a missing field fails before later targets
-        for n, i in settled.items():
-            take_after.setdefault(i, []).append(n)
-        state = _initial_state(self, bound_steps, written_inputs)
-        returned = dict.fromkeys(self.returns)
-        for n in take_after.get(-1, []):
-            returned[n] = _select_returned(n, state[n], self.returns[n])
+        lives = lifetimes(self, bound_steps)
+        state = dict(self.inputs)
+        for name in self.inputs:
+            _retain(state, name, lives[name], -1)
         for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
             on_disk = {k: p for k, p in bound.targets.items() if _exists(p)}
             if existing := [str(p) for k, p in on_disk.items() if k not in bound.overwrite_targets]:
@@ -194,52 +183,45 @@ class Plan:
                 for inp in bound.step.inputs
             }
             targets = {k: OutputPath(p) for k, p in bound.targets.items()}
-            new = {s.outputs.get(o, o): v for o, v in call(bound, values, targets).items()}
+            state.update({s.outputs.get(o, o): v for o, v in call(bound, values, targets).items()})
+            del values
             if missing := [str(p) for p in bound.targets.values() if not _exists(p)]:
                 raise ValueError(f"{bound.name}: nothing was written to {missing}")
-            state.update(new)
-            del values
-            for n in take_after.get(i, []):
-                returned[n] = _select_returned(n, state[n], self.returns[n])
-            for name in [n for n in state if last.get(n, -1) <= i]:
-                del state[name]
-        return returned
+            for binding in s.inputs.values():
+                for name in object_names(binding):
+                    _retain(state, name, lives[name], i)
+            for out in bound.outputs:
+                name = s.outputs.get(out, out)
+                _retain(state, name, lives[name], i)
+        return {name: state[name] for name in self.returns}
 
 
-def _initial_state(plan: Plan, steps: list[BoundStep], written: set[str]) -> dict[str, Any]:
-    """Give inputs that receive writes a private container, selecting only data needed by the plan."""
-    state = dict(plan.inputs)
-    if not written:
-        return state
-    reads: dict[str, set[tuple]] = {name: set() for name in written}
-    whole = {name for name, fields in plan.returns.items() if fields is None}
-    for spec, bound in zip(plan.steps, steps, strict=True):
-        for inp, binding in spec.inputs.items():
-            for name in object_names(binding):
-                if name in written:
-                    if inp in bound.reads_whole:
-                        whole.add(name)
-                    else:
-                        reads[name].update(bound.reads[inp])
-    for name, fields in reads.items():
-        value = state[name]
-        handler = type_of(type(value)).handler
-        assert handler is not None
-        fields.update(parse_path(handler, f) for f in plan.returns.get(name) or ())
-        state[name] = handler.select(value, None if name in whole else fields)
-    return state
-
-
-def _select_returned(name: str, value: Any, fields: Sequence | None) -> Any:
-    """``value`` with only ``fields`` (``None``: ``value`` itself), shared or copied as a step's input is."""
-    if fields is None:
-        return value
+def _retain(state: dict[str, Any], name: str, life: Lifetime, after: int) -> None:
+    """Drop a finished object or narrow its fields. A caller's input needs a private container before writes."""
+    if life.last <= after:
+        del state[name]
+        return
+    private = after == -1 and life.settled >= 0
+    check = after == life.settled and bool(life.returned)
+    whole = life.prefixes.get((), -1) > after
+    if whole and not private and not check:
+        return
+    value = state[name]
+    if isinstance(value, InputPaths):
+        return
     handler = type_of(type(value)).handler
-    assert handler is not None  # the planner refuses fields of an opaque object
-    parsed = tuple(parse_path(handler, field) for field in fields)
-    if missing := fields_not_provided(parsed, handler.fields(value)):
+    if handler is None:
+        return
+    have = handler.fields(value)
+    if check and (missing := fields_not_provided(life.returned, have)):
         raise ValueError(f"returns {list(map(format_field, missing))} of {name!r}, which it does not hold")
-    return handler.select(value, parsed)
+    if whole:
+        if private:
+            state[name] = handler.select(value, None)
+        return
+    keep = [f for f in have if life.needed(f, after)]
+    if private or len(keep) < len(have):
+        state[name] = handler.select(value, keep)
 
 
 def _read_yaml(path: str | Path) -> dict:
