@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-19
+
 ### Changed
 
 - Writes stay local to a run. Plans drop intermediate fields after their last use. A returned fielded input
