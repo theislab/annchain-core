@@ -48,18 +48,6 @@ def _format(a: Any) -> str:
     return re.sub(r"\b[A-Za-z_]\w*\.(?=[A-Za-z_])", "", a if isinstance(a, str) else inspect.formatannotation(a))
 
 
-def _call(s: Step) -> str:
-    """The Python call of ``s`` with its annotations and defaults, one parameter a line if it is long."""
-    parts: list[str] = []
-    for p in _signature(s.fn).parameters.values():
-        if p.kind is p.KEYWORD_ONLY and "*" not in parts:
-            parts.append("*")
-        part = p.name if p.annotation is p.empty else f"{p.name}: {_format(p.annotation)}"
-        parts.append(part if p.default is p.empty else f"{part} = {p.default!r}")
-    one_line = f"{s.fn.__name__}({', '.join(parts)})"
-    return one_line if len(one_line) <= _WIDTH else "\n".join([f"{s.fn.__name__}(", *(f"    {p}," for p in parts), ")"])
-
-
 _REF = re.compile(r"(\{?)\{(\w+)([^}]*)\}(\}?)")
 """A template's reference to a parameter: ``{out[1]}`` is ``out`` and ``[1]``; ``{{key}}`` keeps one pair of braces."""
 
@@ -77,22 +65,6 @@ def _kind(s: Step, param: str) -> str:
     if any(isinstance(fs, list | tuple) and param in fs for _, fs in s.outputs.values()):
         return "output"
     return "param"
-
-
-def _template(s: Step, text: str) -> list[tuple[str, str]]:
-    """``text`` with each ``{param[...]}`` in it as the parameter in its colour, and its index, lighter."""
-    parts: list[tuple[str, str]] = []
-    at = 0
-    for m in _REF.finditer(text):
-        kind = _kind(s, m[2])
-        parts += [("acc", text[at : m.start()] + m[1]), (kind, m[2]), (f"{kind}-index", m[3]), ("acc", m[4])]
-        at = m.end()
-    return [*parts, ("acc", text[at:])]
-
-
-def _key(e: Any) -> str:
-    """Field ``e`` of a declaration as a plan writes it: ``out``, ``[varm, {out[1]}]``."""
-    return e if isinstance(e, str) else "[" + ", ".join("null" if x is None else str(x) for x in e) + "]"
 
 
 def _field(s: Step, n: str, e: Any) -> str:
@@ -113,7 +85,7 @@ def _field(s: Step, n: str, e: Any) -> str:
     except Exception:  # noqa: BLE001  # a type that can't parse the template: written as a plan writes it
         parsed = None
     if parsed is None or isinstance(parsed, list | tuple):
-        text = _key(e)
+        text = "[" + ", ".join("null" if x is None else str(x) for x in e) + "]"  # as a plan writes it
     else:
         text = repr(parsed)
         for sentinel, ref in sentinels.items():  # a key that is a reference, whole: A.varm[out[1]]
@@ -121,7 +93,13 @@ def _field(s: Step, n: str, e: Any) -> str:
         text = re.sub(r"(['\"])([^'\"]*__annchain\d+__[^'\"]*)\1", r"f\1\2\1", text)  # part of a key: an f-string
         for sentinel, ref in sentinels.items():
             text = text.replace(sentinel, "{" + ref + "}")
-    return _pieces(("acc", f"{n}["), *_template(s, text), ("acc", "]"))
+    parts: list[tuple[str, str]] = []  # each {param[...]} in text as the parameter in its colour, its index lighter
+    at = 0
+    for m in _REF.finditer(text):
+        kind = _kind(s, m[2])
+        parts += [("acc", text[at : m.start()] + m[1]), (kind, m[2]), (f"{kind}-index", m[3]), ("acc", m[4])]
+        at = m.end()
+    return _pieces(("acc", f"{n}["), *parts, ("acc", text[at:]), ("acc", "]"))
 
 
 def _io(s: Step) -> list[str]:
@@ -190,11 +168,20 @@ def step_rst(s: Step) -> list[str]:
             placeholder["inputs"] = {n: f"<{n}>" for n in s.input_names}
         placeholder |= {p.name: f"<{p.name}>" for p in s._params if p.default is p.empty}
         examples = _yaml([placeholder])
+    parts: list[str] = []  # the Python call, with annotations and defaults, one parameter a line if it is long
+    for p in _signature(s.fn).parameters.values():
+        if p.kind is p.KEYWORD_ONLY and "*" not in parts:
+            parts.append("*")
+        part = p.name if p.annotation is p.empty else f"{p.name}: {_format(p.annotation)}"
+        parts.append(part if p.default is p.empty else f"{part} = {p.default!r}")
+    call = [f"{s.fn.__name__}({', '.join(parts)})"]
+    if len(call[0]) > _WIDTH:
+        call = [f"{s.fn.__name__}(", *(f"    {p}," for p in parts), ")"]
     body = [
         ".. code-block:: python",
         "   :class: annchain-signature",
         "",
-        *(f"   {line}" for line in _call(s).splitlines()),
+        *(f"   {line}" for line in call),
         "",
         *_io(s),
         *str(NumpyDocstring(rest, _NAPOLEON, what="function")).splitlines(),  # type: ignore[arg-type]  # as napoleon documents

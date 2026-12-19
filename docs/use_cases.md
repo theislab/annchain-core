@@ -22,23 +22,22 @@ plans:
     steps:
       - {step: "anndata:load", inputs: {source: plate}, fields: [[obs, drug]]}
       - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], test: [d3, d7], val: [d8], out: [obs, split]}
-      - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, split], values: [train], out: [obs, is_fit]}
-      - {step: "anndata:write", inputs: {adata: adata}, target: prep/plate1.labels.zarr, fields: [[obs, split], [obs, is_fit]]}
+      - {step: "anndata:write", inputs: {adata: adata}, target: prep/plate1.labels.zarr, fields: [[obs, split]]}
   labels_plate2:
     inputs: {plate: plates/plate2.zarr}
     steps:
       - {step: "anndata:load", inputs: {source: plate}, fields: [[obs, drug]]}
       - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], test: [d3, d7], val: [d8], out: [obs, split]}
-      - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, split], values: [train], out: [obs, is_fit]}
-      - {step: "anndata:write", inputs: {adata: adata}, target: prep/plate2.labels.zarr, fields: [[obs, split], [obs, is_fit]]}
+      - {step: "anndata:write", inputs: {adata: adata}, target: prep/plate2.labels.zarr, fields: [[obs, split]]}
 ```
 
 The PCA must see every plate’s training cells, so one step reads all plates. Each plate is loaded with X lazy and its
-labels store after it; `anndata:concat` takes them as a `dict` of AnnData, one plan object per plate, and stacks them, X still
+labels store after it, and the project marks the training cells it fits on; `anndata:concat` takes them as a `dict` of AnnData, one plan object per plate, and stacks them, X still
 a dask array; the PCA is scanpy’s on dask, so annchain needs no PCA of its own:
 
 ```python
-from annchain import InputPaths, Plan
+from annchain_core import InputPaths, Plan
+
 from annchain import load
 
 
@@ -53,17 +52,19 @@ def read_fields(paths, **params):
 plates = {
     p: read_fields(
         [f"plates/{p}.zarr", f"prep/{p}.labels.zarr"],
-        fields=[["layers", None], ["obs", "is_fit"]],
+        fields=[["layers", None], ["obs", "split"]],
         lazy=[["layers", None]],
     )
     for p in ["plate1", "plate2"]
 }
+for plate in plates.values():
+    plate.obs["is_fit"] = (plate.obs["split"] == "train").to_numpy()  # the project's own mask
 Plan(
     plates,
     [
         {"step": "anndata:concat", "inputs": {"parts": {p: p for p in plates}}, "label": "plate", "index_unique": "-"},
         {
-            "step": "anndata:add_pca",
+            "step": "scanpy:add_pca",
             "inputs": {"adata": "adata"},
             "use": ["layers", None],
             "mask_obs": ["obs", "is_fit"],
@@ -88,7 +89,7 @@ disk:
 pcs = read_fields("prep/pca.zarr", fields=[["obsm", "pca"], ["obs", "plate"]], backed=[["obsm", "pca"]])
 ```
 
-- Exists: `add_split_labels`, `add_mask`, loads and writes, `concat` of a dict of plates, `add_pca` on lazy X
+- Exists: `add_split_labels`, loads and writes, `concat` of a dict of plates, `add_pca` on lazy X
   (scanpy's covariance PCA on dask), chains of plans, `--plan` for one task per plan.
 - Needs: a step that gathers several loaded objects into one collection, so the PCA plan can be YAML too. Projections
   per plate, as stores that load with each plate, need a selection by plate that does not read X.
@@ -107,8 +108,9 @@ inputs: {tissue: data/tissue.zarr}
 steps:
   - {step: "anndata:load", inputs: {source: tissue}, fields: [[layers, null], [obs, sample], [obsm, spatial]]}
   - {step: "anndata:select", inputs: {adata: adata}, outputs: {selected: panel}, axis: var, names: [m0, m1, m3, m5]}
-  - {step: "anndata:add_normalized", inputs: {adata: panel}, use: [layers, null], out: [layers, lognorm]}
-  - {step: "anndata:add_pca", inputs: {adata: panel}, use: [layers, lognorm], out: [obsm, pca], n_comps: 3}
+  - {step: "scanpy:add_normalize_total", inputs: {adata: panel}, use: [layers, null], out: [layers, norm]}
+  - {step: "scanpy:add_log1p", inputs: {adata: panel}, use: [layers, norm], out: [layers, lognorm]}
+  - {step: "scanpy:add_pca", inputs: {adata: panel}, use: [layers, lognorm], out: [obsm, pca], n_comps: 3}
   - {step: "anndata:add_split_labels", inputs: {adata: panel}, group_by: [[obs, sample]], test: [s4], val: [s9], out: [obs, split]}
   - {step: "anndata:write", inputs: {adata: panel}, target: prep/panel.zarr}
 ```
@@ -123,7 +125,7 @@ PyTorch Geometric graphs from AnnData:
 panel = read_fields("prep/panel.zarr", backed=[["layers", None]])
 ```
 
-- Exists: loads and writes, `select`, `add_normalized`, `add_pca`, `add_split_labels`, the chain.
+- Exists: loads and writes, `select`, `add_normalize_total`, `add_log1p`, `add_pca`, `add_split_labels`, the chain.
 - Needs: the graph steps, in the project. `select` reads the whole object and makes a new one: for a large tissue,
   select the genes in the training loader instead (reading only those columns).
 
@@ -140,19 +142,16 @@ steps:
   - {step: "anndata:select", inputs: {adata: hid_cells}, outputs: {selected: hid_panel}, axis: var, names: [CD34, CD41a, EPCR, CD38, CD90], rename: {CD41a: CD41, EPCR: CD201}}
   - {step: "anndata:select", inputs: {adata: sakurai_cells}, outputs: {selected: sakurai_panel}, axis: var, names: [CD34, CD41, CD201, CD38, CD90]}
   - {step: "anndata:add_split_labels", inputs: {adata: hid_panel}, group_by: [[obs, donor]], test: [D3], out: [obs, split]}
-  - {step: "anndata:add_mask", inputs: {adata: hid_panel}, use: [obs, split], values: [train], out: [obs, is_fit]}
-  - {step: "anndata:add_zscore", inputs: {adata: hid_panel}, use: [layers, null], mask_obs: [obs, is_fit], out: [layers, z]}
-  - {step: "anndata:add_whitening", inputs: {adata: hid_panel}, use: [layers, z], mask_obs: [obs, is_fit], out: [layers, state]}
   - {step: "anndata:write", inputs: {adata: hid_panel}, target: prep/hid.zarr}
   - {step: "anndata:write", inputs: {adata: sakurai_panel}, target: prep/sakurai.zarr}
 ```
 
 A few dozen markers: everything fits in memory and one plan is right. Both panels come out with the same markers in
-the same order. The z-score and whitening statistics are in `uns` under their keys, for the training command to map
-predictions back.
+the same order.
 
-- Exists: all of it.
-- Needs: inverse transforms, from the package whose steps fitted them (`annchain`).
+- Exists: `select` with `rename`, `add_split_labels`, loads and writes.
+- Needs: the z-score and whitening fitted on the training donors, with their inverses to map predictions back, as the
+  project's own steps.
 
 ## 4. A two-pass groupby at scale
 
@@ -221,9 +220,9 @@ like any other, replacing scripts that write into data files or produce `.npz` f
 - `hvg_per_group(adata; use, group, n_top, mask_obs)` and `score_conditions(pred, truth; ...)`: dataframes, opaque
   values written by the project's own write step.
 
-- Reconstruction targets are `anndata:add_normalized` (`target_sum: 10000`, `log1p: true`).
+- Reconstruction targets are `scanpy:add_normalize_total` (`target_sum: 10000`) then `scanpy:add_log1p`.
 
-- Exists: `add_normalized`, `add_split_labels`, `add_mask`, loads and writes.
+- Exists: `add_normalize_total`, `add_log1p`, `add_split_labels`, loads and writes.
 
 - Needs: the project steps, in the project. Finetuning and decoder training stay training commands that write model
   folders.

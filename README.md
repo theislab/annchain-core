@@ -29,8 +29,7 @@ new store: every field of its input, or only those its `fields` lists.
 annchain chain --input cells=data/cells.zarr \
   then anndata:load source=cells fields='[[obs, drug], [var, shared], [layers, null]]' \
   then anndata:add_split_labels adata=adata group_by='[[obs, drug]]' out='[obs, split]' \
-  then anndata:add_mask adata=adata use='[obs, split]' values='[train]' out='[obs, is_fit]' \
-  then anndata:add_pca adata=adata use='[layers, null]' mask_obs='[obs, is_fit]' out='[obsm, pca]' \
+  then scanpy:add_pca adata=adata use='[layers, null]' mask_var='[var, shared]' out='[obsm, pca]' \
   then anndata:write adata=adata target=pca.zarr fields='[[obs, split], [obsm, pca], [varm, pca], [uns, pca]]'
 ```
 
@@ -49,8 +48,8 @@ pip install "annchain[scanpy]"
 ```
 
 installs this engine, `annchain-core`, with AnnData support: its type, load and write, and steps such as
-`anndata:add_pca`. `pip install annchain-core` installs the engine alone, imported as `annchain_core`;
-`import annchain` gives the AnnData steps and re-exports the engine.
+`scanpy:add_pca`. `pip install annchain-core` installs the engine alone, imported as `annchain_core`;
+`import annchain` gives the AnnData steps.
 
 For more details, see the [installation][] section in the docs.
 

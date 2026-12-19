@@ -20,13 +20,13 @@ computes and what its parameters mean.
    ```text
    Examples
    --------
-   - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_var: [var, hvg], out: [obsm, pca]}
+   - {step: "scanpy:add_pca", inputs: {adata: adata}, use: [layers, null], mask_var: [var, hvg], out: [obsm, pca]}
    ```
 
 ## The rest, from the declaration
 
 With `annchain_core.sphinxext` in `conf.py`, `autostep` documents a step by its registered name, or every installed step a
-pattern matches; `` {annchain-step}`anndata:add_pca` `` links to one. Under its signature, a step lists what it reads,
+pattern matches; `` {annchain-step}`scanpy:add_pca` `` links to one. Under its signature, a step lists what it reads,
 writes and makes, each field as its body indexes it, such as `adata[A.varm[out[1]]]`.
 
 ```python
@@ -34,7 +34,7 @@ extensions = [..., "annchain_core.sphinxext"]
 ```
 
 ```rst
-.. autostep:: anndata:add_pca
+.. autostep:: scanpy:add_pca
 
 .. autostep:: anndata:*
 ```

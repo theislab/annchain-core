@@ -23,14 +23,18 @@ A written store holds the obs and var names, so it can also be a base on its own
 
 ## Make some data
 
-Make a small AnnData with 200 cells, 50 genes and a `drug` column. Save it as the base for the file examples.
+Make a small AnnData with 200 cells, 50 genes and a `drug` column, and the masks the project writes itself: `is_control`
+for the controls, and `is_fit` for the cells a fit may see, all but the held-out drugs `d1` and `d2`. annchain has no
+step that makes a mask. Save it as the base for the file examples.
 
 ```python
 import anndata as ad
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
-from annchain import Plan, write
+from annchain_core import Plan
+
+from annchain import write
 
 rng = np.random.default_rng(0)
 n_cells, n_genes = 200, 50
@@ -43,6 +47,8 @@ adata = ad.AnnData(
     ),
     var=pd.DataFrame(index=[f"gene{i}" for i in range(n_genes)]),
 )
+adata.obs["is_control"] = (adata.obs["drug"] == "control").to_numpy()
+adata.obs["is_fit"] = ~adata.obs["drug"].isin(["d1", "d2"]).to_numpy()
 Plan({"cells": adata}, [{"step": write, "inputs": {"adata": "cells"}, "target": "data/cells.zarr"}]).run()
 ```
 
@@ -54,19 +60,12 @@ Run steps in a plan, even for one step. Each run leaves `adata` unchanged. Here 
 back. Use `returns={"cells": None}` to keep the whole final object, including intermediate fields.
 
 ```python
-from annchain import add_mask, add_pca, add_split_labels
+from annchain import add_pca, add_split_labels
 
 inputs = {"adata": "cells"}
 plan = Plan(
     {"cells": adata},
     [
-        {
-            "step": add_mask,
-            "inputs": inputs,
-            "use": ["obs", "drug"],
-            "values": ["control"],
-            "out": ["obs", "is_control"],
-        },
         {
             "step": add_split_labels,
             "inputs": inputs,
@@ -75,13 +74,6 @@ plan = Plan(
             "test": ["d1"],
             "val": ["d2"],
             "out": ["obs", "split"],
-        },
-        {
-            "step": add_mask,
-            "inputs": inputs,
-            "use": ["obs", "split"],
-            "values": ["train", "all"],
-            "out": ["obs", "is_fit"],
         },
         {
             "step": add_pca,
@@ -97,13 +89,10 @@ plan = Plan(
 projection = plan.run()["cells"].obsm["pca"]
 ```
 
-- `add_mask` makes a boolean obs column: `is_control` is true where `drug` is one of `values`.
 - `add_split_labels` writes a label per cell into the obs column `split`. With `group_by=[["obs", "drug"]]`, whole
   drugs are held out: cells of `d1` get `test`, cells of `d2` get `val`, the rest get `train`. Cells where the mask
   `shared` is true (here the controls) get `all`: they belong to every split, as controls often do. The column's categories are
   `train`, `val`, `test`, `all` and `none`; this step never assigns `none`.
-- The second `add_mask` makes `is_fit`: true where `split` is one of `values`. `[train, all]` selects the
-  training cells and the shared controls.
 - `add_pca` fits a PCA on the `is_fit` cells and projects every cell into `obsm["pca"]`. `n_comps` is capped by the
   number of fitted cells and of genes.
 
@@ -116,17 +105,14 @@ and leaves through `anndata:write`, which writes only the fields it lists to a n
 # chain.yml
 inputs: {cells: data/cells.zarr}
 steps:
-  - {step: "anndata:load", inputs: {source: cells}, fields: [[obs, drug], [layers, null]]}
-  - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, drug], values: [control], out: [obs, is_control]}
+  - {step: "anndata:load", inputs: {source: cells}, fields: [[obs, drug], [obs, is_control], [obs, is_fit], [layers, null]]}
   - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], shared: [obs, is_control], test: [d1], val: [d2], out: [obs, split]}
-  - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, split], values: [train, all], out: [obs, is_fit]}
-  - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 10}
+  - {step: "scanpy:add_pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 10}
   - {step: "anndata:write", inputs: {adata: adata}, target: prep/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
 ```
 
 Each step binds its inputs to named objects: `inputs: {adata: adata}` gives the step’s `adata` input the object called
-`adata`, which the load made (a step’s new output is named after it, unless `outputs:` renames it). `[obs, is_fit]` is
-an intermediate: used, never written. A target is written once: a plan whose target exists is refused before it runs, unless the target is marked
+`adata`, which the load made (a step’s new output is named after it, unless `outputs:` renames it). A target is written once: a plan whose target exists is refused before it runs, unless the target is marked
 `{path: ..., overwrite: true}`, which replaces it when its step runs.
 
 ```bash
@@ -147,7 +133,9 @@ runs. For what `anndata:load` reads and how (`lazy: [[layers, null]]` for a PCA 
 array:
 
 ```python
-from annchain import InputPaths, Plan, load
+from annchain_core import InputPaths, Plan
+
+from annchain import load
 
 adata = Plan(
     {"stores": InputPaths(["data/cells.zarr", "prep/pca.zarr"])},
@@ -176,18 +164,16 @@ plans:
   prep:
     inputs: {cells: data/cells.zarr}
     steps:
-      - {step: "anndata:load", inputs: {source: cells}, fields: [[obs, drug], [layers, null]], lazy: [[layers, null]]}
-      - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, drug], values: [control], out: [obs, is_control]}
+      - {step: "anndata:load", inputs: {source: cells}, fields: [[obs, drug], [obs, is_control], [obs, is_fit], [layers, null]], lazy: [[layers, null]]}
       - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], shared: [obs, is_control], test: [d1], val: [d2], out: [obs, split]}
-      - {step: "anndata:add_mask", inputs: {adata: adata}, use: [obs, split], values: [train, all], out: [obs, is_fit]}
-      - {step: "anndata:add_pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 10}
+      - {step: "scanpy:add_pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 10}
       - {step: "anndata:write", inputs: {adata: adata}, target: out/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
-  scaled:
+  ordered:
     inputs: {cells: [data/cells.zarr, out/pca.zarr]}
     steps:
-      - {step: "anndata:load", inputs: {source: cells}, fields: [[obsm, pca]]}
-      - {step: "anndata:add_zscore", inputs: {adata: adata}, use: [obsm, pca], out: [obsm, pca_z]}
-      - {step: "anndata:write", inputs: {adata: adata}, target: out/scaled.zarr, fields: [[obsm, pca_z], [uns, pca_z]]}
+      - {step: "anndata:load", inputs: {source: cells}, fields: [[obs, split], [obsm, pca]]}
+      - {step: "anndata:sort", inputs: {adata: adata}, by: [[obs, split]]}
+      - {step: "anndata:write", inputs: {adata: sorted}, target: out/ordered.zarr}
 ```
 
 ```bash
@@ -195,7 +181,7 @@ annchain chain -f plans.yml
 ```
 
 If `prep` has already produced `out/pca.zarr`, run just the second plan with
-`annchain chain -f plans.yml --plan scaled`. See the [FAQ](faq.md) for staged paths and retries.
+`annchain chain -f plans.yml --plan ordered`. See the [FAQ](faq.md) for staged paths and retries.
 
 ## Plans in Python
 
@@ -208,17 +194,12 @@ If `prep` has already produced `out/pca.zarr`, run just the second plan with
 - `folder` is what relative paths are relative to; by default the working directory.
 
 ```python
-from annchain import InputPaths, Plan, PlanStep
+from annchain_core import InputPaths, Plan, PlanStep
 
 plan = Plan(
     {"cells": InputPaths("data/cells.zarr")},
     [
-        {"step": "anndata:load", "inputs": {"source": "cells"}, "fields": [["obs", "drug"]]},
-        PlanStep(
-            "anndata:add_mask",
-            inputs={"adata": "adata"},
-            params={"use": ["obs", "drug"], "values": ["control"], "out": ["obs", "is_control"]},
-        ),
+        {"step": "anndata:load", "inputs": {"source": "cells"}, "fields": [["obs", "drug"], ["obs", "is_control"]]},
         PlanStep(
             "anndata:add_split_labels",
             inputs={"adata": "adata"},

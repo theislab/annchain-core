@@ -137,7 +137,9 @@ def add_detected(adata: ad.AnnData, *, out: tuple, min_count: float = 1):
 In Python, put the registered step in a plan. Only the requested column comes back.
 
 ```python
-from annchain import InputPaths, Plan, load
+from annchain_core import InputPaths, Plan
+
+from annchain import load
 from mysteps import add_detected
 
 result = Plan(
