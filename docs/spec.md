@@ -2,23 +2,14 @@
 
 Version 0.9, draft, December 2026.
 
-annchain runs plans: steps over named objects, each step declaring which fields it reads and which
-it adds. This document states what annchain guarantees and what it requires of the steps it runs: how types and
-fields are declared, where data passes as files and where in memory, how a step receives its data, who converts it,
-and what a step must satisfy.
+This specification defines how `annchain-core` checks and runs plans and what it requires of steps and field
+handlers. The [annchain package](https://github.com/theislab/annchain) supplies the AnnData types and steps
+used in the examples.
 
-annchain reuses the scverse stack rather than defining its own. AnnData elements are what anndata reads and writes;
-data on disk reaches streaming steps as dask arrays from anndata’s lazy reader; steps compute with scanpy,
-fast-array-utils and dask. Where this document leaves something to those libraries, annchain behaves as they do.
+MUST, MUST NOT, SHOULD, SHOULD NOT and MAY have their RFC 2119 meanings. The overview, examples and notes
+marked **Why** are informative.
 
-The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as in RFC 2119. Sections marked “not
-normative” and notes marked **Why** explain and give examples; they set no requirements. Appendix A lists the choices
-this draft makes, Appendix B what is still open.
-
-annchain itself knows nothing about AnnData. AnnData appears here in examples; its type, fields, load and write
-are the `annchain` package’s, documented in its README.
-
-## 1. Overview (not normative)
+## 1. Overview
 
 A plan that loads two fields of an AnnData, fits a PCA, and writes the result to a new zarr store:
 
@@ -44,7 +35,7 @@ known. A later plan can load `[cells.zarr, pca.zarr]` as one AnnData; plans link
 What annchain guarantees, in short:
 
 1. A plan, or a chain, is checked as a whole before anything runs, from declarations and file metadata (§6).
-2. A step borrows only the fields it declares it reads (§4.8). It MUST NOT modify them (§4.10).
+2. A step borrows the fields it declares it reads (§4.8) and leaves them unchanged (§4.10).
 3. A step returns its declared writes. The engine checks and applies them (§6.2).
 4. Files enter through loads and leave through writes (§3.3). In memory, a plan leaves its inputs unchanged and
    exposes results through `returns` (§3.5–3.6).
@@ -115,9 +106,8 @@ For anyone who writes a plan, in YAML, on the command line or in Python.
 
 ### 3.3 Storage and targets
 
-- The engine knows no storage format and reads and writes no data itself: how a path is read or written is a step's
-  business.
-- Data on disk MUST enter a plan only through load steps and leave it only through write steps (§4.11).
+- Load and write steps handle storage formats. Data on disk MUST enter a plan only through load steps and
+  leave it only through write steps (§4.11).
 - A plan MUST write nothing but its targets, and the missing parent folders of its targets. Intermediates are not
   written.
 - A plan MUST NOT write to its inputs.
@@ -128,16 +118,9 @@ For anyone who writes a plan, in YAML, on the command line or in Python.
 
 ### 3.4 Where data passes
 
-  | between                | data passes                                                  | decided by            |
-  | ---------------------- | ------------------------------------------------------------ | --------------------- |
-  | two plans              | as files: an earlier plan’s targets, loaded by a later plan  | the chain             |
-  | two steps of one plan  | in memory: the plan’s objects, given to each step as in §4.8 | the engine            |
-  | a load and its readers | in memory, as the load reads them (§4.11)                    | the load’s parameters |
-
-- A later plan reads an earlier plan's results only through the earlier plan's targets. Where data passes as a file is
-  therefore decided by where the chain's plans begin and end.
-- A field passed across a plan boundary comes back as anndata's reader returns it, which may differ in type from what
-  was written (a `csr_array` is read back as a `csr_matrix`).
+Steps in a plan exchange objects in memory (§4.8). A load step determines how each field is held (§4.11).
+Plans in a chain exchange data through files. A later plan loads an earlier plan’s targets. The representation
+returned by the load can differ from the one written (§4.9).
 
 ### 3.5 What a plan returns
 
@@ -184,27 +167,14 @@ For anyone who writes a plan, in YAML, on the command line or in Python.
   - When a write step has several targets or several fielded inputs, each of its targets is taken to hold every field
     the step reads. A later plan reading a field its target lacks then passes the chain's check, and is refused by its
     own check, which every plan runs on the real files before its first step.
-- A single plan of a chain (`annchain chain --plan`) is checked alone, so its inputs MUST exist.
-- A workflow engine that stages files elsewhere replaces a plan's inputs (`--input name=path`) and targets
-  (`--target old=new`). The new paths are relative to the working directory, and `old` must be one of the plan's
-  targets.
+- `Chain.check(only=name)` and `Chain.run(only=name)` check the named plan alone. Its input paths MUST exist.
 
 ### 3.9 Reruns and failure
 
-- Targets are written once, so a plan with a target that exists is refused before anything runs (§3.3, §6.1).
-  Removing the target is how a user asks for a rerun.
-- Whether a plan needs to run again is the workflow's to decide, not the engine's: run each plan as one workflow task
-  (`annchain chain --plan`) and let the workflow skip tasks whose inputs and parameters did not change (Nextflow's
-  `-resume`).
-- A plan whose step fails raises. Targets its earlier steps wrote stay, and a rerun refuses them until they are
-  removed. Earlier plans of the chain keep their targets. Cleaning up and retrying are the workflow engine's: a
-  Nextflow task whose `--target` points into its work directory starts each retry in a fresh one.
-- A chain is not rerun whole after one of its plans fails: the earlier plans' targets exist, so the check refuses it.
-  Run the remaining plans one by one (`--plan`).
-- Settings that do not change results (chunk sizes, thread counts) belong in dask's or anndata's configuration, not in
-  step parameters.
-
-> **Why:** a workflow sees a changed step parameter as a different task, and would rerun it.
+- Each run checks its inputs and targets again. The engine does not reuse existing targets or resume a partial run.
+- If a step raises, execution stops and the error propagates. Files written by earlier steps or plans remain.
+  The engine does not clean up partial targets or restore an overwritten target.
+- The same target rules apply on a rerun (§3.3). An existing target prevents the run unless marked `overwrite`.
 
 ## 4. Steps
 
@@ -317,12 +287,12 @@ with `outputs={"model": "fitted"}`. The plan exposes it to the caller with `retu
 ### 4.8 How a step is called
 
 A decorated step is a declaration. Run it in a plan, including when it is the only step.
-The engine calls its implementation as `fn(*inputs, **params)`: the inputs positionally, in the step’s order, then the bound parameters:
-defaults filled in, field parameters parsed to fields (a field parameter holding several fields as a tuple), and each
-`OutputPath` parameter as an `OutputPath` whose `path` is the target.
+The engine calls the implementation as `fn(*inputs, **params)`. It passes inputs in declaration order and
+bound parameters by name. It fills in defaults, parses field parameters (§4.4) and supplies each target
+as an `OutputPath`.
 
-- A fielded input is a new value holding only the input's declared reads. An AnnData input holds the input's obs and
-  var names and exactly those fields. The step MUST NOT add fields to it: it returns them.
+- For a fielded object, the handler supplies a new container holding only the declared reads (§5.2).
+  An AnnData selection also keeps the observation and variable names. Path types follow §5.3.
 - An opaque input is the value itself.
 
 The declaration fixes the return shape for every call. For example, with `writes={"adata": ["out"]}` and
@@ -355,9 +325,8 @@ Neither choice gives the step permission to modify it.
   an element on the way, as a copy or in another form (§5.2).
 - A step that takes only some representations checks them at the start of its body and raises before it computes
   anything. A step that checks nothing takes its inputs in whatever form they have.
-- A step that takes several representations of a field MUST handle each, and give the same result for each, within the
-  tolerance it documents. For example, use the same solver for each: scanpy's PCA picks another default solver for
-  dask input than for numpy.
+- A step that accepts several representations of a field MUST give the same result for each, within its documented
+  tolerance.
 - Conversion, rechunking included, belongs to a step. A step MAY convert its own input, or a plan MAY use a separate
   step, such as `anndata:add_materialized`, to read a lazy or backed field into memory once for several readers. See
   [checks](checks.md).
@@ -366,21 +335,20 @@ Neither choice gives the step permission to modify it.
 
 ### 4.10 What a step guarantees
 
-A step:
-
-1. MUST return exactly its declared writes and nothing else, add no field to an input itself, and return exactly its
-   declared new outputs, each of its declared type with exactly its declared fields;
-2. MUST NOT remove or replace an element it was given, or change obs or var names;
-3. MUST NOT modify borrowed data in place, including nested objects and sparse matrix structure. A step MAY
-   modify its own private working data. For example, copy a sparse matrix before sorting its indices;
-4. MUST read only its inputs and parameters and write only its targets. It MUST NOT retain input references
+1. A step MUST return exactly its declared writes and new outputs. Each new output MUST have its declared type
+   and fields. The step MUST NOT add fields to an input itself.
+2. A step MUST NOT remove or replace an input element. For AnnData this also means preserving observation and
+   variable names.
+3. A step MUST NOT modify borrowed data in place, including nested objects and sparse matrix structure. It MAY
+   modify its own private working data. For example, copy a sparse matrix before sorting its indices.
+4. A step MUST read only its inputs and parameters and write only its targets. It MUST NOT retain input references
    outside its returned results. Results MAY share storage or deferred computations with inputs. The same rules
    apply when deferred work runs, including to blocks received by a Dask task.
 
 Even an intermediate field is borrowed at its last use. If a step returns X as a new layer, that layer may still
 share the caller’s storage after the engine drops X.
 
-For example, call an in-place Scanpy function on private working data. §6.2 describes enforcement.
+See §6.2 for the checks the engine can enforce.
 
 ### 4.11 Load and write steps
 
@@ -412,11 +380,8 @@ For example, call an in-place Scanpy function on private working data. §6.2 des
   even by the same definition run again.
 - A package exposes its steps through the `annchain.steps` entry point group, each entry point a module that registers
   steps.
-- `annchain list` (`installed_steps()`) shows what is installed. `get_step(name)` finds a step, loading the group if the
-  step is not registered yet.
-- The `annchain` command is in the annchain package, not the engine, so it uses only the engine's public API:
-  `annchain bind` prints `Step.bind(params)`, and `annchain check` prints what each step reads and writes, from
-  `Chain.check()`.
+- `installed_steps()` lists installed steps. `get_step(name)` finds a step, loading the group if the step is
+  not registered yet.
 
 ## 5. Types
 
@@ -504,8 +469,8 @@ The planner MUST refuse a plan in which, at least:
 5. a step reads a field no input or earlier step provides (a load reading a field the files lack included);
 6. a step writes a field that exists;
 7. a new output takes a name in use, or two of a step's outputs take one name;
-8. a target exists, is written twice in the chain, lies inside another target, or lies inside one of the plan's
-   inputs;
+8. a target exists without `overwrite`, is written twice in the chain, contains or lies inside another target,
+   or overlaps one of the plan's input paths (§3.3).
 9. `returns` names an object no input or step makes, fields of an opaque object or of paths, no fields, the empty
    field `[]`, or a field the object lacks once the plan ends.
 
@@ -532,48 +497,3 @@ The engine then adds the returned fields to the plan’s objects with the type�
 These guarantees assume conforming steps. The engine checks field changes. It cannot detect arbitrary mutations of
 shared storage. A handler may block a write or isolate it in a copy. An unchecked mutation can affect later steps, the
 caller or persistent data, even if the step fails. The engine cannot check retained references or deferred work.
-
-## 7. Workflow engines (not normative)
-
-annchain is not a workflow engine. It runs one plan, or the plans of a chain in order, in one process. It does not
-schedule tasks, cache results, retry a failed task or resume a run. A workflow engine such as Nextflow does those, and
-annchain runs inside it:
-
-- **Check first.** `annchain check chain.yml` in the driver checks the whole chain before any task is submitted, from
-  declarations and file metadata. A missing field, an unknown parameter or an existing target fails in seconds, not
-  hours into a run.
-- **One task per plan.** `annchain chain -f chain.yml --plan P` runs one plan, with `--input name=path` and
-  `--target old=new` for staged files (§3.8). Each task checks its plan again on the files it is given. A step is
-  never a task: a plan reads its data once and runs its steps in memory.
-- **Caching and resume are the workflow's.** Targets are written once and never changed, so the workflow's default
-  cache keys are safe without hashing large files, and its resume (Nextflow's `-resume`) skips plans whose inputs and
-  parameters did not change (§3.9).
-
-## Appendix A. Choices this draft makes
-
-Each could reasonably go the other way.
-
-- Data enters and leaves only through steps, so how a path is read or written is a checked parameter.
-- The engine itself never changes dtype, sparse layout or chunking; steps and a type's handler may (§4.9).
-- A step is one function, never chosen by what is installed or by what a load gives, so a chain runs the same code
-  on every machine.
-- annchain tracks fields, not how elements are held: a step checks what it is given, at plan time where the planner has
-  the elements and always when it runs. A mismatch after a load is therefore found when the reader runs, not before
-  the plan starts.
-
-## Appendix B. Open
-
-- **File-valued parameters** (a model folder, a gene-mapping table): declared, so the planner checks they exist and a
-  workflow stages and caches them. Needed for `add_embedding`, which applies a model folder to write `[obsm, out]`.
-
-- **Resource and environment labels** per plan (`gpu`, `env=concept`) for workflow engines.
-
-- **Value checks before running**, such as `add_mask` values among a column's categories, read from the file.
-
-- **Shape checks**: declared shapes (`n_comps`, widths of `use` and `out`).
-
-- **Writers for opaque values** (a DataFrame, a model): today a project writes one with its own write step.
-
-- **Loading a collection** from several stores in one step: collections come from Python or from steps today.
-
-- **The separator of inline chains**: `then`; `!` (as in gst-launch and GDAL) needs quoting in shells.
