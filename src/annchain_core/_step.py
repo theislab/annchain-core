@@ -134,7 +134,14 @@ class Step:
         }
         out: dict[str, ReadOnlyFieldHandler | None] = {}
         for param in self._params:
-            if not (classes := _field_classes(self._annotation(param.name))):
+            # the classes a field annotation names: A, A | B, list[A | B] (| None already dropped)
+            annotation = getattr(ann := self._annotation(param.name), "__value__", ann)  # a `type X = ...` alias
+            if typing.get_origin(annotation) is list:
+                (annotation,) = typing.get_args(annotation) or (None,)
+            union = typing.get_origin(annotation) in (typing.Union, UnionType)
+            members = typing.get_args(annotation) if union else (annotation,)
+            classes = tuple(typing.get_origin(m) or m for m in members if m is not NoneType)  # AdRef[...] -> AdRef
+            if len(classes) == 0 or not all(isinstance(cls, type) for cls in classes):
                 continue
             if claimed := [
                 handler
@@ -447,20 +454,6 @@ def get_step(name_or_step: str | Step) -> Step:
             "through an 'annchain.steps' entry point of its installed package"
         )
     return STEPS[name_or_step]
-
-
-def _field_classes(annotation: Any) -> tuple[type, ...]:
-    """The classes a field annotation names: ``A``, ``A | B``, ``list[A | B]`` (``| None`` already dropped); else ``()``."""
-    annotation = getattr(annotation, "__value__", annotation)  # a `type X = ...` alias
-    if typing.get_origin(annotation) is list:
-        (annotation,) = typing.get_args(annotation) or (None,)
-    members = (
-        typing.get_args(annotation) if typing.get_origin(annotation) in (typing.Union, UnionType) else (annotation,)
-    )
-    classes = tuple(
-        typing.get_origin(member) or member for member in members if member is not NoneType
-    )  # a generic class by its origin: AdRef[...] -> AdRef
-    return classes if all(isinstance(cls, type) for cls in classes) else ()
 
 
 def _member(annotation: Any) -> Any:

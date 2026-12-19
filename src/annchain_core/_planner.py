@@ -33,14 +33,6 @@ class _PlanObject:
     """An in-memory input."""
 
 
-def _may_be(cls: Any, annotation: Any) -> bool:
-    """Whether a value of ``cls`` (a class or a union) may be an ``annotation``; the step checks it when it runs."""
-    members = cls.__args__ if isinstance(cls, UnionType) else (cls,)
-    return cls == annotation or (
-        isinstance(annotation, type) and any(isinstance(c, type) and issubclass(c, annotation) for c in members)
-    )
-
-
 def _exists(path: Path) -> bool:
     return path.exists() or path.is_symlink()
 
@@ -179,7 +171,11 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
             errors.append(f"input {inp!r} is not bound to an object")
             continue
         if inp in st.collections:
-            if not isinstance(bound_to, Mapping) or len(bound_to) == 0 or not all(map(_is_name, bound_to.items())):
+            if (
+                not isinstance(bound_to, Mapping)
+                or len(bound_to) == 0
+                or not all(isinstance(x, str) and x for item in bound_to.items() for x in item)
+            ):
                 errors.append(
                     f"input {inp!r} takes several objects: bind it to {{member: object, ...}}, not {bound_to!r}"
                 )
@@ -242,10 +238,6 @@ def object_names(bound_to: Any) -> list[str]:
     return [v for v in (bound_to.values() if isinstance(bound_to, Mapping) else [bound_to]) if isinstance(v, str)]
 
 
-def _is_name(item: tuple[Any, Any]) -> bool:
-    return all(isinstance(x, str) and x for x in item)
-
-
 def _input_object(
     inp: str, name: str, annotation: Any, bound: BoundStep, objs, earlier_targets, errors: list[str]
 ) -> _PlanObject | None:
@@ -264,7 +256,15 @@ def _input_object(
         except Exception as e:  # noqa: BLE001  # the type's handler may raise anything: report it with the rest
             errors.append(f"input {inp!r}: {name!r}: {e}")
             return None
-    if not (want.holds(obj.value) if obj.value is not None else _may_be(obj.type.cls, annotation)):
+    if obj.value is not None:
+        fits = want.holds(obj.value)
+    else:  # whether a value of cls (a class or a union) may be an annotation; the step checks it when it runs
+        cls = obj.type.cls
+        members = cls.__args__ if isinstance(cls, UnionType) else (cls,)
+        fits = cls == annotation or (
+            isinstance(annotation, type) and any(isinstance(c, type) and issubclass(c, annotation) for c in members)
+        )
+    if not fits:
         hint = (
             "; read it with a load step"
             if obj.input_paths is not None

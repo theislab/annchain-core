@@ -19,10 +19,6 @@ from annchain_core.fields.utils import (
 )
 
 
-def _same(a: Any, b: Any) -> bool:
-    return a is b or (type(a) is type(b) and callable(getattr(a, "equals", None)) and bool(a.equals(b)))
-
-
 @dataclass(frozen=True)
 class ExpectedFields:
     """The fields an object is expected to hold, as far as the planner can tell before anything runs.
@@ -206,7 +202,15 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
                 f"{bound.name} added {in_place} to {_label(n, k)!r} in place; a step returns the fields it writes, "
                 "and the engine adds them"
             )
-        if replaced := sorted(format_field(f) for f in old if not _same(now[f], old[f])):
+        replaced = [
+            format_field(f)
+            for f, was in old.items()
+            if not (  # the same element, or an equal frame or series in its place
+                (new := now[f]) is was
+                or (type(new) is type(was) and callable(getattr(new, "equals", None)) and bool(new.equals(was)))
+            )
+        ]
+        if replaced := sorted(replaced):
             raise ValueError(
                 f"{bound.name} replaced {replaced} of {_label(n, k)!r}, which it read; a step only adds fields"
             )
