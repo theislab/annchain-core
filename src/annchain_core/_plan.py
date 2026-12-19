@@ -10,10 +10,10 @@ from typing import Any
 
 import yaml
 
-from annchain_core._planner import Lifetime, PlanError, _exists, checked, checked_chain, lifetimes, object_names
+from annchain_core._planner import Keep, PlanError, _exists, checked, checked_chain, keep_after
 from annchain_core._run import call
 from annchain_core._step import BoundStepJSON, Step, _path, _plain, bind
-from annchain_core._types import InputPaths, OutputPath, type_of
+from annchain_core._types import InputPaths, OutputPath, parse_path, type_of
 from annchain_core.fields.utils import fields_not_provided, format_field
 
 
@@ -163,11 +163,10 @@ class Plan:
         all fields. Writes belong to this run. Inputs remain unchanged, though results may share their storage.
         """
         bound_steps = checked(self)
-        lives = lifetimes(self, bound_steps)
+        keep = keep_after(self, bound_steps)
         state = dict(self.inputs)
-        for name in self.inputs:
-            _retain(state, name, lives[name], -1)
-        for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
+        self._retain(state, keep[0], initial=True)
+        for s, bound, after in zip(self.steps, bound_steps, keep[1:], strict=True):
             on_disk = {k: p for k, p in bound.targets.items() if _exists(p)}
             if existing := [str(p) for k, p in on_disk.items() if k not in bound.overwrite_targets]:
                 raise FileExistsError(f"{bound.name}: {existing[0]} exists; targets are written once")
@@ -187,41 +186,38 @@ class Plan:
             del values
             if missing := [str(p) for p in bound.targets.values() if not _exists(p)]:
                 raise ValueError(f"{bound.name}: nothing was written to {missing}")
-            for binding in s.inputs.values():
-                for name in object_names(binding):
-                    _retain(state, name, lives[name], i)
-            for out in bound.outputs:
-                name = s.outputs.get(out, out)
-                _retain(state, name, lives[name], i)
+            self._retain(state, after)
         return {name: state[name] for name in self.returns}
 
-
-def _retain(state: dict[str, Any], name: str, life: Lifetime, after: int) -> None:
-    """Drop a finished object or narrow its fields. A caller's input needs a private container before writes."""
-    if life.last <= after:
-        del state[name]
-        return
-    private = after == -1 and life.settled >= 0
-    check = after == life.settled and bool(life.returned)
-    whole = life.prefixes.get((), -1) > after
-    if whole and not private and not check:
-        return
-    value = state[name]
-    if isinstance(value, InputPaths):
-        return
-    handler = type_of(type(value)).handler
-    if handler is None:
-        return
-    have = handler.fields(value)
-    if check and (missing := fields_not_provided(life.returned, have)):
-        raise ValueError(f"returns {list(map(format_field, missing))} of {name!r}, which it does not hold")
-    if whole:
-        if private:
-            state[name] = handler.select(value, None)
-        return
-    keep = [f for f in have if life.needed(f, after)]
-    if private or len(keep) < len(have):
-        state[name] = handler.select(value, keep)
+    def _retain(self, state: dict[str, Any], keep: dict[str, Keep], *, initial: bool = False) -> None:
+        """Keep fields needed by later steps or returns. Copy a caller's container before adding fields."""
+        for name, future in keep.items():
+            if future is None:
+                del state[name]
+                continue
+            reads, writes = future
+            value = state[name]
+            handler = type_of(type(value)).handler
+            if handler is None or isinstance(value, InputPaths):
+                continue
+            private = initial and bool(writes)
+            result = self.returns.get(name, ())
+            if result is None or () in reads:
+                if private:
+                    state[name] = handler.select(value, None)
+                if not result or writes:
+                    continue
+            have = handler.fields(value)
+            returned = tuple(parse_path(handler, f) for f in result or ())
+            # Check the final result before any later step writes a target.
+            if returned and not writes and (missing := fields_not_provided(returned, have)):
+                raise ValueError(f"returns {list(map(format_field, missing))} of {name!r}, which it does not hold")
+            # Preserve both sides of a possible overwrite until the writer checks it.
+            prefixes = reads.union(returned, writes)
+            parents = {w[:i] for w in writes for i in range(1, len(w))}
+            fields = [f for f in have if f in parents or any(f[:i] in prefixes for i in range(len(f) + 1))]
+            if private or len(fields) < len(have):
+                state[name] = handler.select(value, fields)
 
 
 def _read_yaml(path: str | Path) -> dict:
