@@ -40,7 +40,12 @@ class ReadOnlyFieldHandler(Protocol):
         """Every field of ``value`` and its element, without loading data."""
 
     def select(self, value: Any, fields: Iterable[tuple] | None) -> Any:
-        """A new value holding only ``fields`` (prefixes included; ``None``: every field), its arrays shared but read-only."""
+        """Select ``fields`` (prefixes included, ``None`` for all), preserving their values.
+
+        Storage may be shared. For writable types, adding a field to the selection must leave the original
+        unchanged. An optional ``project(value, fields)`` can build plan containers separately from step inputs
+        under the same requirements.
+        """
 
 
 class FieldHandler(ReadOnlyFieldHandler, Protocol):

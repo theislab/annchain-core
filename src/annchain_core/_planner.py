@@ -45,12 +45,42 @@ def _exists(path: Path) -> bool:
     return path.exists() or path.is_symlink()
 
 
-def checked(plan: Plan) -> list[BoundStep]:
-    """The steps of ``plan`` bound; :class:`PlanError` lists every problem."""
-    bound_steps, errors, _ = simulate(plan, {})
+Returns = dict[str, tuple[tuple, ...] | None]
+
+
+def checked(plan: Plan) -> tuple[list[BoundStep], Returns]:
+    """Bound steps and parsed returns. :class:`PlanError` lists every problem."""
+    bound_steps, errors, _, returns = simulate(plan, {})
     if errors:
         raise PlanError("\n".join(errors))
-    return bound_steps
+    return bound_steps, returns
+
+
+# Future reads and writes. An empty prefix reads everything. None drops the object.
+Needs = tuple[frozenset[tuple], frozenset[tuple]]
+Keep = dict[str, Needs | None]
+
+
+def keep_after(plan: Plan, steps: list[BoundStep], returns: Returns) -> tuple[Keep, list[Keep]]:
+    """Work backwards from returns. Record only the objects touched by each step."""
+    empty: Needs = frozenset(), frozenset()
+    needed: dict[str, Needs] = {
+        name: (frozenset({()}) if fields is None else frozenset(fields), frozenset())
+        for name, fields in returns.items()
+    }
+    keep: list[Keep] = [{} for _ in steps]
+    for i in reversed(range(len(steps))):
+        spec, bound = plan.steps[i], steps[i]
+        for out in bound.outputs:
+            name = spec.outputs.get(out, out)
+            keep[i][name] = needed.pop(name, None)
+        for inp, binding in spec.inputs.items():
+            for name in object_names(binding):
+                keep[i][name] = needed.get(name)
+                reads, writes = needed.get(name, empty)
+                paths = ((),) if inp in bound.reads_whole else bound.reads[inp]
+                needed[name] = reads.union(paths), writes.union(bound.writes.get(inp, ()))
+    return {name: needed.get(name) for name in plan.inputs}, keep
 
 
 def checked_chain(plans: Mapping[str, Plan]) -> dict[str, list[BoundStep]]:
@@ -59,7 +89,7 @@ def checked_chain(plans: Mapping[str, Plan]) -> dict[str, list[BoundStep]]:
     out: dict[str, list[BoundStep]] = {}
     earlier_targets: dict[Path, ExpectedFields] = {}
     for name, plan in plans.items():
-        bound_steps, problems, new_targets = simulate(plan, earlier_targets)
+        bound_steps, problems, new_targets, _ = simulate(plan, earlier_targets)
         errors += [f"plan {name!r}: {e}" for e in problems]
         earlier_targets |= new_targets
         out[name] = bound_steps
@@ -70,11 +100,11 @@ def checked_chain(plans: Mapping[str, Plan]) -> dict[str, list[BoundStep]]:
 
 def simulate(
     plan: Plan, earlier_targets: Mapping[Path, ExpectedFields]
-) -> tuple[list[BoundStep], list[str], dict[Path, ExpectedFields]]:
+) -> tuple[list[BoundStep], list[str], dict[Path, ExpectedFields], Returns]:
     """Walk ``plan`` on what is known of its inputs.
 
     ``earlier_targets`` are paths earlier plans will write, with their fields. Returns the bound steps, every problem, and
-    the paths this plan writes.
+    the paths this plan writes and the parsed returns.
     """
     errors: list[str] = []
     objs: dict[str, _PlanObject] = {}
@@ -98,17 +128,19 @@ def simulate(
             continue
         bound_steps.append(bound)
         errors += [f"step {i} ({bound.name}): {e}" for e in _check_step(s, bound, objs, earlier_targets, new_targets)]
+    returns: Returns = {}
     for name, fields in plan.returns.items():
-        errors += _return_problems(name, fields, objs)
-    return bound_steps, errors, new_targets
+        errors += _return_problems(name, fields, objs, returns)
+    return bound_steps, errors, new_targets, returns
 
 
-def _return_problems(name: str, fields: Sequence | None, objs: dict[str, _PlanObject]) -> list[str]:
+def _return_problems(name: str, fields: Sequence | None, objs: dict[str, _PlanObject], returns: Returns) -> list[str]:
     """What stops the plan from returning ``fields`` (``None``: the object itself) of the object ``name`` once it ends."""
     if name not in objs:
         return [f"returns {name!r}, which no input or step makes (have {sorted(objs)})"]
     obj = objs[name]
     if fields is None:
+        returns[name] = None
         return []
     if obj.type.handler is None or is_paths(obj.type.cls):
         return [f"returns fields of {name!r}, of type {obj.type.name}, which is returned whole; give null"]
@@ -122,6 +154,7 @@ def _return_problems(name: str, fields: Sequence | None, objs: dict[str, _PlanOb
         return [f"returns [] of {name!r}, which is no field; give null for the whole object"]
     if missing := lacking(parsed, obj.expected):
         return [f"returns {list(map(format_field, missing))} of {name!r}, which no input or step provides"]
+    returns[name] = tuple(parsed)
     return []
 
 

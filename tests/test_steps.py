@@ -25,18 +25,78 @@ def test_a_description_has_the_keys_its_type_declares():
         assert output.keys() == annchain_core.BoundOutputJSON.__annotations__.keys()
 
 
-def test_a_direct_call_adds_the_written_field(bag):
-    double(bag, src=["a"], out=["b"])
-    np.testing.assert_array_equal(bag["b",], [0, 2, 4])
-    double(sub := SubBag(bag), src=["a"], out=["c"])
-    assert ("c",) in sub
+def test_registered_steps_are_not_callable():
+    assert not callable(double)
 
 
-def test_a_direct_call_takes_each_input_once(bag):
-    with pytest.raises(TypeError, match=r"takes the inputs \['bag'\] positionally, got 2 arguments"):
-        double(bag, bag, src=["a"], out=["b"])
-    with pytest.raises(TypeError, match=r"needs the inputs \['bag'\]"):
-        double(src=["a"], out=["b"])
+def run_bag(s, bag, **params):
+    return annchain_core.Plan(
+        {"bag": bag},
+        [{"step": s, "inputs": {"bag": "bag"}, **params}],
+        returns={"bag": None, **dict.fromkeys(s.outputs)},
+    ).run()
+
+
+def test_writes_are_local_to_the_run(bag):
+    for original in (bag, SubBag(bag)):
+        result = run_bag(double, original, src=["a"], out=["b"])
+        np.testing.assert_array_equal(result["bag"]["b",], [0, 2, 4])
+        assert ("b",) not in original
+
+
+def test_a_step_that_writes_and_makes_outputs_returns_both(bag):
+    @step("tests:fit_and_keep", reads={"bag": [["a"]]}, writes={"bag": [["fit"]]}, outputs={"model": int})
+    def fit_and_keep(bag: Bag):
+        return {("fit",): bag["a",] + 1}, 7
+
+    result = run_bag(fit_and_keep, bag)
+    assert result["model"] == 7
+    np.testing.assert_array_equal(result["bag"]["fit",], [1, 2, 3])
+
+    @step("tests:fit_only", reads={"bag": [["a"]]}, writes={"bag": [["fit2"]]}, outputs={"model": int})
+    def fit_only(bag: Bag):
+        return {("fit2",): bag["a",]}
+
+    with pytest.raises(TypeError, match=r"writes fields and makes new outputs; it returns \(writes, outputs\)"):
+        run_bag(fit_only, bag)
+
+
+def test_an_optional_write_keeps_the_same_return_shape(bag):
+    @step("tests:maybe_fit", writes={"bag": ["out"]}, outputs={"model": int})
+    def maybe_fit(bag: Bag, *, out: tuple | None = None):
+        return ({} if out is None else {"out": np.ones(1)}), 7
+
+    result = run_bag(maybe_fit, bag)
+    assert result["model"] == 7 and result["bag"].keys() == bag.keys()
+    assert ("fit",) in run_bag(maybe_fit, bag, out=["fit"])["bag"]
+
+
+def test_list_writes_are_returned_by_path(bag):
+    @step("tests:write_many", writes={"bag": ["outs"]})
+    def write_many(bag: Bag, *, outs: list[tuple]):
+        return {path: np.ones(1) for path in outs}
+
+    assert run_bag(write_many, bag, outs=[])["bag"].keys() == bag.keys()
+    assert ("b",) in run_bag(write_many, bag, outs=[["b"]])["bag"]
+
+
+@step("tests:bad_write", writes={"bag": ["out", "outs"]})
+def bad_write(bag: Bag, *, keys, outs: list[tuple], out: tuple | None = None):
+    return {tuple(k) if isinstance(k, list) else k: np.ones(1) for k in keys}
+
+
+@pytest.mark.parametrize(
+    ("params", "keys", "message"),
+    [
+        ({}, ["out"], "out is None"),
+        ({"outs": [["b"]]}, ["outs"], "outs is a list parameter"),
+        ({"out": ["b"]}, ["out", ["b"]], "twice"),
+        ({"out": ["b"]}, ["bad"], "bad_write.*invalid returned field"),
+    ],
+)
+def test_returned_fields_must_name_one_path_once(bag, params, keys, message):
+    with pytest.raises(ValueError, match=message):
+        run_bag(bad_write, bag, keys=keys, **({"outs": []} | params))
 
 
 def _unannotated(bag): ...
@@ -55,7 +115,7 @@ def test_a_parameter_typed_as_fields_is_parsed_without_being_read(bag):
     def typed(bag: Bag, *, src: tuple, also: list[tuple], one: tuple | None = None, keys: tuple[str, ...] = ()):
         seen.append((also, one, keys))
 
-    typed(bag, src=["a"], also=[["m", "x"]], one=["a"], keys=["k"])
+    run_bag(typed, bag, src=["a"], also=[["m", "x"]], one=["a"], keys=["k"])
     assert seen == [((("m", "x"),), ["a"], ["k"])]  # a field not read stays as given
     assert typed.bind({"src": ["a"], "also": [["m", "x"]]})["reads"] == {"bag": [["a"]]}
     with pytest.raises(TypeError, match=r"also is a list of fields, got 'a'"):
@@ -88,7 +148,7 @@ def test_the_step_gets_only_its_reads_read_only(bag):
         with pytest.raises(ValueError, match="read-only"):
             bag[src][0] = 9
 
-    peek(bag, src=["a"])
+    run_bag(peek, bag, src=["a"])
     assert bag["a",].flags.writeable
 
 
@@ -101,7 +161,7 @@ def test_a_prefix_reads_every_field_under_it(bag):
     def prefix(bag: Bag):
         seen.append(set(bag))
 
-    prefix(bag)
+    run_bag(prefix, bag)
     assert seen == [{("m", "x"), ("m", "y")}]
 
 
@@ -115,15 +175,25 @@ def test_a_prefix_reads_every_field_under_it(bag):
         ),
         (
             {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: bag.update({("a",): np.zeros(3), ("out",): np.ones(3)}),
+            lambda bag: bag.update({("a",): np.zeros(3)}),
             "replaced",
         ),
         (
             {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: bag.__setitem__(("c",), 0),
-            r"wrote undeclared \['\[c\]'\], did not write \['\[out\]'\]",
+            lambda bag: {("c",): 0},
+            r"returned \['\[c\]'\] for 'bag', which it does not declare it writes",
         ),
-        ({"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}, lambda bag: None, r"did not write \['\[out\]'\]"),
+        ({"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}, lambda bag: {}, r"did not return \['\[out\]'\]"),
+        (
+            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
+            lambda bag: bag.__setitem__(("out",), np.ones(3)),
+            r"added \['\[out\]'\] to 'bag' in place; a step returns the fields it writes",
+        ),
+        (
+            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
+            lambda bag: None,
+            r"writes fields; it returns them as a dict, got NoneType",
+        ),
         (
             {"outputs": {"out": (Bag, [["k"]])}},
             lambda bag: Bag({("j",): np.ones(1)}),
@@ -138,6 +208,8 @@ def test_a_prefix_reads_every_field_under_it(bag):
         "replaces a field",
         "writes another field",
         "writes nothing",
+        "writes in place",
+        "returns no dict",
         "makes other fields",
         "returns a value it does not declare",
         "returns fewer outputs",
@@ -152,8 +224,7 @@ def test_what_a_step_does_is_checked(bag, declared, body, message, request):
         return body(bag)
 
     with pytest.raises((ValueError, TypeError), match=message):
-        misbehave(bag)
-    assert set(bag) == {("a",), ("m", "x")}
+        run_bag(misbehave, bag)
 
 
 def test_declaration_resolves_parameters_and_templates():
@@ -203,9 +274,9 @@ def test_none_for_a_list_of_fields_is_every_field_and_drop_leaves_some_out():
 
     bag = Bag({("a",): np.ones(1), ("m", "x"): np.ones(1), ("m", "y"): np.ones(1)})
     assert take.bind()["reads"] == {"bag": None}
-    assert set(take(bag)) == set(bag)
-    assert set(take(bag, drop=[["m", "x"]])) == {("a",), ("m", "y")}
-    assert set(take(bag, keep=[["m"]], drop=[["m", "y"]])) == {("m", "x")}
+    assert set(run_bag(take, bag)["taken"]) == set(bag)
+    assert set(run_bag(take, bag, drop=[["m", "x"]])["taken"]) == {("a",), ("m", "y")}
+    assert set(run_bag(take, bag, keep=[["m"]], drop=[["m", "y"]])["taken"]) == {("m", "x")}
     assert take.bind({"drop": [["m"]]})["outputs"]["taken"]["fields"] == {"same_fields_as": "bag", "drop": [["m"]]}
 
     def drops_wrong(bag: Bag, *, k: int = 1): ...
@@ -345,4 +416,6 @@ def test_an_input_annotated_any_takes_anything():
     def anything(x: Any):
         return x
 
-    assert anything(3) == 3
+    assert annchain_core.Plan({"x": 3}, [{"step": anything, "inputs": {"x": "x"}}], returns={"same": None}).run() == {
+        "same": 3
+    }

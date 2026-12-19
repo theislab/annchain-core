@@ -19,7 +19,7 @@ from annchain_core import step
 
 
 def _filter(block, min_count):
-    block = block.copy()  # the X a step is given is read-only
+    block = block.copy()  # other tasks may share this block
     block.data[block.data < min_count] = 0
     block.eliminate_zeros()
     return block
@@ -30,9 +30,9 @@ def add_filtered(adata: ad.AnnData, *, min_count: float = 2):
     """X with counts below ``min_count`` set to zero, as ``layers["filtered"]``."""
     x = adata.X
     if isinstance(x, da.Array) and isinstance(x._meta, csr_matrix):
-        adata.layers["filtered"] = x.map_blocks(_filter, min_count, meta=csr_matrix((0, 0), dtype=x.dtype))
+        return {("layers", "filtered"): x.map_blocks(_filter, min_count, meta=csr_matrix((0, 0), dtype=x.dtype))}
     elif isinstance(x, csr_matrix):
-        adata.layers["filtered"] = _filter(x, min_count)
+        return {("layers", "filtered"): _filter(x, min_count)}
     else:
         raise TypeError(f"X is a {type(x).__name__}; add_filtered takes CSR, in memory or in dask blocks")
 ```
@@ -131,18 +131,23 @@ def _check(out: tuple) -> None:
 @step("mysteps:add_detected", reads={"adata": [["layers", None]]}, writes={"adata": ["out"]}, validate_params=_check)
 def add_detected(adata: ad.AnnData, *, out: tuple, min_count: float = 1):
     """The number of genes with at least ``min_count`` counts in X, per cell, as the obs column ``out``."""
-    adata.obs[out[1]] = np.asarray((adata.X >= min_count).sum(axis=1)).ravel()
+    return {"out": np.asarray((adata.X >= min_count).sum(axis=1)).ravel()}
 ```
 
-From Python, the step is a function:
+In Python, put the registered step in a plan. Only the requested column comes back.
 
 ```python
-from annchain_core import InputPaths
-from annchain import load
+from annchain import InputPaths, Plan, load
 from mysteps import add_detected
 
-adata = load(InputPaths("data/cells.zarr"), fields=[["layers", None]])
-add_detected(adata, out=["obs", "n_detected"], min_count=2)
+result = Plan(
+    {"cells": InputPaths("data/cells.zarr")},
+    [
+        {"step": load, "inputs": {"source": "cells"}, "fields": [["layers", None]]},
+        {"step": add_detected, "inputs": {"adata": "adata"}, "out": ["obs", "n_detected"], "min_count": 2},
+    ],
+    returns={"adata": [["obs", "n_detected"]]},
+).run()
 ```
 
 The command line, and any process that reads a plan file, finds a step through the `annchain.steps` entry points of

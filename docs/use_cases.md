@@ -41,9 +41,18 @@ a dask array; the PCA is scanpy’s on dask, so annchain needs no PCA of its own
 from annchain import InputPaths, Plan
 from annchain import load
 
+
+def read_fields(paths, **params):
+    return Plan(
+        {"source": InputPaths(paths)},
+        [{"step": load, "inputs": {"source": "source"}, **params}],
+        returns={"adata": None},
+    ).run()["adata"]
+
+
 plates = {
-    p: load(
-        InputPaths([f"plates/{p}.zarr", f"prep/{p}.labels.zarr"]),
+    p: read_fields(
+        [f"plates/{p}.zarr", f"prep/{p}.labels.zarr"],
         fields=[["layers", None], ["obs", "is_fit"]],
         lazy=[["layers", None]],
     )
@@ -76,7 +85,7 @@ The store is written for the stacked object, whose names are the plates’ cell 
 disk:
 
 ```python
-pcs = load(InputPaths("prep/pca.zarr"), fields=[["obsm", "pca"], ["obs", "plate"]], backed=[["obsm", "pca"]])
+pcs = read_fields("prep/pca.zarr", fields=[["obsm", "pca"], ["obs", "plate"]], backed=[["obsm", "pca"]])
 ```
 
 - Exists: `add_split_labels`, `add_mask`, loads and writes, `concat` of a dict of plates, `add_pca` on lazy X
@@ -111,7 +120,7 @@ command loads it with X left on disk and builds its batches from it, for example
 PyTorch Geometric graphs from AnnData:
 
 ```python
-panel = load(InputPaths("prep/panel.zarr"), backed=[["layers", None]])
+panel = read_fields("prep/panel.zarr", backed=[["layers", None]])
 ```
 
 - Exists: loads and writes, `select`, `add_normalized`, `add_pca`, `add_split_labels`, the chain.

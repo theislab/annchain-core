@@ -45,7 +45,7 @@ register_type(Bag, name="tests:bag", handler=BagFieldHandler())
 )
 def double(bag: Bag, *, src, out):
     """``src`` times two, into ``out``."""
-    bag[out] = bag[src] * 2
+    return {"out": bag[src] * 2}
 
 
 class BagPaths(InputPaths):

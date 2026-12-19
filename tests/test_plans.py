@@ -180,7 +180,7 @@ def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
     def lazy_writer(bag: Bag, *, target: OutputPath): ...
 
     with pytest.raises(ValueError, match="nothing was written"):
-        lazy_writer(bag, target=tmp_path / "x.json")
+        Plan({"bag": bag}, [{"step": lazy_writer, "inputs": {"bag": "bag"}, "target": tmp_path / "x.json"}]).run()
 
 
 def test_yaml_round_trip_keeps_relative_paths(stored, tmp_path):
@@ -291,7 +291,7 @@ from toy import Bag
 @step("ext:sum", reads={"bag": [["a"]]}, writes={"bag": [["s"]]})
 def total(bag: Bag):
     "The sum of a."
-    bag["s",] = np.asarray([bag["a",].sum()])
+    return {("s",): np.asarray([bag["a",].sum()])}
 """)
     steps = [load_step(), {"step": "ext:sum", "inputs": {"bag": "bag"}}, save_step("s.json", [["s"]])]
     (f := tmp_path / "chain.yml").write_text(json.dumps({"inputs": {"raw": "in.json"}, "steps": steps}))
@@ -309,11 +309,17 @@ def total(bag: Bag):
 
 
 def test_a_path_reference_made_by_hand_takes_strings(stored):
-    assert set(toy.load(InputPaths(str(stored)))) == {("a",), ("m", "x")}
+    assert set(Plan({"raw": InputPaths(str(stored))}, [load_step()], returns={"bag": None}).run()["bag"]) == {
+        ("a",),
+        ("m", "x"),
+    }
 
 
 def test_a_target_may_be_given_as_a_target(bag, tmp_path):
-    toy.save(bag, target=OutputPath(tmp_path / "o.json"), fields=[["a"]])
+    Plan(
+        {"bag": bag},
+        [{"step": toy.save, "inputs": {"bag": "bag"}, "target": OutputPath(tmp_path / "o.json"), "fields": [["a"]]}],
+    ).run()
     assert read(tmp_path / "o.json") == {"a": [0.0, 1.0, 2.0]}
 
 
@@ -324,9 +330,10 @@ def test_an_optional_output_path_is_written_when_given(bag, tmp_path):
             with report.path.open("x") as f:
                 json.dump(sorted("/".join(k) for k in bag), f)
 
-    maybe_save(bag, fields=[["a"]], report=tmp_path / "r.json")
+    spec = {"step": maybe_save, "inputs": {"bag": "bag"}}
+    Plan({"bag": bag}, [dict(spec, fields=[["a"]], report=tmp_path / "r.json")]).run()
     assert read(tmp_path / "r.json") == ["a"]
-    maybe_save(bag)  # neither given: reads the whole bag, writes nothing
+    Plan({"bag": bag}, [spec]).run()  # neither given: reads the whole bag, writes nothing
 
 
 @step("tests:shout", outputs={"loud": str})
@@ -336,7 +343,6 @@ def shout(word: str):
 
 
 def test_a_string_in_python_is_a_value(stored):
-    assert shout("world") == "WORLD"
     plan = Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}], returns={"loud": None})
     assert plan.run()["loud"] == "WORLD"
 
@@ -374,7 +380,7 @@ def copy_read(bag: Bag):
 def test_a_field_an_earlier_step_writes_may_be_read(bag):
     @step("tests:unsaid", reads={"bag": [["a"]]}, writes={"bag": [["b"]]})
     def unsaid(bag: Bag):
-        bag["b",] = bag["a",] * 2
+        return {("b",): bag["a",] * 2}
 
     Plan({"bag": bag}, [{"step": unsaid, "inputs": {"bag": "bag"}}, double_step(["b"], ["c"])]).check()
 
@@ -426,7 +432,7 @@ def test_a_load_of_a_target_an_earlier_plan_overwrites_sees_the_new_fields_not_t
 def test_a_write_of_a_prefix_lets_a_later_step_read_under_it(bag):
     @step("tests:put_under", writes={"bag": ["out"]})
     def put_under(bag: Bag, *, out: tuple):
-        bag[(*out, "a")] = np.ones(3)
+        return {(*out, "a"): np.ones(3)}
 
     @step("tests:read_one", reads={"bag": ["src"]})
     def read_one(bag: Bag, *, src: tuple): ...
@@ -639,7 +645,7 @@ def test_the_planner_refuses(e, make, message, kw):
 
 FAILS = {
     "a path given as a string": (
-        lambda e: toy.load(str(e.stored)),
+        lambda e: Plan({"raw": str(e.stored)}, [load_step()]).check(),
         PlanError,
         r"is of type str; the step takes tests:bag-paths; give a path as InputPaths",
     ),
@@ -677,15 +683,13 @@ FAILS = {
     ),
     "the one path of several": (lambda e: InputPaths([e.stored, e.stored]).path, ValueError, "has several paths"),
     "no paths": (lambda e: InputPaths([]), ValueError, "InputPaths needs a path"),
-    **{
-        f"returns {what}": (lambda e, r=returns: Plan({}, [], returns=r), ValueError, "returns maps object names to")
-        for what, returns in [
-            ("as a string", {"bag": "a"}),
-            ("as a list", ["bag"]),
-            ("with a key not a str", {1: None}),
-        ]
-    },
 }
+
+
+@pytest.mark.parametrize("returns", [{"bag": "a"}, ["bag"], {1: None}], ids=["string", "list", "non-string key"])
+def test_invalid_returns(returns):
+    with pytest.raises(ValueError, match="returns maps object names to"):
+        Plan({}, [], returns=returns)
 
 
 @pytest.mark.parametrize(("do", "error", "message"), list(FAILS.values()), ids=list(FAILS))
@@ -729,8 +733,9 @@ def test_without_returns_a_plan_returns_nothing(bag):
     assert Plan({"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}]).run() == {}
 
 
-def test_a_missing_returned_field_fails_before_later_targets(tmp_path):
-    steps = [{"step": make_any}, save_step(tmp_path / "t.json", [["a"]])]
+@pytest.mark.parametrize("fields", [None, [["a"]]])
+def test_a_missing_returned_field_fails_before_later_targets(tmp_path, fields):
+    steps = [{"step": make_any}, save_step(tmp_path / "t.json", fields)]
     plan = Plan({}, steps, returns={"bag": [["zz"]]})
     plan.check()  # the bag's fields are known once make_any runs
     for run in (plan.run, Chain({"p": plan}).run):
@@ -749,10 +754,43 @@ def test_objects_come_back_in_the_order_returns_names_them():
     assert list(got) == ["bag", "xs"]  # xs is taken before make_any runs
 
 
-def test_null_returns_the_object_itself_and_fields_a_selection(bag):
-    assert Plan({"bag": bag}, [], returns={"bag": None}).run()["bag"] is bag
+def test_null_returns_all_fields_and_fields_a_selection(bag):
+    for fields in (None, [["a"], ["m", "x"]]):
+        whole = Plan({"bag": bag}, [], returns={"bag": fields}).run()["bag"]
+        assert whole is not bag and whole.keys() == bag.keys()
+        assert np.shares_memory(whole["a",], bag["a",])
     part = Plan({"bag": bag}, [], returns={"bag": [["a"]]}).run()["bag"]
     assert part is not bag and set(part) == {("a",)}
+
+
+def test_a_whole_read_precedes_a_partial_return():
+    @step("tests:whole_before_return")
+    def whole(bag: Bag):
+        assert set(bag) == {("a",), ("m", "x")}
+
+    steps = [{"step": make_any}, {"step": whole, "inputs": {"bag": "bag"}}]
+    assert set(Plan({}, steps, returns={"bag": [["a"]]}).run()["bag"]) == {("a",)}
+
+
+def test_a_caller_input_returned_under_another_name_is_still_borrowed(bag):
+    @step("tests:pass_through", outputs={"copy": Bag})
+    def pass_through(value: object):
+        return value
+
+    steps = [{"step": pass_through, "inputs": {"value": "bag"}}, double_step(["a"], ["b"], obj="copy")]
+    result = Plan({"bag": bag}, steps, returns={"copy": None}).run()
+    assert ("b",) in result["copy"] and ("b",) not in bag
+
+
+def test_finished_objects_are_dropped_without_selecting_empty_containers(bag, monkeypatch):
+    select = toy.BagFieldHandler.select
+
+    def record(self, value, fields):
+        assert fields is None or fields
+        return select(self, value, fields)
+
+    monkeypatch.setattr(toy.BagFieldHandler, "select", record)
+    Plan({"bag": bag}, [{"step": copy_read, "inputs": {"bag": "bag"}}]).run()
 
 
 def test_returns_names_an_output_by_its_new_name(bag):
@@ -760,3 +798,95 @@ def test_returns_names_an_output_by_its_new_name(bag):
     assert set(Plan({"bag": bag}, steps, returns={"kept": [["a"]]}).run()["kept"]) == {("a",)}
     with pytest.raises(PlanError, match=r"returns 'copy', which no input or step makes"):
         Plan({"bag": bag}, steps, returns={"copy": None}).check()
+
+
+@pytest.mark.parametrize("returns", [{}, {"bag": None}, {"bag": [["c"]]}])
+def test_each_run_starts_from_the_same_input(bag, returns):
+    plan = Plan({"bag": bag}, [double_step(["a"], ["b"]), double_step(["b"], ["c"])], returns=returns)
+    for _ in range(2):
+        result = plan.run()
+        assert set(bag) == {("a",), ("m", "x")}
+        assert result.keys() == returns.keys()
+        if returns:
+            expected = set(bag) | {("b",), ("c",)} if returns["bag"] is None else {("c",)}
+            assert set(result["bag"]) == expected
+            np.testing.assert_array_equal(result["bag"]["c",], [0, 4, 8])
+
+
+def test_failure_after_a_write_leaves_the_input_unchanged(bag):
+    @step("tests:fail_after_write", reads={"bag": [["b"]]})
+    def fail(bag: Bag):
+        assert ("b",) in bag
+        raise RuntimeError("after b")
+
+    plan = Plan({"bag": bag}, [double_step(["a"], ["b"]), {"step": fail, "inputs": {"bag": "bag"}}])
+    with pytest.raises(RuntimeError, match="after b"):
+        plan.run()
+    assert ("b",) not in bag
+
+
+def test_a_renamed_output_keeps_its_container_until_a_field_expires():
+    made = []
+
+    @step("tests:make_for_lifetime", outputs={"bag": Bag})
+    def make():
+        bag = Bag({("m", "x"): np.ones(2), ("m", "y"): np.zeros(2), ("a",): np.arange(2)})
+        made.append(weakref.ref(bag))
+        return bag
+
+    @step("tests:read_all_before_prefix")
+    def whole(bag: Bag):
+        assert made[0]() is not None
+        assert set(bag) == {("m", "x"), ("m", "y"), ("a",)}
+
+    @step("tests:read_slot", reads={"bag": [["m"]]})
+    def slot(bag: Bag):
+        assert made[0]() is not None  # all fields still needed for the prefix read or the return
+        assert set(bag) == {("m", "x"), ("m", "y")}
+
+    @step("tests:after_slot", reads={"bag": [["a"]]})
+    def after(bag: Bag):
+        assert made[0]() is None
+        assert set(bag) == {("a",)}
+
+    steps = [{"step": make, "outputs": {"bag": "x"}}]
+    steps.extend({"step": s, "inputs": {"bag": "x"}} for s in (whole, slot, after))
+    assert set(Plan({}, steps, returns={"x": [["a"]]}).run()["x"]) == {("a",)}
+
+
+def test_output_with_no_fields_to_drop_is_returned_without_rebuilding():
+    made = []
+
+    @step("tests:keep_bag", outputs={"bag": Bag})
+    def make():
+        bag = Bag({("m", "x"): np.ones(2)})
+        made.append(weakref.ref(bag))
+        return bag
+
+    result = Plan({}, [{"step": make}], returns={"bag": [["m"]]}).run()
+    assert result["bag"] is made[0]()
+
+
+def test_unused_output_field_is_released_before_the_first_reader():
+    unused = []
+
+    @step("tests:make_extra", outputs={"bag": Bag})
+    def make():
+        extra = np.arange(2)
+        unused.append(weakref.ref(extra))
+        return Bag({("a",): np.ones(2), ("extra",): extra})
+
+    @step("tests:first_reader", reads={"bag": [["a"]]})
+    def first(bag: Bag):
+        assert unused[0]() is None
+
+    Plan({}, [{"step": make}, {"step": first, "inputs": {"bag": "bag"}}]).run()
+
+
+@pytest.mark.parametrize(("src", "out"), [(["a"], ["m"]), (["m", "x"], ["a", "child"])])
+def test_projection_cannot_hide_a_runtime_overwrite(stored, src, out):
+    steps = [{"step": load_unseen, "inputs": {"source": "raw"}}, double_step(src, out)]
+    plan = Plan({"raw": InputPaths(stored)}, steps)
+    plan.check()
+    with pytest.raises(ValueError, match="would overwrite"):
+        plan.run()

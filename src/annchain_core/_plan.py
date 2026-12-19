@@ -4,16 +4,16 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from annchain_core._planner import PlanError, _exists, checked, checked_chain, object_names
+from annchain_core._planner import Keep, PlanError, Returns, _exists, checked, checked_chain, keep_after
 from annchain_core._run import call
 from annchain_core._step import BoundStepJSON, Step, _path, _plain, bind
-from annchain_core._types import InputPaths, OutputPath, parse_path, type_of
+from annchain_core._types import InputPaths, OutputPath, type_of
 from annchain_core.fields.utils import fields_not_provided, format_field
 
 
@@ -89,8 +89,8 @@ class Plan:
         What relative paths, of inputs and targets, are relative to; by default the working directory when the plan
         is made.
     returns
-        What :meth:`run` returns: object name -> its fields to keep (``None``: the object itself), as the object is
-        once the plan ends. Without it, :meth:`run` returns nothing.
+        What :meth:`run` returns: object name -> its fields to keep (``None``: all fields), as the object is
+        once the plan ends. Without it, :meth:`run` returns ``{}``.
     """
 
     def __init__(
@@ -154,31 +154,20 @@ class Plan:
 
         Returns what each step does, as :meth:`Step.bind` gives it.
         """
-        return [b.to_json() for b in checked(self)]
+        return [b.to_json() for b in checked(self)[0]]
 
     def run(self) -> dict[str, Any]:
         """Check, then run every step in memory, each write step writing its target.
 
-        Returns the objects ``returns`` names, in its order (``{}`` without it). With ``null``, the object itself: an
-        in-memory input is the caller's own. With fields, a new object with only those, whose data may be the
-        original's, read-only: copy what you will write to. In-memory inputs get the fields steps add, as a step called
-        directly adds them; pass copies to keep the originals.
+        Return a dict of the requested objects in order, or ``{}`` without ``returns``. Use ``None`` to keep
+        all fields. Writes stay local to this run. Steps must treat inputs as borrowed. Results can share storage.
         """
-        bound_steps = checked(self)
-        last = {name: i for i, s in enumerate(self.steps) for v in s.inputs.values() for name in object_names(v)}
-        settled = dict.fromkeys(self.returns, -1)  # the last step that makes or writes to it
-        for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
-            written = [s.outputs.get(o, o) for o in bound.outputs]
-            written += [n for inp in bound.writes for n in object_names(s.inputs[inp])]
-            settled |= {n: i for n in written if n in settled}
-        take_after: dict[int, list[str]] = {}  # taken once settled, so a missing field fails before later targets
-        for n, i in settled.items():
-            take_after.setdefault(i, []).append(n)
+        bound_steps, returns = checked(self)
+        initial, keep = keep_after(self, bound_steps, returns)
         state = dict(self.inputs)
-        returned = dict.fromkeys(self.returns)
-        for n in take_after.get(-1, []):
-            returned[n] = _select_returned(n, state[n], self.returns[n])
-        for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
+        borrowed = {id(value) for value in self.inputs.values()}
+        _retain(state, initial, returns, borrowed)
+        for s, bound, after in zip(self.steps, bound_steps, keep, strict=True):
             on_disk = {k: p for k, p in bound.targets.items() if _exists(p)}
             if existing := [str(p) for k, p in on_disk.items() if k not in bound.overwrite_targets]:
                 raise FileExistsError(f"{bound.name}: {existing[0]} exists; targets are written once")
@@ -194,28 +183,52 @@ class Plan:
                 for inp in bound.step.inputs
             }
             targets = {k: OutputPath(p) for k, p in bound.targets.items()}
-            new = {s.outputs.get(o, o): v for o, v in call(bound, values, targets).items()}
+            state.update({s.outputs.get(o, o): v for o, v in call(bound, values, targets).items()})
+            del values
             if missing := [str(p) for p in bound.targets.values() if not _exists(p)]:
                 raise ValueError(f"{bound.name}: nothing was written to {missing}")
-            state.update(new)
-            del values
-            for n in take_after.get(i, []):
-                returned[n] = _select_returned(n, state[n], self.returns[n])
-            for name in [n for n in state if last.get(n, -1) <= i]:
-                del state[name]
-        return returned
+            _retain(state, after, returns, borrowed)
+        # Read-only caller inputs need a separate container only if returned.
+        for name, fields in returns.items():
+            value = state[name]
+            if id(value) in borrowed and not isinstance(value, InputPaths):
+                if handler := type_of(type(value)).handler:
+                    state[name] = getattr(handler, "project", handler.select)(value, fields)
+        return {name: state[name] for name in returns}
 
 
-def _select_returned(name: str, value: Any, fields: Sequence | None) -> Any:
-    """``value`` with only ``fields`` (``None``: ``value`` itself), shared or copied as a step's input is."""
-    if fields is None:
-        return value
-    handler = type_of(type(value)).handler
-    assert handler is not None  # the planner refuses fields of an opaque object
-    parsed = tuple(parse_path(handler, field) for field in fields)
-    if missing := fields_not_provided(parsed, handler.fields(value)):
-        raise ValueError(f"returns {list(map(format_field, missing))} of {name!r}, which it does not hold")
-    return handler.select(value, parsed)
+def _retain(state: dict[str, Any], keep: Keep, returns: Returns, borrowed: set[int]) -> None:
+    """Drop finished fields and isolate caller containers before writes, even under a new output name."""
+    for name, future in keep.items():
+        if future is None:
+            del state[name]
+            continue
+        reads, writes = future
+        value = state[name]
+        handler = type_of(type(value)).handler
+        if handler is None or isinstance(value, InputPaths):
+            continue
+        caller_input = id(value) in borrowed
+        wanted = returns.get(name)
+        # Check the return as soon as it is final, even before a later whole-object read.
+        have = handler.fields(value) if wanted and not writes else None
+        if have is not None and wanted and (missing := fields_not_provided(wanted, have)):
+            raise ValueError(f"returns {list(map(format_field, missing))} of {name!r}, which it does not hold")
+        if caller_input and not writes:
+            continue
+        project = getattr(handler, "project", handler.select)
+        if () in reads:
+            if caller_input:
+                state[name] = project(value, None)
+            continue
+        if have is None:
+            have = handler.fields(value)
+        # Preserve both sides of a possible overwrite until the writer checks it.
+        prefixes = reads | writes
+        parents = {w[:i] for w in writes for i in range(1, len(w))}
+        fields = [f for f in have if f in parents or any(f[:i] in prefixes for i in range(1, len(f) + 1))]
+        if caller_input or len(fields) < len(have):
+            state[name] = project(value, fields)
 
 
 def _read_yaml(path: str | Path) -> dict:

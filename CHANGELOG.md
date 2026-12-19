@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Changed
+
+- Writes stay local to a run. Plans drop intermediate fields after their last use. A returned fielded input
+  has a separate container, even when all fields are kept. Its storage can still be shared.
+- Steps return declared writes, for example `{"out": value}`. The engine checks and adds them. A step declaring
+  both writes and outputs returns `(writes, outputs)`, including `({}, model)` when no field is selected.
+- Writable handlers must preserve selected values and isolate field additions from the original container.
+  They can provide `project` for plan state and results when these need different handling from step inputs.
+
+### Removed
+
+- Direct calls to registered steps. Run even a single step in a `Plan`. To keep additions to an input named
+  `cells`, use `returns={"cells": None}` and read `plan.run()["cells"]`. Without `returns` the result is `{}`.
+
 ## [0.8.0] - 2026-12-19
 
 ### Removed

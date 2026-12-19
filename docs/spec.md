@@ -47,9 +47,10 @@ known. A later plan can load `[cells.zarr, pca.zarr]` as one AnnData; plans link
 What annchain guarantees, in short:
 
 1. A plan, or a chain, is checked as a whole before anything runs, from declarations and file metadata (§6).
-2. A step is given only the fields it declares it reads, its arrays read-only where they can be (§4.8).
-3. A step adds only the fields it declares; the engine checks this after each call (§4.10, §6.2).
-4. Data enters a plan only through load steps and leaves only through write steps; targets are written once (§3.3).
+2. A step borrows only the fields it declares it reads (§4.8). It MUST NOT modify them (§4.10).
+3. A step returns its declared writes. The engine checks and applies them (§6.2).
+4. Files enter through loads and leave through writes (§3.3). In memory, a plan leaves its inputs unchanged and
+   exposes results through `returns` (§3.5–3.6).
 5. The engine itself converts no data: conversion is done by steps, and by the type's handler where it selects or puts
    fields (§4.9).
 
@@ -89,9 +90,9 @@ Each term is defined here once; the section in brackets holds its rules.
 
 - **Plan**: inputs and steps, run in memory in one process (§3.1).
 - **In-memory input**: a plan input given as a Python value rather than as paths.
-- **Intermediate**: a field or object a plan makes that no write step writes.
+- **Intermediate**: a field or object a plan makes that it neither returns nor writes to a target.
 - **Chain**: plans in order, linked by paths: a later plan loads what an earlier plan writes (§3.8).
-- **Engine**: the code that runs steps: a plan run, or a direct call of a step (a plan of that one step).
+- **Engine**: the code that checks and runs plans.
   **Planner**: the code that checks a plan or chain before anything runs (§6).
 
 ## 3. Plans and chains
@@ -143,26 +144,24 @@ For anyone who writes a plan, in YAML, on the command line or in Python.
 
 ### 3.5 What a plan returns
 
-- `returns` maps the names of objects to the fields `Plan.run()` returns of each, as the object is once the plan ends;
-  `null` returns the object itself. For example: `returns: {hid_panel: [[layers, null], [obs]], scaler: null}`.
-- A name in `returns` is an input's, or a step's new output's after `outputs` renames it.
-- `Plan.run()` returns `{name: object}`, in the order `returns` names them:
-  - with `null`, the object itself, so an in-memory input is the caller's own;
-  - with fields, what the type's `select` gives a step's input (§4.8): a new object holding only those fields, whose
-    data MAY be the original's, read-only. A caller copies what it writes to;
-  - an object of a path type or an opaque type is returned whole, with `null`.
-- Without `returns`, `Plan.run()` returns nothing (`{}`): a plan that only writes files needs none.
-- A direct call of a step is a plan of that step returning its new outputs.
-- A chain, and `annchain chain`, drop what each plan returns; its `returns` is still checked.
+- `Plan.run()` always returns a dict, including for a single step or a single result. Without `returns` it returns `{}`.
+- `returns` maps object names to the fields to keep, in result order. A name can refer to an input or a new output
+  after renaming. For example, `returns: {cells: [[obs, split], [obsm, pca]], model: null}`.
+- `null` (`None` in Python) keeps the whole final value. Paths and opaque values take only `null`. A list keeps
+  just the selected fields, including fields under a prefix (§5.2). Both forms return a separate container for
+  a caller's writable fielded input, even when every field is selected. Storage can be shared. Copy shared data
+  before modifying it.
+- A chain checks each plan's `returns` and discards its in-memory results.
 
-### 3.6 Memory
+### 3.6 Execution state and memory
 
-- An object loaded or made in a plan stays in memory until the last step that reads it; then the engine drops it.
-- What the plan returns is taken after the last step that makes or writes to it, and kept to the end. A chain drops it
-  when that plan ends.
-- The engine holds nothing else after a plan ends, so whatever nothing else holds is freed as the plan runs.
-- An in-memory input gets the fields steps add, as a direct call adds them. If a plan fails part-way, earlier additions
-  remain in those objects; a rerun needs fresh inputs.
+- Writes belong to the run. Before adding fields to a caller's object, the engine MUST make a private container,
+  even if a step returned that object under a new name. The caller's fields stay unchanged on success and failure.
+  Files already written are not rolled back.
+- After each step, drop finished objects from the run. Keep fields needed by later steps, overwrite checks or
+  `returns`. A prefix keeps its descendants. A whole-object read or return keeps every field.
+- Rebuild a private container only when dropping fields. Inputs that receive no writes can be left intact until
+  a result is requested. Other references and lazy computations may keep the underlying data alive.
 
 ### 3.7 Plan files
 
@@ -238,7 +237,7 @@ def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mas
   imported later.
 - Its keyword-only parameters are its **parameters**. Each parameter annotated `OutputPath` or `OutputPath | None` is a
   **target**, a path the step writes. A step MAY have several; `None` writes nothing.
-- `step`, `inputs` and `outputs` are reserved, since a plan step or a call uses them: a step with a parameter or data
+- `step`, `inputs` and `outputs` are reserved, since a plan step uses them: a step with a parameter or data
   input of these names MUST be refused.
 - Step names MUST be namespaced (`anndata:add_pca`).
 - A step's name SHOULD say what kind of step it is: `add_*` only adds fields; a plain verb (`select`, `concat`, `load`,
@@ -286,7 +285,10 @@ def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mas
 
 ### 4.5 New outputs
 
-- `outputs` declares a step's new outputs, by name. Each is one of:
+Declare a new object on the step with `@step(..., outputs={"model": Model})`. A plan step can rename it
+with `outputs={"model": "fitted"}`. The plan exposes it to the caller with `returns={"fitted": None}`.
+
+- Each entry in the step's `outputs` is one of:
   - a class. A fielded class alone has its fields known once the step runs, and they are not checked;
   - `(class, fields)`: a fielded class with exactly those fields, given as in `reads`;
   - `SameFieldsAs(input)`: a new object of the input's class with exactly the fields the step reads of that input;
@@ -308,8 +310,8 @@ def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mas
 ### 4.7 Collections
 
 - A data input annotated `dict[str, T]` is a collection: it takes several objects of type `T`, its members.
-- A plan binds it to `{member: object}`, such as `inputs: {parts: {plate1: p1, plate2: p2}}`; a direct call takes a
-  dict of values. The step gets a dict, member name to value.
+- A plan binds it to `{member: object}`, such as `inputs: {parts: {plate1: p1, plate2: p2}}`.
+  The step gets a dict mapping each member name to its value.
 - A field declared on a collection, such as `[obsm, pca]`, is that field of every member, and a write adds it to every
   member. A single member cannot be addressed.
 - An error about a field names the member: `parts[plate1]`.
@@ -317,25 +319,35 @@ def add_pca(adata: ad.AnnData, *, use: tuple, out: tuple, n_comps: int = 50, mas
 
 ### 4.8 How a step is called
 
-A step is called as `fn(*inputs, **params)`: the inputs positionally, in the step’s order, then the bound parameters:
+A decorated step is a declaration. Run it in a plan, including when it is the only step.
+The engine calls its implementation as `fn(*inputs, **params)`: the inputs positionally, in the step’s order, then the bound parameters:
 defaults filled in, field parameters parsed to fields (a field parameter holding several fields as a tuple), and each
 `OutputPath` parameter as an `OutputPath` whose `path` is the target.
 
 - A fielded input is a new value holding only the input's declared reads. An AnnData input holds the input's obs and
-  var names and exactly those fields. The step adds each declared write by assigning into it:
-  `adata.obsm["pca"] = ...`, `adata.X = ...`.
+  var names and exactly those fields. The step MUST NOT add fields to it: it returns them.
 - An opaque input is the value itself.
-- New outputs are returned: nothing (`None`) when there are none, the object when there is one, a dict from output
-  name to object when there are several.
 
-What a step is given is shared where that is safe and copied where it is not; the type’s handler decides (`select`,
-§5.2). For AnnData:
+The declaration fixes the return shape for every call. For example, with `writes={"adata": ["out"]}` and
+`outputs={"model": Model}`, return `({"out": values}, model)`, or `({}, model)` when `out=None`.
 
-- NumPy arrays and the buffers of in-memory sparse matrices are shared as read-only views.
-- DataFrames, Series, dicts and lists are deep copies: a change in place is lost rather than refused.
-- Dask arrays, zarr arrays and sparse datasets are passed as they are. Steps MUST treat them as read-only.
-- A whole-object read is the same: the step gets every field, shared or copied as above, not a copy of the object. A
-  whole-object read of an AnnData with `.raw` MUST be refused.
+  | Declared on the step | Implementation returns                                  |
+  | -------------------- | ------------------------------------------------------- |
+  | Neither              | `None`                                                  |
+  | Only `writes`        | The writes dict                                         |
+  | Only `outputs`       | The single object, or a dict by output name for several |
+  | Both                 | `(writes, outputs)` using the same forms as above       |
+
+- For one written input, return `{key: value}`. For a collection, wrap these fields by member name.
+  For several written inputs, wrap each result by input name. Include every written input and member,
+  using `{}` for fields when a parameter selects none. For example,
+  `{"cells": {"out": values}, "parts": {"a": {}, "b": {}}}`.
+- A string matching a write parameter for that input names the single field it selects. Otherwise the handler
+  parses the key as a field, such as `("varm", "pca")`. For a list parameter, return each field by path.
+  A field under a declared prefix counts. Return each path only once.
+
+The step borrows every selected field, even on a whole-object read. A handler MAY share or copy data (§5.2).
+Neither choice gives the step permission to modify it.
 
 ### 4.9 Representations and conversions
 
@@ -359,17 +371,19 @@ What a step is given is shared where that is safe and copied where it is not; th
 
 A step:
 
-1. MUST add exactly its declared writes and nothing else, and return exactly its declared new outputs, each of its
-   declared type with exactly its declared fields;
+1. MUST return exactly its declared writes and nothing else, add no field to an input itself, and return exactly its
+   declared new outputs, each of its declared type with exactly its declared fields;
 2. MUST NOT remove or replace an element it was given, or change obs or var names;
-3. MUST NOT change an element it was given in place, including structural changes to a sparse matrix (an assignment at
-   a structural zero, sorting its indices). A step that needs another layout copies first;
-4. MUST read only its inputs and parameters (a load opens the paths it is given, a write writes its targets), and MUST
-   NOT keep references to its inputs after returning. A written element or new output MAY share memory with what the
-   step was given (an AnnData view of an input, an input array as a new layer).
+3. MUST NOT modify borrowed data in place, including nested objects and sparse matrix structure. A step MAY
+   modify its own private working data. For example, copy a sparse matrix before sorting its indices;
+4. MUST read only its inputs and parameters and write only its targets. It MUST NOT retain input references
+   outside its returned results. Results MAY share storage or deferred computations with inputs. The same rules
+   apply when deferred work runs, including to blocks received by a Dask task.
 
-Scanpy functions that add fields of their own are called on arrays or scratch objects. §6.2 says which of these the
-engine checks.
+Even an intermediate field is borrowed at its last use. If a step returns X as a new layer, that layer may still
+share the caller’s storage after the engine drops X.
+
+For example, call an in-place Scanpy function on private working data. §6.2 describes enforcement.
 
 ### 4.11 Load and write steps
 
@@ -431,9 +445,14 @@ For anyone who adds a type, usually in a plugin.
 - `parse(f)`: a field object from the type's notation, such as a JSON list, or from a Python value that names a field.
   It raises on anything else.
 - `fields(value)`: every field of `value` and its element, without loading data.
-- `select(value, fields)`: a new value holding only `fields` (prefixes included), its arrays shared but read-only.
-  `fields` is `None` for every field.
+- `select(value, fields)`: select fields, including prefixes (`None` means every field). For a writable type,
+  adding fields to the selection MUST leave the original object's fields unchanged. A selection MUST preserve
+  the meaning of the selected data or fail. Handlers SHOULD guard against accidental changes to shared data.
 - `put(value, field, element)`: add `element` to `value` as `field`.
+
+By default the engine also uses `select` to build private containers and results. A handler MAY provide
+`project(value, fields)` for this purpose under the same requirements. This lets a type preserve data in
+a whole result even when it refuses whole-object reads by steps.
 
 The engine holds fields as tuple paths, and the other methods take and give them. A handler whose field objects are not
 tuple paths also has:
@@ -510,15 +529,12 @@ Just before a write step runs, the engine checks each of its targets again, and 
 
 After each call, the engine MUST check guarantees 1 and 2 of §4.10 (for 2, removed or replaced elements) on every input
 and output, and refuse a violation with an error naming the step, before adding anything to the plan’s objects. A
-declared write the step did not add is a violation of 1. The engine then adds the new fields to the input objects.
+field added in place, a duplicate or undeclared returned field, and a missing write are violations of 1.
+The engine then adds the returned fields to the plan’s objects with the type’s `put`.
 
-The other guarantees are enforced only in part:
-
-- Changed obs or var names have no effect: only the new fields are added back.
-- A change in place (guarantee 3) is refused where the element is a read-only view, and has no effect where it is a
-  copy. A change in place to an opaque input, or to a dask, zarr or device (CuPy) array, cannot be checked and persists, for later
-  steps and the caller alike.
-- Guarantee 4 cannot be checked.
+These guarantees assume conforming steps. The engine checks field changes. It cannot detect arbitrary mutations of
+shared storage. A handler may block a write or isolate it in a copy. An unchecked mutation can affect later steps, the
+caller or persistent data, even if the step fails. The engine cannot check retained references or deferred work.
 
 ## 7. Workflow engines (not normative)
 
@@ -552,9 +568,15 @@ Each could reasonably go the other way.
 
 - **File-valued parameters** (a model folder, a gene-mapping table): declared, so the planner checks they exist and a
   workflow stages and caches them. Needed for `add_embedding`, which applies a model folder to write `[obsm, out]`.
+
 - **Resource and environment labels** per plan (`gpu`, `env=concept`) for workflow engines.
+
 - **Value checks before running**, such as `add_mask` values among a column's categories, read from the file.
+
 - **Shape checks**: declared shapes (`n_comps`, widths of `use` and `out`).
+
 - **Writers for opaque values** (a DataFrame, a model): today a project writes one with its own write step.
+
 - **Loading a collection** from several stores in one step: collections come from Python or from steps today.
+
 - **The separator of inline chains**: `then`; `!` (as in gst-launch and GDAL) needs quoting in shells.

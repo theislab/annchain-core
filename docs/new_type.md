@@ -25,5 +25,4 @@ steps:
   - {step: "example:write_frame", inputs: {frame: frame}, target: ratio.zarr, fields: [[ratio]]}
 ```
 
-`add_ratio` also runs on a DataFrame in Python, `add_ratio(frame, num=["hits"], den=["total"], out=["ratio"])`, and
-adds only `ratio`. A later plan can read `ratio.zarr` before it exists: its columns are what this plan writes.
+A later plan can read `ratio.zarr` before it exists: its columns are what this plan writes.

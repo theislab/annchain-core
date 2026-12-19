@@ -11,8 +11,7 @@ from annchain_core.fields import SameFieldsAs
 @step("tests:total_each", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
 def total_each(bags: dict[str, Bag]):
     """The total of ``a`` into ``total``, for every member."""
-    for b in bags.values():
-        b["total",] = np.asarray([b["a",].sum()])
+    return {k: {("total",): np.asarray([b["a",].sum()])} for k, b in bags.items()}
 
 
 @step("tests:stack", reads={"bags": [["a"]]}, outputs={"stacked": (Bag, [["a"]])})
@@ -25,7 +24,8 @@ def stack(bags: dict[str, Bag]):
 @step("tests:total_first", reads={"bags": [["a"]]}, writes={"bags": [["total"]]})
 def total_first(bags: dict[str, Bag]):
     """Declares ``total`` of every member, writes only the first."""
-    next(iter(bags.values()))["total",] = np.ones(1)
+    first = next(iter(bags))
+    return {k: {("total",): np.ones(1)} if k == first else {} for k in bags}
 
 
 def _takes_bags(bags: dict[str, Bag]): ...
@@ -35,11 +35,40 @@ def one(a=1.0, field="a"):
     return Bag({(field,): np.full(2, a)})
 
 
-def test_a_direct_call_takes_a_dict_and_binds_each_member():
+def members(s, bags):
+    inputs = {"bags": {name: name for name in bags}}
+    return Plan(bags, [{"step": s, "inputs": inputs}], returns=dict.fromkeys([*bags, *s.outputs])).run()
+
+
+def test_a_plan_binds_each_member():
     bags = {"y": one(1.0), "x": Bag({("a",): np.zeros(1), ("z",): np.ones(1)})}
-    total_each(bags)
-    assert [b["total",][0] for b in bags.values()] == [2.0, 0.0]
-    assert stack(bags)["a",].tolist() == [1, 1, 0]
+    result = members(total_each, bags)
+    assert [b["total",][0] for b in result.values()] == [2.0, 0.0]
+    assert all(("total",) not in b for b in bags.values())
+    assert members(stack, bags)["stacked"]["a",].tolist() == [1, 1, 0]
+
+
+def test_writes_to_an_input_and_a_collection():
+    returned = {"single": {"out": np.ones(1)}, "parts": {"a": {}, "b": {}}}
+
+    @step("tests:write_both", writes={"single": ["out"], "parts": ["other"]})
+    def both(single: Bag, parts: dict[str, Bag], *, out: tuple, other: tuple | None = None):
+        return returned
+
+    spec = {"step": both, "inputs": {"single": "x", "parts": {"a": "y", "b": "z"}}, "out": ["b"]}
+    plan = Plan({"x": one(), "y": one(), "z": one()}, [spec], returns={"x": None, "y": None})
+    got = plan.run()
+    assert ("b",) in got["x"] and set(got["y"]) == {("a",)}
+
+    del returned["parts"]
+    with pytest.raises(ValueError, match="writes to"):
+        plan.run()
+    returned["parts"] = {"a": {}}
+    with pytest.raises(ValueError, match="every member"):
+        plan.run()
+    returned["parts"]["b"] = 1
+    with pytest.raises(TypeError, match=r"parts\[b\].*as a dict"):
+        plan.run()
 
 
 def test_a_plan_file_names_each_member(tmp_path):
@@ -69,22 +98,23 @@ def test_what_is_written_to_each_member_is_known_to_later_steps():
             {"step": total_each, "inputs": {"bags": {"x": "x", "y": "y"}}},
             {"step": double, "inputs": {"bag": "y"}, "src": ["total"], "out": ["t"]},
         ],
-        returns={"x": [["total"]]},
+        returns={"x": [["total"]], "y": None},
     )
-    assert ("total",) in plan.run()["x"]  # written as a member
-    assert y["t",].tolist() == [8.0]
+    result = plan.run()
+    assert ("total",) in result["x"]  # written as a member
+    assert result["y"]["t",].tolist() == [8.0]
 
 
 @pytest.mark.parametrize(
     ("do", "error", "message"),
     [
         (
-            lambda: total_each({"x": one(), "y": one(field="z")}),
+            lambda: members(total_each, {"x": one(), "y": one(field="z")}),
             PlanError,
-            r"reads \['\[a\]'\] of 'bags\[y\]', which no input",
+            r"reads \['\[a\]'\] of 'y', which no input",
         ),
         (
-            lambda: total_each({}),
+            lambda: members(total_each, {}),
             PlanError,
             r"input 'bags' takes several objects: bind it to \{member: object, \.\.\.\}",
         ),
@@ -94,7 +124,9 @@ def test_what_is_written_to_each_member_is_known_to_later_steps():
             r"input 'bags' takes several objects: bind it to \{member: object, \.\.\.\}, not 'bags'",
         ),
         (
-            lambda: double({"x": one()}, src=["a"], out=["b"]),
+            lambda: Plan(
+                {"bag": {"x": one()}}, [{"step": double, "inputs": {"bag": "bag"}, "src": ["a"], "out": ["b"]}]
+            ).check(),
             PlanError,
             "'bag' is of type dict; the step takes tests:bag",
         ),
@@ -110,7 +142,11 @@ def test_what_is_written_to_each_member_is_known_to_later_steps():
             PlanError,
             r"would overwrite \['\[total\]'\] of 'x'",
         ),
-        (lambda: total_first({"x": one(), "y": one()}), ValueError, r"did not write \['\[total\]'\] of 'bags\[y\]'"),
+        (
+            lambda: members(total_first, {"x": one(), "y": one()}),
+            ValueError,
+            r"did not return \['\[total\]'\] of 'bags\[y\]'",
+        ),
         (
             lambda: step("tests:copy_all", outputs={"o": SameFieldsAs("bags")})(_takes_bags).inputs,
             TypeError,
@@ -131,3 +167,14 @@ def test_what_is_written_to_each_member_is_known_to_later_steps():
 def test_a_collection_mistake_is_refused(do, error, message):
     with pytest.raises(error, match=message):
         do()
+
+
+def test_members_keep_distinct_fields_for_later_reads_and_returns():
+    steps = [
+        {"step": total_each, "inputs": {"bags": {"first": "x", "second": "y"}}},
+        {"step": double, "inputs": {"bag": "y"}, "src": ["total"], "out": ["twice"]},
+    ]
+    result = Plan({"x": one(), "y": one(2)}, steps, returns={"x": [["a"]], "y": [["twice"]]}).run()
+    assert set(result["x"]) == {("a",)}
+    assert set(result["y"]) == {("twice",)}
+    assert result["y"]["twice",].tolist() == [8]
