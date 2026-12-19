@@ -191,12 +191,11 @@ plans:
 ```
 
 ```bash
-annchain chain -f plans.yml                 # both plans
-annchain chain -f plans.yml --plan scaled   # one plan, e.g. as one workflow task
+annchain chain -f plans.yml
 ```
 
-A workflow engine that stages files elsewhere replaces a plan’s inputs and targets:
-`--input cells='[cells.zarr, pca.zarr]' --target out/scaled.zarr=scaled.zarr`.
+If `prep` has already produced `out/pca.zarr`, run just the second plan with
+`annchain chain -f plans.yml --plan scaled`. See the [FAQ](faq.md) for staged paths and retries.
 
 ## Plans in Python
 

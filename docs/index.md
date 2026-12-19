@@ -9,6 +9,7 @@
 installation.md
 quickstart.md
 use_cases.md
+faq.md
 ```
 
 ```{toctree}
@@ -37,6 +38,7 @@ spec.md
 
 changelog.md
 contributing.md
+open_questions.md
 citation.md
 references.md
 ```
