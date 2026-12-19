@@ -134,15 +134,20 @@ def add_detected(adata: ad.AnnData, *, out: tuple, min_count: float = 1):
     return {"out": np.asarray((adata.X >= min_count).sum(axis=1)).ravel()}
 ```
 
-From Python, the step is a function:
+In Python, put the registered step in a plan. Only the requested column comes back.
 
 ```python
-from annchain_core import InputPaths
-from annchain import load
+from annchain import InputPaths, Plan, load
 from mysteps import add_detected
 
-adata = load(InputPaths("data/cells.zarr"), fields=[["layers", None]])
-add_detected(adata, out=["obs", "n_detected"], min_count=2)
+result = Plan(
+    {"cells": InputPaths("data/cells.zarr")},
+    [
+        {"step": load, "inputs": {"source": "cells"}, "fields": [["layers", None]]},
+        {"step": add_detected, "inputs": {"adata": "adata"}, "out": ["obs", "n_detected"], "min_count": 2},
+    ],
+    returns={"adata": [["obs", "n_detected"]]},
+).run()
 ```
 
 The command line, and any process that reads a plan file, finds a step through the `annchain.steps` entry points of

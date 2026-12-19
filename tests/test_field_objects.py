@@ -68,7 +68,8 @@ def box_copy(box: Box, *, src: Key, out: Key, also: list[Key | Slot] = [], n: in
 
 def test_a_step_gets_field_objects_and_a_template_formats_their_paths():
     box = Box({("m", "x"): np.arange(3.0)})
-    box_copy(box, src=["m", "x"], out=Key(("m", "y")), also=[["m"]])
+    spec = {"step": box_copy, "inputs": {"box": "box"}, "src": ["m", "x"], "out": Key(("m", "y")), "also": [["m"]]}
+    box = Plan({"box": box}, [spec], returns={"box": None}).run()["box"]
     assert GOT == {"src": Key(("m", "x")), "also": (Slot(("m",)),)}
     assert set(box) == {("m", "x"), ("m", "y"), ("meta", "y")}
 

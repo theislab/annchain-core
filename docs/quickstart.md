@@ -23,15 +23,14 @@ A written store holds the obs and var names, so it can also be a base on its own
 
 ## Make some data
 
-A small AnnData: 200 cells, 50 genes, and a `drug` column. `write` is the `anndata:write` step called directly: it
-writes `adata` to a new store and refuses a target that exists.
+Make a small AnnData with 200 cells, 50 genes and a `drug` column. Save it as the base for the file examples.
 
 ```python
 import anndata as ad
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
-from annchain import write
+from annchain import Plan, write
 
 rng = np.random.default_rng(0)
 n_cells, n_genes = 200, 50
@@ -44,24 +43,58 @@ adata = ad.AnnData(
     ),
     var=pd.DataFrame(index=[f"gene{i}" for i in range(n_genes)]),
 )
-write(adata, target="data/cells.zarr")
+Plan({"cells": adata}, [{"step": write, "inputs": {"adata": "cells"}, "target": "data/cells.zarr"}]).run()
 ```
 
 In Python, relative paths are relative to the working directory. In a plan file they are relative to the file.
 
 ## Steps in memory
 
-A step called on an AnnData adds its fields to it, like scanpy:
+Run steps in a plan, even for one step. Each run leaves `adata` unchanged. Here only the PCA projection comes
+back. Use `returns={"cells": None}` to keep the whole final object, including intermediate fields.
 
 ```python
 from annchain import add_mask, add_pca, add_split_labels
 
-add_mask(adata, use=["obs", "drug"], values=["control"], out=["obs", "is_control"])
-add_split_labels(
-    adata, group_by=[["obs", "drug"]], shared=["obs", "is_control"], test=["d1"], val=["d2"], out=["obs", "split"]
+inputs = {"adata": "cells"}
+plan = Plan(
+    {"cells": adata},
+    [
+        {
+            "step": add_mask,
+            "inputs": inputs,
+            "use": ["obs", "drug"],
+            "values": ["control"],
+            "out": ["obs", "is_control"],
+        },
+        {
+            "step": add_split_labels,
+            "inputs": inputs,
+            "group_by": [["obs", "drug"]],
+            "shared": ["obs", "is_control"],
+            "test": ["d1"],
+            "val": ["d2"],
+            "out": ["obs", "split"],
+        },
+        {
+            "step": add_mask,
+            "inputs": inputs,
+            "use": ["obs", "split"],
+            "values": ["train", "all"],
+            "out": ["obs", "is_fit"],
+        },
+        {
+            "step": add_pca,
+            "inputs": inputs,
+            "use": ["layers", None],
+            "mask_obs": ["obs", "is_fit"],
+            "out": ["obsm", "pca"],
+            "n_comps": 10,
+        },
+    ],
+    returns={"cells": [["obsm", "pca"]]},
 )
-add_mask(adata, use=["obs", "split"], values=["train", "all"], out=["obs", "is_fit"])
-add_pca(adata, use=["layers", None], mask_obs=["obs", "is_fit"], out=["obsm", "pca"], n_comps=10)
+projection = plan.run()["cells"].obsm["pca"]
 ```
 
 - `add_mask` makes a boolean obs column: `is_control` is true where `drug` is one of `values`.
@@ -74,7 +107,7 @@ add_pca(adata, use=["layers", None], mask_obs=["obs", "is_fit"], out=["obsm", "p
 - `add_pca` fits a PCA on the `is_fit` cells and projects every cell into `obsm["pca"]`. `n_comps` is capped by the
   number of fitted cells and of genes.
 
-## The same as a plan
+## The same steps in a plan file
 
 A plan names its inputs and lists its steps. Data enters through `anndata:load`, which reads only the fields it lists,
 and leaves through `anndata:write`, which writes only the fields it lists to a new store:
@@ -114,14 +147,20 @@ runs. For what `anndata:load` reads and how (`lazy: [[layers, null]]` for a PCA 
 array:
 
 ```python
-from annchain import InputPaths
-from annchain import load
+from annchain import InputPaths, Plan, load
 
-adata = load(
-    InputPaths(["data/cells.zarr", "prep/pca.zarr"]),
-    fields=[["obs", "drug"], ["obs", "split"], ["obsm", "pca"]],
-    backed=[["obsm", "pca"]],
-)
+adata = Plan(
+    {"stores": InputPaths(["data/cells.zarr", "prep/pca.zarr"])},
+    [
+        {
+            "step": load,
+            "inputs": {"source": "stores"},
+            "fields": [["obs", "drug"], ["obs", "split"], ["obsm", "pca"]],
+            "backed": [["obsm", "pca"]],
+        }
+    ],
+    returns={"adata": None},
+).run()["adata"]
 ```
 
 A field may be in only one of the paths. A store written from a base and its stores is another store of that base.
@@ -161,11 +200,12 @@ A workflow engine that stages files elsewhere replaces a plan’s inputs and tar
 
 ## Plans in Python
 
-`Plan(inputs, steps, folder=None)` is the same plan in Python:
+`Plan(inputs, steps, folder=None, returns=None)` is the same plan in Python:
 
 - `inputs` maps object names to values. A file is `InputPaths(path)` or `InputPaths([base, *stores])`; a string is
   only a string. In-memory values, such as an AnnData, can be inputs too.
 - `steps` are dicts, as in YAML, or `PlanStep(step, inputs=..., outputs=None, params=None)`.
+- `returns` chooses what to keep in memory. Without it, `run()` returns `{}`.
 - `folder` is what relative paths are relative to; by default the working directory.
 
 ```python

@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning][].
 
 ### Changed
 
+- Run registered steps in a `Plan`. Direct calls are removed. Plan writes stay local to each run, including when a
+  later step fails. To keep additions to an input named `cells`, use `returns={"cells": None}` and read
+  `plan.run()["cells"]`. Without `returns` the result is `{}`.
+
 - A step returns the fields it writes, and the engine adds them with the type's `put`: `return {"out": value}`, a
   key being a write parameter's name or a field such as `("varm", "pca")`. A step that also makes new outputs returns
   `(writes, outputs)`. A step that adds a field to an input itself is refused (`added [...] in place`), so the fields

@@ -12,7 +12,7 @@ import yaml
 
 from annchain_core._planner import PlanError, _exists, checked, checked_chain, object_names
 from annchain_core._run import call
-from annchain_core._step import BoundStepJSON, Step, _path, _plain, bind
+from annchain_core._step import BoundStep, BoundStepJSON, Step, _path, _plain, bind
 from annchain_core._types import InputPaths, OutputPath, parse_path, type_of
 from annchain_core.fields.utils import fields_not_provided, format_field
 
@@ -89,8 +89,8 @@ class Plan:
         What relative paths, of inputs and targets, are relative to; by default the working directory when the plan
         is made.
     returns
-        What :meth:`run` returns: object name -> its fields to keep (``None``: the object itself), as the object is
-        once the plan ends. Without it, :meth:`run` returns nothing.
+        What :meth:`run` returns: object name -> its fields to keep (``None``: all fields), as the object is
+        once the plan ends. Without it, :meth:`run` returns ``{}``.
     """
 
     def __init__(
@@ -159,22 +159,22 @@ class Plan:
     def run(self) -> dict[str, Any]:
         """Check, then run every step in memory, each write step writing its target.
 
-        Returns the objects ``returns`` names, in its order (``{}`` without it). With ``null``, the object itself: an
-        in-memory input is the caller's own. With fields, a new object with only those, whose data may be the
-        original's, read-only: copy what you will write to. In-memory inputs get the fields steps add, as a step called
-        directly adds them; pass copies to keep the originals.
+        Return a dict of the requested objects in order, or ``{}`` without ``returns``. Use ``None`` to keep
+        all fields. Writes belong to this run. Inputs remain unchanged, though results may share their storage.
         """
         bound_steps = checked(self)
         last = {name: i for i, s in enumerate(self.steps) for v in s.inputs.values() for name in object_names(v)}
+        written_inputs: set[str] = set()
         settled = dict.fromkeys(self.returns, -1)  # the last step that makes or writes to it
         for i, (s, bound) in enumerate(zip(self.steps, bound_steps, strict=True)):
             written = [s.outputs.get(o, o) for o in bound.outputs]
             written += [n for inp in bound.writes for n in object_names(s.inputs[inp])]
+            written_inputs.update(n for n in written if n in self.inputs)
             settled |= {n: i for n in written if n in settled}
         take_after: dict[int, list[str]] = {}  # taken once settled, so a missing field fails before later targets
         for n, i in settled.items():
             take_after.setdefault(i, []).append(n)
-        state = dict(self.inputs)
+        state = _initial_state(self, bound_steps, written_inputs)
         returned = dict.fromkeys(self.returns)
         for n in take_after.get(-1, []):
             returned[n] = _select_returned(n, state[n], self.returns[n])
@@ -204,6 +204,30 @@ class Plan:
             for name in [n for n in state if last.get(n, -1) <= i]:
                 del state[name]
         return returned
+
+
+def _initial_state(plan: Plan, steps: list[BoundStep], written: set[str]) -> dict[str, Any]:
+    """Give inputs that receive writes a private container, selecting only data needed by the plan."""
+    state = dict(plan.inputs)
+    if not written:
+        return state
+    reads: dict[str, set[tuple]] = {name: set() for name in written}
+    whole = {name for name, fields in plan.returns.items() if fields is None}
+    for spec, bound in zip(plan.steps, steps, strict=True):
+        for inp, binding in spec.inputs.items():
+            for name in object_names(binding):
+                if name in written:
+                    if inp in bound.reads_whole:
+                        whole.add(name)
+                    else:
+                        reads[name].update(bound.reads[inp])
+    for name, fields in reads.items():
+        value = state[name]
+        handler = type_of(type(value)).handler
+        assert handler is not None
+        fields.update(parse_path(handler, f) for f in plan.returns.get(name) or ())
+        state[name] = handler.select(value, None if name in whole else fields)
+    return state
 
 
 def _select_returned(name: str, value: Any, fields: Sequence | None) -> Any:

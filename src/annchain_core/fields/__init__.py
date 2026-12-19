@@ -40,7 +40,7 @@ class ReadOnlyFieldHandler(Protocol):
         """Every field of ``value`` and its element, without loading data."""
 
     def select(self, value: Any, fields: Iterable[tuple] | None) -> Any:
-        """A new value holding only ``fields`` (prefixes included; ``None``: every field), its arrays shared but read-only."""
+        """A new value holding only ``fields`` (prefixes included; ``None``: every field), storage may be shared."""
 
 
 class FieldHandler(ReadOnlyFieldHandler, Protocol):

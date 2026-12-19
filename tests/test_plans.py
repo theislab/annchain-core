@@ -180,7 +180,7 @@ def test_a_target_the_step_did_not_write_fails(bag, tmp_path):
     def lazy_writer(bag: Bag, *, target: OutputPath): ...
 
     with pytest.raises(ValueError, match="nothing was written"):
-        lazy_writer(bag, target=tmp_path / "x.json")
+        Plan({"bag": bag}, [{"step": lazy_writer, "inputs": {"bag": "bag"}, "target": tmp_path / "x.json"}]).run()
 
 
 def test_yaml_round_trip_keeps_relative_paths(stored, tmp_path):
@@ -309,11 +309,17 @@ def total(bag: Bag):
 
 
 def test_a_path_reference_made_by_hand_takes_strings(stored):
-    assert set(toy.load(InputPaths(str(stored)))) == {("a",), ("m", "x")}
+    assert set(Plan({"raw": InputPaths(str(stored))}, [load_step()], returns={"bag": None}).run()["bag"]) == {
+        ("a",),
+        ("m", "x"),
+    }
 
 
 def test_a_target_may_be_given_as_a_target(bag, tmp_path):
-    toy.save(bag, target=OutputPath(tmp_path / "o.json"), fields=[["a"]])
+    Plan(
+        {"bag": bag},
+        [{"step": toy.save, "inputs": {"bag": "bag"}, "target": OutputPath(tmp_path / "o.json"), "fields": [["a"]]}],
+    ).run()
     assert read(tmp_path / "o.json") == {"a": [0.0, 1.0, 2.0]}
 
 
@@ -324,9 +330,10 @@ def test_an_optional_output_path_is_written_when_given(bag, tmp_path):
             with report.path.open("x") as f:
                 json.dump(sorted("/".join(k) for k in bag), f)
 
-    maybe_save(bag, fields=[["a"]], report=tmp_path / "r.json")
+    spec = {"step": maybe_save, "inputs": {"bag": "bag"}}
+    Plan({"bag": bag}, [dict(spec, fields=[["a"]], report=tmp_path / "r.json")]).run()
     assert read(tmp_path / "r.json") == ["a"]
-    maybe_save(bag)  # neither given: reads the whole bag, writes nothing
+    Plan({"bag": bag}, [spec]).run()  # neither given: reads the whole bag, writes nothing
 
 
 @step("tests:shout", outputs={"loud": str})
@@ -336,7 +343,6 @@ def shout(word: str):
 
 
 def test_a_string_in_python_is_a_value(stored):
-    assert shout("world") == "WORLD"
     plan = Plan({"w": "world"}, [{"step": shout, "inputs": {"word": "w"}}], returns={"loud": None})
     assert plan.run()["loud"] == "WORLD"
 
@@ -639,7 +645,7 @@ def test_the_planner_refuses(e, make, message, kw):
 
 FAILS = {
     "a path given as a string": (
-        lambda e: toy.load(str(e.stored)),
+        lambda e: Plan({"raw": str(e.stored)}, [load_step()]).check(),
         PlanError,
         r"is of type str; the step takes tests:bag-paths; give a path as InputPaths",
     ),
@@ -677,15 +683,13 @@ FAILS = {
     ),
     "the one path of several": (lambda e: InputPaths([e.stored, e.stored]).path, ValueError, "has several paths"),
     "no paths": (lambda e: InputPaths([]), ValueError, "InputPaths needs a path"),
-    **{
-        f"returns {what}": (lambda e, r=returns: Plan({}, [], returns=r), ValueError, "returns maps object names to")
-        for what, returns in [
-            ("as a string", {"bag": "a"}),
-            ("as a list", ["bag"]),
-            ("with a key not a str", {1: None}),
-        ]
-    },
 }
+
+
+@pytest.mark.parametrize("returns", [{"bag": "a"}, ["bag"], {1: None}], ids=["string", "list", "non-string key"])
+def test_invalid_returns(returns):
+    with pytest.raises(ValueError, match="returns maps object names to"):
+        Plan({}, [], returns=returns)
 
 
 @pytest.mark.parametrize(("do", "error", "message"), list(FAILS.values()), ids=list(FAILS))
@@ -749,8 +753,8 @@ def test_objects_come_back_in_the_order_returns_names_them():
     assert list(got) == ["bag", "xs"]  # xs is taken before make_any runs
 
 
-def test_null_returns_the_object_itself_and_fields_a_selection(bag):
-    assert Plan({"bag": bag}, [], returns={"bag": None}).run()["bag"] is bag
+def test_null_returns_all_fields_and_fields_a_selection(bag):
+    assert Plan({"bag": bag}, [], returns={"bag": None}).run()["bag"].keys() == bag.keys()
     part = Plan({"bag": bag}, [], returns={"bag": [["a"]]}).run()["bag"]
     assert part is not bag and set(part) == {("a",)}
 
@@ -760,3 +764,28 @@ def test_returns_names_an_output_by_its_new_name(bag):
     assert set(Plan({"bag": bag}, steps, returns={"kept": [["a"]]}).run()["kept"]) == {("a",)}
     with pytest.raises(PlanError, match=r"returns 'copy', which no input or step makes"):
         Plan({"bag": bag}, steps, returns={"copy": None}).check()
+
+
+@pytest.mark.parametrize("returns", [{}, {"bag": None}, {"bag": [["c"]]}])
+def test_each_run_starts_from_the_same_input(bag, returns):
+    plan = Plan({"bag": bag}, [double_step(["a"], ["b"]), double_step(["b"], ["c"])], returns=returns)
+    for _ in range(2):
+        result = plan.run()
+        assert set(bag) == {("a",), ("m", "x")}
+        assert result.keys() == returns.keys()
+        if returns:
+            expected = set(bag) | {("b",), ("c",)} if returns["bag"] is None else {("c",)}
+            assert set(result["bag"]) == expected
+            np.testing.assert_array_equal(result["bag"]["c",], [0, 4, 8])
+
+
+def test_failure_after_a_write_leaves_the_input_unchanged(bag):
+    @step("tests:fail_after_write", reads={"bag": [["b"]]})
+    def fail(bag: Bag):
+        assert ("b",) in bag
+        raise RuntimeError("after b")
+
+    plan = Plan({"bag": bag}, [double_step(["a"], ["b"]), {"step": fail, "inputs": {"bag": "bag"}}])
+    with pytest.raises(RuntimeError, match="after b"):
+        plan.run()
+    assert ("b",) not in bag

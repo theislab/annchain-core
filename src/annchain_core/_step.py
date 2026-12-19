@@ -28,7 +28,7 @@ def _signature(fn: Callable) -> inspect.Signature:
 
 @dataclass(eq=False)
 class Step:
-    """A registered step; calling it runs it on in-memory values, as a plan of this one step."""
+    """A registered step. Bind it in a plan and run the plan with :meth:`Plan.run`."""
 
     name: str
     fn: Callable
@@ -171,28 +171,6 @@ class Step:
     def _params(self) -> list[inspect.Parameter]:
         """The keyword-only parameters."""
         return [p for p in _signature(self.fn).parameters.values() if p.kind is p.KEYWORD_ONLY]
-
-    def __call__(self, *args, **kwargs):
-        from annchain_core._plan import Plan, PlanStep
-
-        if len(args) > len(self.input_names):
-            raise TypeError(
-                f"{self.name} takes the inputs {list(self.input_names)} positionally, got {len(args)} arguments"
-            )
-        values = dict(zip(self.input_names, args, strict=False))
-        values |= {k: kwargs.pop(k) for k in list(kwargs) if k in self.input_names}
-        if missing := [n for n in self.input_names if n not in values]:
-            raise TypeError(f"{self.name} needs the inputs {missing}")
-        inputs: dict[str, Any] = {}
-        objects: dict[str, Any] = {}
-        for n, v in values.items():
-            if n in self.collections and isinstance(v, Mapping):  # each member an object
-                inputs[n] = {k: f"{n}[{k}]" for k in v}
-                objects |= {f"{n}[{k}]": x for k, x in v.items()}
-            else:
-                inputs[n], objects[n] = n, v
-        new = Plan(objects, [PlanStep(self, inputs=inputs, params=kwargs)], returns=dict.fromkeys(self.outputs)).run()
-        return None if not new else next(iter(new.values())) if len(new) == 1 else new
 
 
 def step(

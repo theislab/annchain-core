@@ -1,8 +1,8 @@
 import anndata as ad
+import frames  # noqa: F401
 import pandas as pd
 import pytest
 import zarr
-from frames import add_ratio
 
 from annchain_core import Chain, InputPaths, Plan, PlanError
 
@@ -35,7 +35,9 @@ def write_step(target, fields):
 
 def test_a_step_adds_only_its_column_in_python():
     frame = pd.DataFrame({"hits": [3, 8], "total": [6, 10], "other": [0, 0]})
-    add_ratio(frame, num=["hits"], den=["total"], out=["ratio"])
+    result = Plan({"frame": frame}, [ratio()], returns={"frame": None}).run()
+    assert "ratio" not in frame
+    frame = result["frame"]
     assert frame["ratio"].tolist() == [0.5, 0.8]
     assert list(frame.columns) == ["hits", "total", "other", "ratio"]
 

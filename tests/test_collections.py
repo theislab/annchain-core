@@ -35,11 +35,17 @@ def one(a=1.0, field="a"):
     return Bag({(field,): np.full(2, a)})
 
 
-def test_a_direct_call_takes_a_dict_and_binds_each_member():
+def members(s, bags):
+    inputs = {"bags": {name: name for name in bags}}
+    return Plan(bags, [{"step": s, "inputs": inputs}], returns=dict.fromkeys([*bags, *s.outputs])).run()
+
+
+def test_a_plan_binds_each_member():
     bags = {"y": one(1.0), "x": Bag({("a",): np.zeros(1), ("z",): np.ones(1)})}
-    total_each(bags)
-    assert [b["total",][0] for b in bags.values()] == [2.0, 0.0]
-    assert stack(bags)["a",].tolist() == [1, 1, 0]
+    result = members(total_each, bags)
+    assert [b["total",][0] for b in result.values()] == [2.0, 0.0]
+    assert all(("total",) not in b for b in bags.values())
+    assert members(stack, bags)["stacked"]["a",].tolist() == [1, 1, 0]
 
 
 def test_a_plan_file_names_each_member(tmp_path):
@@ -69,22 +75,23 @@ def test_what_is_written_to_each_member_is_known_to_later_steps():
             {"step": total_each, "inputs": {"bags": {"x": "x", "y": "y"}}},
             {"step": double, "inputs": {"bag": "y"}, "src": ["total"], "out": ["t"]},
         ],
-        returns={"x": [["total"]]},
+        returns={"x": [["total"]], "y": None},
     )
-    assert ("total",) in plan.run()["x"]  # written as a member
-    assert y["t",].tolist() == [8.0]
+    result = plan.run()
+    assert ("total",) in result["x"]  # written as a member
+    assert result["y"]["t",].tolist() == [8.0]
 
 
 @pytest.mark.parametrize(
     ("do", "error", "message"),
     [
         (
-            lambda: total_each({"x": one(), "y": one(field="z")}),
+            lambda: members(total_each, {"x": one(), "y": one(field="z")}),
             PlanError,
-            r"reads \['\[a\]'\] of 'bags\[y\]', which no input",
+            r"reads \['\[a\]'\] of 'y', which no input",
         ),
         (
-            lambda: total_each({}),
+            lambda: members(total_each, {}),
             PlanError,
             r"input 'bags' takes several objects: bind it to \{member: object, \.\.\.\}",
         ),
@@ -94,7 +101,9 @@ def test_what_is_written_to_each_member_is_known_to_later_steps():
             r"input 'bags' takes several objects: bind it to \{member: object, \.\.\.\}, not 'bags'",
         ),
         (
-            lambda: double({"x": one()}, src=["a"], out=["b"]),
+            lambda: Plan(
+                {"bag": {"x": one()}}, [{"step": double, "inputs": {"bag": "bag"}, "src": ["a"], "out": ["b"]}]
+            ).check(),
             PlanError,
             "'bag' is of type dict; the step takes tests:bag",
         ),
@@ -110,7 +119,11 @@ def test_what_is_written_to_each_member_is_known_to_later_steps():
             PlanError,
             r"would overwrite \['\[total\]'\] of 'x'",
         ),
-        (lambda: total_first({"x": one(), "y": one()}), ValueError, r"did not return \['\[total\]'\] of 'bags\[y\]'"),
+        (
+            lambda: members(total_first, {"x": one(), "y": one()}),
+            ValueError,
+            r"did not return \['\[total\]'\] of 'bags\[y\]'",
+        ),
         (
             lambda: step("tests:copy_all", outputs={"o": SameFieldsAs("bags")})(_takes_bags).inputs,
             TypeError,
