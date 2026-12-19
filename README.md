@@ -62,10 +62,8 @@ Plan({"counts": counts}, [ratio | {"den": ["totl"]}]).check()
 # PlanError: step 1 (example:add_ratio): reads ['[totl]'] of 'counts', which no input or earlier step provides
 ```
 
-The [worked example][new type] adds a load and a write that keep frames in zarr stores. [annchain][] is the
-plugin for AnnData: its fields are named by JSON lists (`[obsm, pca]`, `[layers, null]` for X), it has load, write,
-reshaping and scanpy and squidpy steps, and it installs the `annchain` command that checks and runs plan files. This
-engine has no command of its own. See the [quickstart][] and the [specification][].
+The [worked example][new type] adds a load and a write that keep frames in zarr stores. See the [quickstart][] and
+the [specification][].
 
 ## Getting started
 
@@ -78,7 +76,7 @@ in particular, the [API documentation][].
 pip install annchain-core
 ```
 
-installs the engine, imported as `annchain_core`. For AnnData, install [annchain][], which requires it.
+installs the engine, imported as `annchain_core`.
 
 For more details, see the [installation][] section in the docs.
 
@@ -95,7 +93,6 @@ If you found a bug, please use the [issue tracker][].
 
 > t.b.a
 
-[annchain]: https://github.com/theislab/annchain
 [quickstart]: https://github.com/theislab/annchain-core/blob/main/docs/quickstart.md
 [specification]: https://github.com/theislab/annchain-core/blob/main/docs/spec.md
 [scverse discourse]: https://discourse.scverse.org/
