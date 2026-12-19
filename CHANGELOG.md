@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-19
+
+### Changed
+
+- The documentation uses annchain 0.10's step names and imports
+  ([#70](https://github.com/theislab/annchain-core/pull/70)), and separates the specification from workflow guidance
+  and open design questions ([#69](https://github.com/theislab/annchain-core/pull/69)).
+
 ## [0.9.0] - 2026-12-19
 
 ### Changed
