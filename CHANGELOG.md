@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning][].
 ### Fixed
 
 - A list parameter selecting every field now preserves checks for explicit reads on the same input.
+- Chains keep the targets resolved during planning even if an earlier plan replaces a directory containing a symlink.
 
 ## [0.10.0] - 2026-12-20
 

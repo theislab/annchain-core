@@ -170,7 +170,9 @@ class Plan:
         all fields. Writes stay local to this run. Selections are private containers.
         Their elements are borrowed. Results can share storage.
         """
-        bound_steps, returns = checked(self, preflight)
+        return self._run(*checked(self, preflight))
+
+    def _run(self, bound_steps: list[BoundStep], returns: Returns) -> dict[str, Any]:
         initial, keep = keep_after(self, bound_steps, returns)
         state = dict(self.inputs)
         borrowed = {id(value) for value in self.inputs.values()}
@@ -291,7 +293,9 @@ class Chain:
 
     def run(self, only: str | None = None, *, preflight: Preflight | None = None) -> list[str]:
         """Check the selected plans, including any preflight, before running the first. Return the names run."""
-        ran = list(self._checked(only, preflight))
-        for name in ran:
-            self.plans[name].run()
-        return ran
+        plans = self._checked(only, preflight)
+        for name, steps in plans.items():
+            # Recheck the files earlier plans wrote without resolving targets or binding parameters again.
+            plan = self.plans[name]
+            plan._run(*checked(plan, bindings=steps))
+        return list(plans)

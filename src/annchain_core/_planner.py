@@ -40,9 +40,11 @@ def _exists(path: Path) -> bool:
 Returns = dict[str, tuple[tuple, ...] | None]
 
 
-def checked(plan: Plan, preflight: Preflight | None) -> tuple[list[BoundStep], Returns]:
+def checked(
+    plan: Plan, preflight: Preflight | None = None, *, bindings: Sequence[BoundStep] | None = None
+) -> tuple[list[BoundStep], Returns]:
     """Bound steps and parsed returns. :class:`PlanError` lists every problem."""
-    bound_steps, errors, _, returns = simulate(plan, {})
+    bound_steps, errors, _, returns = simulate(plan, {}, bindings)
     if errors:
         raise PlanError("\n".join(errors))
     if preflight is not None:
@@ -99,7 +101,7 @@ def checked_chain(plans: Mapping[str, Plan], preflight: Preflight | None) -> dic
 
 
 def simulate(
-    plan: Plan, earlier_targets: Mapping[Path, ExpectedFields]
+    plan: Plan, earlier_targets: Mapping[Path, ExpectedFields], bindings: Sequence[BoundStep] | None = None
 ) -> tuple[list[BoundStep], list[str], dict[Path, ExpectedFields], Returns]:
     """Walk ``plan`` on what is known of its inputs.
 
@@ -122,7 +124,7 @@ def simulate(
     bound_steps = []
     for i, s in enumerate(plan.steps, 1):
         try:
-            bound = bind(s.step, s.params, folder=plan.folder)
+            bound = bindings[i - 1] if bindings is not None else bind(s.step, s.params, folder=plan.folder)
         except Exception as e:  # noqa: BLE001  # validate_params may raise anything: report it with the rest
             errors.append(f"step {i} ({s.name}): {e.args[0] if isinstance(e, KeyError) else e}")
             continue

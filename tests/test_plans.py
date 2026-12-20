@@ -139,6 +139,24 @@ def test_an_overwrite_folder_is_replaced_whole(tmp_path):
     assert [p.name for p in target.iterdir()] == ["new"]
 
 
+def test_chain_keeps_resolved_targets_when_an_earlier_plan_replaces_a_symlink(tmp_path):
+    old, dest = tmp_path / "old", tmp_path / "dest"
+    old.mkdir()
+    dest.mkdir()
+    (old / "link").symlink_to(dest, target_is_directory=True)
+    first = Plan({}, [{"step": write_dirs, "target": OutputPath(old, overwrite=True)}])
+    later = Plan({}, [{"step": write_dirs, "target": old / "link" / "child"}])
+    targets = []
+
+    def inspect(plan, steps):
+        targets.append(steps[0].targets["target"])
+
+    Chain({"first": first, "later": later}).run(preflight=inspect)
+    assert targets == [old, dest / "child"]
+    assert (dest / "child" / "new").exists()
+    assert not (old / "link").exists()
+
+
 def test_an_overwrite_target_stays_when_another_target_of_its_step_is_taken(tmp_path):
     (a := tmp_path / "a").mkdir()
     b = tmp_path / "b"

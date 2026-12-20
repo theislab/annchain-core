@@ -72,7 +72,9 @@ When checking a chain, the planner infers what each pending target will contain.
 - If fields under a prefix are unknown until runtime, the planner defers checks under that prefix.
   This can happen with plain `InputPaths` or a new output declared by class alone.
 - For several targets or fielded inputs, the planner assumes each target contains every field the step reads.
-  Each plan checks the actual files before its first step, so a missing field can still fail at that point.
+
+A chain MUST use the same bound steps and resolved targets throughout a run. Each plan checks the
+actual input files before its first step, so a missing field can still fail at that point.
 
 `Chain.check(only=name)` and `Chain.run(only=name)` check the named plan alone. Its input paths MUST exist.
 
