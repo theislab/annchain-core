@@ -7,10 +7,10 @@ computes and what its parameters mean.
 
 1. **A summary line**: what the step computes.
 
-2. **The description**: the library and settings it uses; which representations it takes or refuses (in memory, lazy,
-   backed) and how close its results are across them (see the {doc}`specification <spec>`), such as the solver a PCA
-   uses for numpy and for dask input; and the dtypes it writes. annchain does not track representations, so only the
-   docstring can say this. Leave out the cost, what it reads, copies or holds in memory.
+2. **The description** names the library and settings, the [representations](spec/steps.md#representations-and-conversions)
+   the step accepts, the dtypes it writes and any numerical tolerance. For example, mention when PCA uses
+   different solvers for NumPy and Dask inputs. Avoid promises about conversion costs, copies or peak memory.
+   These depend on the representation and the handler.
 
 3. **`Parameters`**, NumPy style: what each keyword parameter means; the declaration names the data inputs. Types and
    defaults come from the signature; leave them out.

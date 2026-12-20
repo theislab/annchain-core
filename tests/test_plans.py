@@ -408,6 +408,24 @@ def test_a_target_holds_only_the_fields_written_even_of_an_object_seen_only_when
         Chain({"first": first, "later": later}).check()
 
 
+def test_a_target_holds_the_reads_before_the_step_adds_fields(bag, tmp_path):
+    @step("tests:save_and_add", reads_all=("bag",), writes={"bag": [["b"]]})
+    def save_and_add(bag: Bag, *, target: OutputPath):
+        target.path.write_text(json.dumps({"/".join(k): v.tolist() for k, v in bag.items()}))
+        return {("b",): bag["a",]}
+
+    target = tmp_path / "before.json"
+    first = Plan(
+        {"bag": bag}, [{"step": save_and_add, "inputs": {"bag": "bag"}, "target": target}], returns={"bag": [["b"]]}
+    )
+    later = Plan({"raw": InputPaths(target)}, [load_step(fields=[["b"]])])
+    with pytest.raises(PlanError, match=r"plan 'later'.*reads .*\[b\]"):
+        Chain({"first": first, "later": later}).check()
+    assert not target.exists()
+    assert ("b",) in first.run()["bag"]
+    assert "b" not in read(target)
+
+
 def test_a_load_of_an_existing_and_a_pending_path_sees_both(stored, tmp_path):
     first = Plan(
         {"raw": InputPaths(stored)},
@@ -447,6 +465,14 @@ def test_one_value_under_two_names_is_refused(bag):
     with pytest.raises(PlanError, match=r"inputs 'a' and 'b' are one value"):
         Plan({"a": bag, "b": bag}, []).check()
     Plan({"n": 1, "m": 1}, []).check()
+
+
+def test_check_does_not_build_in_memory_selections(bag, monkeypatch):
+    def unexpected(*args):
+        pytest.fail("checking a plan must not build an in-memory selection")
+
+    monkeypatch.setattr(toy.BagFieldHandler, "select", unexpected)
+    Plan({"bag": bag}, [double_step(["a"], ["b"]), double_step(["b"], ["c"])]).check()
 
 
 def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag, stored):

@@ -40,7 +40,7 @@ def documented(bag: Bag, *, src: tuple, flavor: Literal["a", "b"] = "a", sep: st
     """
 
 
-class Box:
+class Box(dict):
     """A type whose fields are objects that print as ``B.slot['key']``, as AnnData's print as ``A.varm['key']``."""
 
 
@@ -62,13 +62,13 @@ class BoxHandler:
         return f.p
 
     def fields(self, value):
-        return {}
+        return value.keys()
 
     def select(self, value, fields):
-        return value
+        return Box({k: v for k, v in value.items() if fields is None or any(k[: len(f)] == f for f in fields)})
 
     def put(self, value, field, element):
-        pass
+        value[field] = element
 
 
 register_type(Box, name="tests:sphinx-box", handler=BoxHandler())

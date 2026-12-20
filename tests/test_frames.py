@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 import zarr
 
-from annchain_core import Chain, InputPaths, Plan, PlanError
+from annchain_core import Chain, InputPaths, Plan, PlanError, step
 
 
 def write(frame, path):
@@ -33,13 +33,25 @@ def write_step(target, fields):
     return {"step": "example:write_frame", "inputs": {"frame": "frame"}, "target": str(target), "fields": fields}
 
 
-def test_a_step_adds_only_its_column_in_python():
-    frame = pd.DataFrame({"hits": [3, 8], "total": [6, 10], "other": [0, 0]})
-    result = Plan({"frame": frame}, [ratio()], returns={"frame": None}).run()
-    assert "ratio" not in frame
-    frame = result["frame"]
-    assert frame["ratio"].tolist() == [0.5, 0.8]
-    assert list(frame.columns) == ["hits", "total", "other", "ratio"]
+def test_a_column_name_must_identify_one_field():
+    frame = pd.DataFrame([[3, 5, 6]], columns=["hits", "hits", "total"])
+    with pytest.raises(ValueError, match="column names must be unique"):
+        Plan({"frame": frame}, [ratio()]).check()
+
+
+def test_local_column_edits_do_not_reach_the_next_step_or_caller():
+    @step("tests:edit_frame", reads={"frame": [["hits"], ["total"]]})
+    def edit(frame: pd.DataFrame):
+        frame["hits"] = 0
+        del frame["total"]
+        frame["scratch"] = 1
+
+    columns = {"hits": [3, 8], "total": [6, 10], "other": [0, 0]}
+    frame = pd.DataFrame(columns)
+    steps = [{"step": edit, "inputs": {"frame": "frame"}}, ratio()]
+    result = Plan({"frame": frame}, steps, returns={"frame": None}).run()["frame"]
+    pd.testing.assert_frame_equal(result, pd.DataFrame({**columns, "ratio": [0.5, 0.8]}))
+    pd.testing.assert_frame_equal(frame, pd.DataFrame(columns))
 
 
 def test_a_plan_reads_adds_and_writes(counts, tmp_path):

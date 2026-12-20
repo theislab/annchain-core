@@ -37,11 +37,56 @@ def run_bag(s, bag, **params):
     ).run()
 
 
-def test_writes_are_local_to_the_run(bag):
-    for original in (bag, SubBag(bag)):
-        result = run_bag(double, original, src=["a"], out=["b"])
-        np.testing.assert_array_equal(result["bag"]["b",], [0, 2, 4])
-        assert ("b",) not in original
+def test_an_edited_selection_can_be_a_new_output(bag):
+    @step("tests:rename_field", reads={"bag": [["a"]]}, outputs={"renamed": (Bag, [["b"]])})
+    def rename(bag: Bag):
+        bag["b",] = bag.pop(("a",))
+        return bag
+
+    result = run_bag(rename, bag)
+    assert set(result["renamed"]) == {("b",)}
+    assert set(result["bag"]) == set(bag) == {("a",), ("m", "x")}
+    assert np.shares_memory(result["renamed"]["b",], bag["a",])
+
+
+def test_outputs_can_share_elements_but_need_separate_containers(bag):
+    @step("tests:separate_outputs", reads={"bag": [["a"]]}, outputs={"first": Bag, "second": SameFieldsAs("bag")})
+    def pair(bag: Bag, *, separate: bool):
+        return {"first": bag, "second": Bag(bag) if separate else bag}
+
+    with pytest.raises(ValueError, match="outputs 'first' and 'second' use the same container"):
+        run_bag(pair, bag, separate=False)
+    result = run_bag(pair, bag, separate=True)
+    assert result["first"] is not result["second"]
+    assert result["first"]["a",] is result["second"]["a",]
+
+
+def test_opaque_outputs_can_be_the_same_value(bag):
+    @step("tests:two_zeros", outputs={"x": int, "y": int})
+    def zeros(bag: Bag):
+        return {"x": 0, "y": 0}
+
+    result = run_bag(zeros, bag)
+    assert result["x"] == result["y"] == 0
+
+
+def test_same_fields_as_uses_the_reads_before_the_step(bag):
+    @step("tests:clear_selection", reads={"bag": [["a"]]}, outputs={"copy": SameFieldsAs("bag")})
+    def clear(bag: Bag):
+        bag.clear()
+        return bag
+
+    with pytest.raises(ValueError, match=r"lacks .*a"):
+        run_bag(clear, bag)
+    assert ("a",) in bag
+
+
+@pytest.mark.parametrize("cls", [Bag, SubBag])
+def test_writes_are_local_to_the_run(bag, cls):
+    original = cls(bag)
+    result = run_bag(double, original, src=["a"], out=["b"])
+    np.testing.assert_array_equal(result["bag"]["b",], [0, 2, 4])
+    assert ("b",) not in original
 
 
 def test_a_step_that_writes_and_makes_outputs_returns_both(bag):
@@ -52,13 +97,6 @@ def test_a_step_that_writes_and_makes_outputs_returns_both(bag):
     result = run_bag(fit_and_keep, bag)
     assert result["model"] == 7
     np.testing.assert_array_equal(result["bag"]["fit",], [1, 2, 3])
-
-    @step("tests:fit_only", reads={"bag": [["a"]]}, writes={"bag": [["fit2"]]}, outputs={"model": int})
-    def fit_only(bag: Bag):
-        return {("fit2",): bag["a",]}
-
-    with pytest.raises(TypeError, match=r"writes fields and makes new outputs; it returns \(writes, outputs\)"):
-        run_bag(fit_only, bag)
 
 
 def test_an_optional_write_keeps_the_same_return_shape(bag):
@@ -165,66 +203,42 @@ def test_a_prefix_reads_every_field_under_it(bag):
     assert seen == [{("m", "x"), ("m", "y")}]
 
 
+WRITES_OUT = {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}
+
+
 @pytest.mark.parametrize(
-    ("declared", "body", "message"),
+    ("case", "declared", "body", "error", "message"),
     [
+        ("other_field", WRITES_OUT, lambda bag: {("c",): 0}, ValueError, r"returned \['\[c\]'\] for 'bag'"),
+        ("missing_field", WRITES_OUT, lambda bag: {}, ValueError, r"did not return \['\[out\]'\]"),
+        ("local_edit", WRITES_OUT, lambda bag: bag.update({("out",): 1}) or {}, ValueError, "did not return .*out"),
+        ("no_dict", WRITES_OUT, lambda bag: None, TypeError, "returns them as a dict, got NoneType"),
+        ("undeclared", {}, lambda bag: 3, ValueError, "it declares no new outputs"),
+        ("missing_output", {"outputs": {"x": int, "y": int}}, lambda bag: {"x": 1}, ValueError, "returned the outputs"),
+        ("wrong_type", {"outputs": {"n": int}}, lambda bag: "3", TypeError, "output 'n' is declared int, got str"),
         (
-            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: (bag.pop(("a",)), bag.__setitem__(("out",), 1)),
-            "removed",
-        ),
-        (
-            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: bag.update({("a",): np.zeros(3)}),
-            "replaced",
-        ),
-        (
-            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: {("c",): 0},
-            r"returned \['\[c\]'\] for 'bag', which it does not declare it writes",
-        ),
-        ({"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}, lambda bag: {}, r"did not return \['\[out\]'\]"),
-        (
-            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: bag.__setitem__(("out",), np.ones(3)),
-            r"added \['\[out\]'\] to 'bag' in place; a step returns the fields it writes",
-        ),
-        (
-            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: None,
-            r"writes fields; it returns them as a dict, got NoneType",
-        ),
-        (
+            "wrong_fields",
             {"outputs": {"out": (Bag, [["k"]])}},
             lambda bag: Bag({("j",): np.ones(1)}),
+            ValueError,
             r"has \['\[j\]'\] undeclared, lacks \['\[k\]'\]",
         ),
-        ({}, lambda bag: 3, r"returned a int; it declares no new outputs"),
-        ({"outputs": {"x": int, "y": int}}, lambda bag: {"x": 1}, r"returned the outputs \['x'\]; it declares"),
-        ({"outputs": {"n": int}}, lambda bag: "3", r"output 'n' is declared int, got str"),
-    ],
-    ids=[
-        "removes a field",
-        "replaces a field",
-        "writes another field",
-        "writes nothing",
-        "writes in place",
-        "returns no dict",
-        "makes other fields",
-        "returns a value it does not declare",
-        "returns fewer outputs",
-        "returns another class",
+        (
+            "writes_only",
+            {**WRITES_OUT, "outputs": {"model": int}},
+            lambda bag: {("out",): bag["a",]},
+            TypeError,
+            r"it returns \(writes, outputs\)",
+        ),
     ],
 )
-def test_what_a_step_does_is_checked(bag, declared, body, message, request):
-    name = f"tests:{request.node.callspec.id.replace(' ', '_')}"
-
-    @step(name, **declared)
-    def misbehave(bag: Bag):
+def test_invalid_step_returns(bag, case, declared, body, error, message):
+    @step(f"tests:invalid_{case}", **declared)
+    def invalid(bag: Bag):
         return body(bag)
 
-    with pytest.raises((ValueError, TypeError), match=message):
-        run_bag(misbehave, bag)
+    with pytest.raises(error, match=message):
+        run_bag(invalid, bag)
 
 
 def test_declaration_resolves_parameters_and_templates():
@@ -306,13 +320,28 @@ class SealedFieldHandler:
         return tuple(f)
 
     def fields(self, value):
-        return dict(value)
+        return value.keys()
 
     def select(self, value, fields):
-        return value
+        return Sealed({k: v for k, v in value.items() if fields is None or k in fields})
 
 
 register_type(Sealed, name="tests:sealed", handler=SealedFieldHandler())
+
+
+def test_read_only_handlers_must_also_isolate_whole_inputs(monkeypatch):
+    @step("tests:edit_sealed", reads_all=("sealed",))
+    def edit(sealed: Sealed):
+        sealed.clear()
+
+    original = Sealed({("a",): 1})
+    plan = annchain_core.Plan({"s": original}, [{"step": edit, "inputs": {"sealed": "s"}}], returns={"s": None})
+    result = plan.run()["s"]
+    assert result is not original and result == original == {("a",): 1}
+    monkeypatch.setattr(SealedFieldHandler, "select", lambda self, value, fields: value)
+    with pytest.raises(ValueError, match="private container"):
+        plan.run()
+    assert original == {("a",): 1}
 
 
 def _takes_sealed(sealed: Sealed): ...

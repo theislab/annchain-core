@@ -28,7 +28,9 @@ new_type.md
 :maxdepth: 1
 
 api.md
-spec.md
+Plans and execution <spec.md>
+spec/steps.md
+spec/types.md
 ```
 
 ```{toctree}

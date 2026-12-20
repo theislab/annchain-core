@@ -37,10 +37,14 @@ class Columns:
         return tuple(field)
 
     def fields(self, frame):
-        return {(c,): frame[c] for c in frame.columns}
+        if not frame.columns.is_unique:
+            raise ValueError("column names must be unique")
+        return ((c,) for c in frame.columns)
 
     def select(self, frame, fields):
-        return frame[[c for c in frame.columns if fields is None or (c,) in fields]].copy()
+        if fields is None:
+            return frame.copy()
+        return frame.loc[:, frame.columns.isin([name for (name,) in fields])].copy()
 
     def put(self, frame, field, column):
         frame[field[0]] = column

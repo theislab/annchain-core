@@ -189,14 +189,14 @@ def step(
     reads_all: tuple[str, ...] = (),
     validate_params: Callable[..., None] | None = None,
 ) -> Callable[[Callable], Step]:
-    """Declare and register a step; see ``docs/spec.md`` §4. The function's body is what runs.
+    """Declare and register a step; see ``docs/spec/steps.md``. The function's body is what runs.
 
     ``validate_params`` takes, as keywords, the bound parameters it names, as the step does (all of them with
     ``**kwargs``), and raises on a bad combination, so the planner reports it before any data is read. Anything that
     depends on the data, such as an array's type, the body checks when it runs.
     """
     if ":" not in name:
-        raise ValueError(f"step {name!r}: use a namespaced name, such as 'annchain:select'")
+        raise ValueError(f"step {name!r}: use a namespaced name, such as 'example:ratio'")
 
     def register(fn: Callable) -> Step:
         params = _signature(fn).parameters.values()

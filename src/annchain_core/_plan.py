@@ -160,7 +160,8 @@ class Plan:
         """Check, then run every step in memory, each write step writing its target.
 
         Return a dict of the requested objects in order, or ``{}`` without ``returns``. Use ``None`` to keep
-        all fields. Writes stay local to this run. Steps must treat inputs as borrowed. Results can share storage.
+        all fields. Writes stay local to this run. Selections are private containers.
+        Their elements are borrowed. Results can share storage.
         """
         bound_steps, returns = checked(self)
         initial, keep = keep_after(self, bound_steps, returns)
@@ -192,8 +193,7 @@ class Plan:
         for name, fields in returns.items():
             value = state[name]
             if id(value) in borrowed and not isinstance(value, InputPaths):
-                if handler := type_of(type(value)).handler:
-                    state[name] = getattr(handler, "project", handler.select)(value, fields)
+                state[name] = type_of(type(value)).select(value, fields, project=True)
         return {name: state[name] for name in returns}
 
 
@@ -205,30 +205,30 @@ def _retain(state: dict[str, Any], keep: Keep, returns: Returns, borrowed: set[i
             continue
         reads, writes = future
         value = state[name]
-        handler = type_of(type(value)).handler
+        t = type_of(type(value))
+        handler = t.handler
         if handler is None or isinstance(value, InputPaths):
             continue
         caller_input = id(value) in borrowed
         wanted = returns.get(name)
         # Check the return as soon as it is final, even before a later whole-object read.
-        have = handler.fields(value) if wanted and not writes else None
+        have = tuple(handler.fields(value)) if wanted and not writes else None
         if have is not None and wanted and (missing := fields_not_provided(wanted, have)):
             raise ValueError(f"returns {list(map(format_field, missing))} of {name!r}, which it does not hold")
         if caller_input and not writes:
             continue
-        project = getattr(handler, "project", handler.select)
         if () in reads:
             if caller_input:
-                state[name] = project(value, None)
+                state[name] = t.select(value, None, project=True)
             continue
         if have is None:
-            have = handler.fields(value)
+            have = tuple(handler.fields(value))
         # Preserve both sides of a possible overwrite until the writer checks it.
         prefixes = reads | writes
         parents = {w[:i] for w in writes for i in range(1, len(w))}
         fields = [f for f in have if f in parents or any(f[:i] in prefixes for i in range(1, len(f) + 1))]
         if caller_input or len(fields) < len(have):
-            state[name] = project(value, fields)
+            state[name] = t.select(value, fields, project=True)
 
 
 def _read_yaml(path: str | Path) -> dict:

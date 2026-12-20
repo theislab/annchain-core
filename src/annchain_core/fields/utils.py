@@ -1,9 +1,8 @@
-"""Helpers for field handlers: matching fields against prefixes (``[obsm]`` covers ``[obsm, pca]``) and formatting them."""
+"""Helpers for field handlers: matching fields against prefixes (``[counts]`` covers ``[counts, hits]``) and formatting them."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from typing import Any
+from collections.abc import Iterable
 
 __all__ = ["field_is_under", "field_is_under_any", "fields_under_none", "format_field"]
 
@@ -16,12 +15,6 @@ def field_is_under(f: tuple, prefix: tuple) -> bool:
 def field_is_under_any(f: tuple, prefixes: Iterable[tuple]) -> bool:
     """Whether field ``f`` is under one of ``prefixes``."""
     return any(field_is_under(f, p) for p in prefixes)
-
-
-def fields_under(have: Mapping[tuple, Any], prefixes: Iterable[tuple]) -> dict[tuple, Any]:
-    """The items of ``have`` whose field is under one of ``prefixes``."""
-    prefixes = list(prefixes)
-    return {f: v for f, v in have.items() if field_is_under_any(f, prefixes)}
 
 
 def fields_not_provided(wanted: Iterable[tuple], have: Iterable[tuple]) -> list[tuple]:
@@ -37,5 +30,5 @@ def fields_under_none(have: Iterable[tuple], declared: Iterable[tuple]) -> list[
 
 
 def format_field(f: tuple) -> str:
-    """``f`` as in messages: ``[obsm, pca]``."""
+    """``f`` as in messages: ``[counts, hits]``."""
     return "[" + ", ".join("null" if k is None else str(k) for k in f) + "]"
