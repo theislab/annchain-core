@@ -29,7 +29,7 @@ class _PlanObject:
     type: RegisteredType
     expected: ExpectedFields
     input_paths: InputPaths | None = None
-    value: Any = None
+    value: object = None
     """An in-memory input."""
 
 
@@ -235,7 +235,7 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
     return errors
 
 
-def object_names(bound_to: Any) -> list[str]:
+def object_names(bound_to: object) -> list[str]:
     """The objects an input is bound to: one name, or the names of its members."""
     return [v for v in (bound_to.values() if isinstance(bound_to, Mapping) else [bound_to]) if isinstance(v, str)]
 

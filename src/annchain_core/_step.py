@@ -238,7 +238,7 @@ def step(
     return register
 
 
-def _check_entries(entries: Any, keywords: set[str], where: str) -> None:
+def _check_entries(entries: object, keywords: set[str], where: str) -> None:
     if not isinstance(entries, list):
         raise TypeError(f"{where} is a list of parameter names and template lists, not {entries!r}")
     for e in entries:
