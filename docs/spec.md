@@ -196,6 +196,8 @@ def ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
   imported later.
 - Its keyword-only parameters are its **parameters**. Each parameter annotated `OutputPath` or `OutputPath | None` is a
   **target**, a path the step writes. A step MAY have several; `None` writes nothing.
+- A parameter annotated `Literal[...]` MUST be one of its values when the step is bound; `Literal[...] | None` also
+  takes `None`.
 - `step`, `inputs` and `outputs` are reserved, since a plan step uses them: a step with a parameter or data
   input of these names MUST be refused.
 - Step names MUST be namespaced (`example:ratio`).

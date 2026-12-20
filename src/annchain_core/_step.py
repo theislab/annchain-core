@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import NoneType, UnionType
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 from annchain_core._types import OutputPath, load_entry_points, parse_path, path_of, type_of
 from annchain_core.fields import ReadOnlyFieldHandler, SameFieldsAs
@@ -349,6 +349,13 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
     if missing := [p.name for p in sig if p.default is p.empty and p.name not in params]:
         raise TypeError(f"{s.name} needs the parameters {missing}")
     params = {**{p.name: p.default for p in sig if p.default is not p.empty}, **params}
+    for p in sig:  # a parameter annotated Literal[...] takes one of its values; None too if it is `| None`
+        v = params[p.name]
+        if typing.get_origin(a := s._annotation(p.name)) is Literal and v not in (values := typing.get_args(a)):
+            if v is None and p.name in s.nullable:
+                continue
+            *rest, last = map(str, values)
+            raise ValueError(f"{s.name}: {p.name} is {', '.join(rest) + ' or ' if rest else ''}{last}, not {v!r}")
 
     entries: list[tuple[Any, ReadOnlyFieldHandler | None]] = [
         (e, type_of(s.inputs[n]).handler) for n, e in (*s.reads.items(), *s.writes.items())

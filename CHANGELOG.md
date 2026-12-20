@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Added
+
+- A parameter annotated `Literal[...]` takes one of its values: binding a step refuses any other, as
+  `join is inner or outer, not 'left'`. `Literal[...] | None` takes `None` too.
+
 ## [0.9.1] - 2026-12-19
 
 ### Changed

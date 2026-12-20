@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -237,6 +237,18 @@ def test_declaration_resolves_parameters_and_templates():
         templates.bind()
     with pytest.raises(TypeError, match="takes no parameter"):
         templates.bind({"out": ["x"], "typo": 1})
+
+
+def test_a_literal_parameter_takes_one_of_its_values():
+    @step("tests:literal", reads={"bag": [["a"]]})
+    def literal(bag: Bag, *, how: Literal["inner", "outer"] = "inner", side: Literal["l", "m", "r"] | None = None): ...
+
+    literal.bind({"how": "outer", "side": "m"})
+    literal.bind({})  # the defaults, None among them
+    with pytest.raises(ValueError, match=r"tests:literal: how is inner or outer, not 'left'"):
+        literal.bind({"how": "left"})
+    with pytest.raises(ValueError, match=r"side is l, m or r, not 'x'"):
+        literal.bind({"side": "x"})
 
 
 def test_validate_params_runs_before_fields_are_formatted_with_the_parameters():
