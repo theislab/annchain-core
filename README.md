@@ -57,9 +57,8 @@ def ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
 
 counts = pd.DataFrame({"hits": [1, 3], "total": [4, 4]})
 ratio_step = {"step": ratio, "inputs": {"frame": "counts"}, "num": ["hits"], "den": ["total"], "out": ["ratio"]}
-Plan({"counts": counts}, [ratio_step], returns={"counts": None}).run()["counts"][
-    "ratio"
-]  # 0.25, 0.75; counts unchanged
+# 0.25, 0.75; counts itself is unchanged
+Plan({"counts": counts}, [ratio_step], returns={"counts": None}).run()["counts"]["ratio"]
 Plan({"counts": counts}, [ratio_step | {"den": ["totl"]}]).check()
 # PlanError: step 1 (example:ratio): reads ['[totl]'] of 'counts', which no input or earlier step provides
 ```
