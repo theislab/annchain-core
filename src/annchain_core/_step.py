@@ -189,7 +189,7 @@ def step(
     reads_all: tuple[str, ...] = (),
     validate_params: Callable[..., None] | None = None,
 ) -> Callable[[Callable], Step]:
-    """Declare and register a step; see ``docs/spec.md`` §4. The function's body is what runs.
+    """Declare and register a step; see ``docs/spec/steps.md``. The function's body is what runs.
 
     ``validate_params`` takes, as keywords, the bound parameters it names, as the step does (all of them with
     ``**kwargs``), and raises on a bad combination, so the planner reports it before any data is read. Anything that

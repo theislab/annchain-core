@@ -8,7 +8,7 @@ computes and what its parameters mean.
 1. **A summary line**: what the step computes.
 
 2. **The description**: the library and settings it uses; which representations it takes or refuses (in memory, lazy,
-   backed) and how close its results are across them (see the {doc}`specification <spec>`), such as the solver a PCA
+   backed) and how close its results are across them (see the [step contract](spec/steps.md#representations-and-conversions)), such as the solver a PCA
    uses for numpy and for dask input; and the dtypes it writes. annchain does not track representations, so only the
    docstring can say this. Leave out the cost, what it reads, copies or holds in memory.
 

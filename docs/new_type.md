@@ -1,8 +1,8 @@
 # A type of your own
 
-A worked example: pandas DataFrames as a type whose fields are columns, a step that adds a column, and the load and
-write steps that bring a frame in and out of a plan, stored in zarr as anndata writes it. It uses only the public API, and it is the test suite’s
-`tests/frames.py`.
+This example implements the [field handler contract](spec/types.md) for pandas DataFrames.
+It includes a step that adds a column and steps that read and write frames in zarr using anndata.
+The code comes from `tests/frames.py` and uses only the public API.
 
 - `register_type` names the class and gives its field handler: `parse` reads a field from a plan (`[ratio]`),
   `fields` lists a value's fields, `select` gives a step only the fields it reads, and `put` adds one.
