@@ -32,6 +32,11 @@ class ExpectedFields:
     all_unknown: bool = False
 
     @classmethod
+    def from_value(cls, t: RegisteredType, value: Any) -> ExpectedFields:
+        """All field paths of an existing value. Opaque values have none."""
+        return cls(frozenset(t.handler.fields(value))) if t.handler is not None else cls()
+
+    @classmethod
     def declared(cls, fields: Iterable[tuple]) -> ExpectedFields:
         """What a step declares it adds: each field is there, and may be a prefix, whose fields are seen when it runs."""
         fields = frozenset(fields)
@@ -86,11 +91,6 @@ def input_problems(bound: BoundStep, inp: str, name: str, expected: ExpectedFiel
     return out
 
 
-def fields_of(t: RegisteredType, value: Any) -> frozenset[tuple]:
-    """Field paths only. Opaque values have none."""
-    return frozenset(t.handler.fields(value)) if t.handler is not None else frozenset()
-
-
 def _snapshot(handler: ReadOnlyFieldHandler, value: Any) -> dict[tuple, Any]:
     """Keep element references for a selected in-memory input only."""
     assert hasattr(handler, "get")  # checked at registration
@@ -108,7 +108,7 @@ def returned_writes(
 
     A step that writes to one input returns ``{key: value}``; one that writes to several, ``{input: {key: value}}``;
     for an input of several objects, ``{member: {key: value}}``. A key is a write parameter's name, such as
-    ``"out"``, or a field in the type's notation, such as ``("varm", "pca")``.
+    ``"out"``, or a field in the type's notation, such as ``("ratio",)``.
     """
     s = bound.step
     writing = sorted(s.writes)
@@ -182,7 +182,7 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
         for k, value in members.items():
             if not t.holds(value):
                 raise TypeError(f"{bound.name}: input {_label(n, k)!r} takes {t.name}, got {type(value).__name__}")
-            expected = ExpectedFields(fields_of(t, value))
+            expected = ExpectedFields.from_value(t, value)
             problems += input_problems(bound, n, _label(n, k), expected)
             if n in sources:
                 selected[n] = expected.select(bound.selected(n)).present
@@ -240,11 +240,11 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
         if not t.holds(value):
             raise TypeError(f"{bound.name}: output {o!r} is declared {t.name}, got {type(value).__name__}")
         if t.handler is not None and fields is not None:
-            have = fields_of(t, value)
+            have = set(t.handler.fields(value))
             if isinstance(fields, SameFieldsAs):
                 drop = bound.dropped(fields)
                 want = {f for f in selected[fields.name] if not field_is_under_any(f, drop)}
-                undeclared, missing = set(have) - want, want - have
+                undeclared, missing = have - want, want - have
             else:
                 undeclared, missing = set(fields_under_none(have, fields)), set(fields_not_provided(fields, have))
             if undeclared or missing:

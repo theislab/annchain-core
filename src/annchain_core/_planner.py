@@ -10,7 +10,7 @@ from pathlib import Path
 from types import UnionType
 from typing import TYPE_CHECKING, Any
 
-from annchain_core._run import ExpectedFields, fields_of, input_problems, lacking
+from annchain_core._run import ExpectedFields, input_problems, lacking
 from annchain_core._step import BoundStep, bind
 from annchain_core._types import InputPaths, RegisteredType, coerce_paths, is_paths, parse_path, type_of
 from annchain_core.fields import SameFieldsAs
@@ -109,7 +109,7 @@ def simulate(
             t = type_of(type(src))
             if t.handler is not None and (same := [n for n, o in objs.items() if o.value is src]):
                 errors.append(f"inputs {same[0]!r} and {name!r} are one value; give it once")
-            objs[name] = _PlanObject(t, ExpectedFields(fields_of(t, src)), value=src)
+            objs[name] = _PlanObject(t, ExpectedFields.from_value(t, src), value=src)
     new_targets: dict[Path, ExpectedFields] = {}
     bound_steps = []
     for i, s in enumerate(plan.steps, 1):
@@ -205,9 +205,6 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
         else:  # None: fields known once the step runs
             have = ExpectedFields(all_unknown=True) if fields is None else ExpectedFields.declared(fields)
         objs[s.outputs.get(o, o)] = _PlanObject(t, have)
-    for inp, ws in bound.writes.items():
-        for obj in given.get(inp, []):
-            obj.expected |= ExpectedFields.declared(ws)
 
     for k, path in bound.targets.items():
         if _exists(path) and k not in bound.overwrite_targets:
@@ -230,6 +227,11 @@ def _check_step(s: PlanStep, bound: BoundStep, objs: dict[str, _PlanObject], ear
             o.expected.select(bound.selected(i)) for i, os in given.items() if type_of(st.inputs[i]).handler for o in os
         ]
         new_targets[path] = functools.reduce(operator.or_, read) if read else ExpectedFields(all_unknown=True)
+
+    # A target sees the reads. The step's returned writes are added only after the call.
+    for inp, ws in bound.writes.items():
+        for obj in given.get(inp, []):
+            obj.expected |= ExpectedFields.declared(ws)
     return errors
 
 
@@ -300,7 +302,7 @@ def _fields_of_files(
     out = ExpectedFields()
     if existing:
         t.handler.select(files := t.cls(existing), reads)
-        out = ExpectedFields(fields_of(t, files))
+        out = ExpectedFields.from_value(t, files)
     for k in (
         earlier_targets.get(p, ExpectedFields(all_unknown=True)) for p in paths.paths if p not in existing
     ):  # a missing path is reported already

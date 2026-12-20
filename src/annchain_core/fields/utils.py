@@ -1,4 +1,4 @@
-"""Helpers for field handlers: matching fields against prefixes (``[obsm]`` covers ``[obsm, pca]``) and formatting them."""
+"""Helpers for field handlers: matching fields against prefixes (``[counts]`` covers ``[counts, hits]``) and formatting them."""
 
 from __future__ import annotations
 
@@ -30,5 +30,5 @@ def fields_under_none(have: Iterable[tuple], declared: Iterable[tuple]) -> list[
 
 
 def format_field(f: tuple) -> str:
-    """``f`` as in messages: ``[obsm, pca]``."""
+    """``f`` as in messages: ``[counts, hits]``."""
     return "[" + ", ".join("null" if k is None else str(k) for k in f) + "]"

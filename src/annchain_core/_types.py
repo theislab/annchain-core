@@ -52,12 +52,12 @@ def load_entry_points(group: str) -> None:
 
 
 def register_type(cls: Any, *, name: str, handler: ReadOnlyFieldHandler | None = None) -> Any:
-    """Register class ``cls``, or a generic such as ``list[ad.AnnData]``, as type ``name``.
+    """Register class ``cls``, or a generic such as ``list[pd.DataFrame]``, as type ``name``.
 
     ``handler`` for a type made of fields.
     """
     if ":" not in name:
-        raise ValueError("use a namespaced type name, such as 'anndata:anndata'")
+        raise ValueError("use a namespaced type name, such as 'example:frame'")
     if cls in TYPES:
         raise ValueError(f"{cls!r} is already registered as {TYPES[cls].name!r}")
     if other := [c for c, t in TYPES.items() if t.name == name]:

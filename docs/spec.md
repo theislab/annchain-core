@@ -154,7 +154,8 @@ returned by the load can differ from the one written (§4.9).
 
 - A chain is plans in order. A later plan reads an earlier plan's results by loading its targets (§3.4).
 - When the chain is checked as a whole, a plan's input may be a path that an earlier plan's target will hold:
-  - A load of that path sees the fields the target's write step reads. A read of anything else MUST be refused.
+  - A load of that path sees the fields the target's write step reads, before the engine applies any
+    in-memory writes returned by the same step. A read of anything else MUST be refused.
   - Where the write step reads an object whose fields under a prefix are known only once it runs (an object loaded
     from plain `InputPaths`, or a new output declared as a fielded class alone), a read under that prefix passes and
     is checked when the later plan runs.

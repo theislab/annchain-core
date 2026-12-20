@@ -196,7 +196,7 @@ def step(
     depends on the data, such as an array's type, the body checks when it runs.
     """
     if ":" not in name:
-        raise ValueError(f"step {name!r}: use a namespaced name, such as 'annchain:select'")
+        raise ValueError(f"step {name!r}: use a namespaced name, such as 'example:ratio'")
 
     def register(fn: Callable) -> Step:
         params = _signature(fn).parameters.values()
