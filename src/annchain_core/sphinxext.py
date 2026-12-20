@@ -3,12 +3,12 @@
 Add ``"annchain_core.sphinxext"`` to ``extensions`` in ``conf.py``, then document a step by its registered name, or every
 installed step a pattern matches::
 
-    .. autostep:: anndata:add_pca
+    .. autostep:: scanpy:pca
 
     .. autostep:: anndata:*
 
 Each step shows its signature, the fields it reads, writes and makes (from its ``@step`` declaration, as its body
-indexes them: ``adata[A.varm[out[1]]]``), its docstring and how a plan gives it (its docstring's ``Examples``). ``:annchain-step:`anndata:add_pca``` links to it.
+indexes them: ``adata[A.varm[out[1]]]``), its docstring and how a plan gives it (its docstring's ``Examples``). ``:annchain-step:`scanpy:pca``` links to it.
 """
 
 from __future__ import annotations

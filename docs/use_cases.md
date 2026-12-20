@@ -12,7 +12,7 @@ same genes in each, `obs` with `drug`, `cell_line` and `plate`. The split must h
 and the PCA must see only training cells, from all plates.
 
 The split is shared by naming the held-out groups: `preprocess.py` reads every plate’s `obs["drug"]` (metadata only),
-picks the test and validation drugs once and writes them into each plate’s `add_split_labels`. The same list gives the
+picks the test and validation drugs once and writes them into each plate’s `split_labels`. The same list gives the
 same labels on every plate, so no plate needs another’s data, and each plate’s plan can run as its own task:
 
 ```yaml
@@ -21,13 +21,13 @@ plans:
     inputs: {plate: plates/plate1.zarr}
     steps:
       - {step: "anndata:load", inputs: {source: plate}, fields: [[obs, drug]]}
-      - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], test: [d3, d7], val: [d8], out: [obs, split]}
+      - {step: "anndata:split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], test: [d3, d7], val: [d8], out: [obs, split]}
       - {step: "anndata:write", inputs: {adata: adata}, target: prep/plate1.labels.zarr, fields: [[obs, split]]}
   labels_plate2:
     inputs: {plate: plates/plate2.zarr}
     steps:
       - {step: "anndata:load", inputs: {source: plate}, fields: [[obs, drug]]}
-      - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], test: [d3, d7], val: [d8], out: [obs, split]}
+      - {step: "anndata:split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], test: [d3, d7], val: [d8], out: [obs, split]}
       - {step: "anndata:write", inputs: {adata: adata}, target: prep/plate2.labels.zarr, fields: [[obs, split]]}
 ```
 
@@ -64,7 +64,7 @@ Plan(
     [
         {"step": "anndata:concat", "inputs": {"parts": {p: p for p in plates}}, "label": "plate", "index_unique": "-"},
         {
-            "step": "scanpy:add_pca",
+            "step": "scanpy:pca",
             "inputs": {"adata": "adata"},
             "use": ["layers", None],
             "mask_obs": ["obs", "is_fit"],
@@ -89,7 +89,7 @@ disk:
 pcs = read_fields("prep/pca.zarr", fields=[["obsm", "pca"], ["obs", "plate"]], backed=[["obsm", "pca"]])
 ```
 
-- Exists: `add_split_labels`, loads and writes, `concat` of a dict of plates, `add_pca` on lazy X
+- Exists: `split_labels`, loads and writes, `concat` of a dict of plates, `pca` on lazy X
   (scanpy's covariance PCA on dask), chains of plans, `--plan` for one task per plan.
 - Needs: a step that gathers several loaded objects into one collection, so the PCA plan can be YAML too. Projections
   per plate, as stores that load with each plate, need a selection by plate that does not read X.
@@ -108,10 +108,10 @@ inputs: {tissue: data/tissue.zarr}
 steps:
   - {step: "anndata:load", inputs: {source: tissue}, fields: [[layers, null], [obs, sample], [obsm, spatial]]}
   - {step: "anndata:select", inputs: {adata: adata}, outputs: {selected: panel}, axis: var, names: [m0, m1, m3, m5]}
-  - {step: "scanpy:add_normalize_total", inputs: {adata: panel}, use: [layers, null], out: [layers, norm]}
-  - {step: "scanpy:add_log1p", inputs: {adata: panel}, use: [layers, norm], out: [layers, lognorm]}
-  - {step: "scanpy:add_pca", inputs: {adata: panel}, use: [layers, lognorm], out: [obsm, pca], n_comps: 3}
-  - {step: "anndata:add_split_labels", inputs: {adata: panel}, group_by: [[obs, sample]], test: [s4], val: [s9], out: [obs, split]}
+  - {step: "scanpy:normalize_total", inputs: {adata: panel}, use: [layers, null], out: [layers, norm]}
+  - {step: "scanpy:log1p", inputs: {adata: panel}, use: [layers, norm], out: [layers, lognorm]}
+  - {step: "scanpy:pca", inputs: {adata: panel}, use: [layers, lognorm], out: [obsm, pca], n_comps: 3}
+  - {step: "anndata:split_labels", inputs: {adata: panel}, group_by: [[obs, sample]], test: [s4], val: [s9], out: [obs, split]}
   - {step: "anndata:write", inputs: {adata: panel}, target: prep/panel.zarr}
 ```
 
@@ -125,7 +125,7 @@ PyTorch Geometric graphs from AnnData:
 panel = read_fields("prep/panel.zarr", backed=[["layers", None]])
 ```
 
-- Exists: loads and writes, `select`, `add_normalize_total`, `add_log1p`, `add_pca`, `add_split_labels`, the chain.
+- Exists: loads and writes, `select`, `normalize_total`, `log1p`, `pca`, `split_labels`, the chain.
 - Needs: the graph steps, in the project. `select` reads the whole object and makes a new one: for a large tissue,
   select the genes in the training loader instead (reading only those columns).
 
@@ -141,7 +141,7 @@ steps:
   - {step: "anndata:load", inputs: {source: sakurai}, outputs: {adata: sakurai_cells}}
   - {step: "anndata:select", inputs: {adata: hid_cells}, outputs: {selected: hid_panel}, axis: var, names: [CD34, CD41a, EPCR, CD38, CD90], rename: {CD41a: CD41, EPCR: CD201}}
   - {step: "anndata:select", inputs: {adata: sakurai_cells}, outputs: {selected: sakurai_panel}, axis: var, names: [CD34, CD41, CD201, CD38, CD90]}
-  - {step: "anndata:add_split_labels", inputs: {adata: hid_panel}, group_by: [[obs, donor]], test: [D3], out: [obs, split]}
+  - {step: "anndata:split_labels", inputs: {adata: hid_panel}, group_by: [[obs, donor]], test: [D3], out: [obs, split]}
   - {step: "anndata:write", inputs: {adata: hid_panel}, target: prep/hid.zarr}
   - {step: "anndata:write", inputs: {adata: sakurai_panel}, target: prep/sakurai.zarr}
 ```
@@ -149,7 +149,7 @@ steps:
 A few dozen markers: everything fits in memory and one plan is right. Both panels come out with the same markers in
 the same order.
 
-- Exists: `select` with `rename`, `add_split_labels`, loads and writes.
+- Exists: `select` with `rename`, `split_labels`, loads and writes.
 - Needs: the z-score and whitening fitted on the training donors, with their inverses to map predictions back, as the
   project's own steps.
 
@@ -209,7 +209,7 @@ within one run, not across nodes. Raw results: annchain-bench’s `results/`.
 cf-train trains models of how cells respond to perturbations, and finetunes them. Its prep is project steps, declared
 like any other, replacing scripts that write into data files or produce `.npz` files:
 
-- `add_condition_codes(adata; line, pert, is_control, lines, perts, out)`: `[obsm, out]` holds the line code,
+- `condition_codes(adata; line, pert, is_control, lines, perts, out)`: `[obsm, out]` holds the line code,
   perturbation code and control flag of each cell, `[uns, out]` the vocabularies. `preprocess.py` computes the
   vocabularies and writes them into the chain, so every store and target shares one coding.
 
@@ -220,9 +220,9 @@ like any other, replacing scripts that write into data files or produce `.npz` f
 - `hvg_per_group(adata; use, group, n_top, mask_obs)` and `score_conditions(pred, truth; ...)`: dataframes, opaque
   values written by the project's own write step.
 
-- Reconstruction targets are `scanpy:add_normalize_total` (`target_sum: 10000`) then `scanpy:add_log1p`.
+- Reconstruction targets are `scanpy:normalize_total` (`target_sum: 10000`) then `scanpy:log1p`.
 
-- Exists: `add_normalize_total`, `add_log1p`, `add_split_labels`, loads and writes.
+- Exists: `normalize_total`, `log1p`, `split_labels`, loads and writes.
 
 - Needs: the project steps, in the project. Finetuning and decoder training stay training commands that write model
   folders.

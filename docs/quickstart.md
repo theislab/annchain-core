@@ -60,14 +60,14 @@ Run steps in a plan, even for one step. Each run leaves `adata` unchanged. Here 
 back. Use `returns={"cells": None}` to keep the whole final object, including intermediate fields.
 
 ```python
-from annchain import add_pca, add_split_labels
+from annchain import pca, split_labels
 
 inputs = {"adata": "cells"}
 plan = Plan(
     {"cells": adata},
     [
         {
-            "step": add_split_labels,
+            "step": split_labels,
             "inputs": inputs,
             "group_by": [["obs", "drug"]],
             "shared": ["obs", "is_control"],
@@ -76,7 +76,7 @@ plan = Plan(
             "out": ["obs", "split"],
         },
         {
-            "step": add_pca,
+            "step": pca,
             "inputs": inputs,
             "use": ["layers", None],
             "mask_obs": ["obs", "is_fit"],
@@ -89,11 +89,11 @@ plan = Plan(
 projection = plan.run()["cells"].obsm["pca"]
 ```
 
-- `add_split_labels` writes a label per cell into the obs column `split`. With `group_by=[["obs", "drug"]]`, whole
+- `split_labels` writes a label per cell into the obs column `split`. With `group_by=[["obs", "drug"]]`, whole
   drugs are held out: cells of `d1` get `test`, cells of `d2` get `val`, the rest get `train`. Cells where the mask
   `shared` is true (here the controls) get `all`: they belong to every split, as controls often do. The column's categories are
   `train`, `val`, `test`, `all` and `none`; this step never assigns `none`.
-- `add_pca` fits a PCA on the `is_fit` cells and projects every cell into `obsm["pca"]`. `n_comps` is capped by the
+- `pca` fits a PCA on the `is_fit` cells and projects every cell into `obsm["pca"]`. `n_comps` is capped by the
   number of fitted cells and of genes.
 
 ## The same steps in a plan file
@@ -106,8 +106,8 @@ and leaves through `anndata:write`, which writes only the fields it lists to a n
 inputs: {cells: data/cells.zarr}
 steps:
   - {step: "anndata:load", inputs: {source: cells}, fields: [[obs, drug], [obs, is_control], [obs, is_fit], [layers, null]]}
-  - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], shared: [obs, is_control], test: [d1], val: [d2], out: [obs, split]}
-  - {step: "scanpy:add_pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 10}
+  - {step: "anndata:split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], shared: [obs, is_control], test: [d1], val: [d2], out: [obs, split]}
+  - {step: "scanpy:pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 10}
   - {step: "anndata:write", inputs: {adata: adata}, target: prep/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
 ```
 
@@ -165,8 +165,8 @@ plans:
     inputs: {cells: data/cells.zarr}
     steps:
       - {step: "anndata:load", inputs: {source: cells}, fields: [[obs, drug], [obs, is_control], [obs, is_fit], [layers, null]], lazy: [[layers, null]]}
-      - {step: "anndata:add_split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], shared: [obs, is_control], test: [d1], val: [d2], out: [obs, split]}
-      - {step: "scanpy:add_pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 10}
+      - {step: "anndata:split_labels", inputs: {adata: adata}, group_by: [[obs, drug]], shared: [obs, is_control], test: [d1], val: [d2], out: [obs, split]}
+      - {step: "scanpy:pca", inputs: {adata: adata}, use: [layers, null], mask_obs: [obs, is_fit], out: [obsm, pca], n_comps: 10}
       - {step: "anndata:write", inputs: {adata: adata}, target: out/pca.zarr, fields: [[obs, split], [obsm, pca], [varm, pca], [uns, pca]]}
   ordered:
     inputs: {cells: [data/cells.zarr, out/pca.zarr]}
@@ -201,7 +201,7 @@ plan = Plan(
     [
         {"step": "anndata:load", "inputs": {"source": "cells"}, "fields": [["obs", "drug"], ["obs", "is_control"]]},
         PlanStep(
-            "anndata:add_split_labels",
+            "anndata:split_labels",
             inputs={"adata": "adata"},
             params={
                 "group_by": [["obs", "drug"]],

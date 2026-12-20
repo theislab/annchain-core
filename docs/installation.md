@@ -51,8 +51,8 @@ pip install git+https://github.com/theislab/annchain-core.git "annchain[scanpy] 
 ::::
 :::::
 
-The `scanpy` extra adds scanpy, which the `scanpy:` steps (`scanpy:add_normalize_total`, `scanpy:add_log1p`,
-`scanpy:add_highly_variable_genes`, `scanpy:add_pca`) need; loading, writing, reshaping and labels work without it. With `annchain-core` alone there
+The `scanpy` extra adds scanpy, which the `scanpy:` steps (`scanpy:normalize_total`, `scanpy:log1p`,
+`scanpy:highly_variable_genes`, `scanpy:pca`) need; loading, writing, reshaping and labels work without it. With `annchain-core` alone there
 is no AnnData type and no steps: `annchain list` prints nothing.
 
 ## Zarr writes

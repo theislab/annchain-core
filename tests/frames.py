@@ -73,8 +73,8 @@ def read_frame(source: FramePaths, *, fields: list[tuple] | None = None):
     return pd.DataFrame({c: ad.io.read_elem(g[c]) for c in columns}, index=index)
 
 
-@step("example:add_ratio", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
-def add_ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
+@step("example:ratio", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
+def ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
     """``num / den``, as column ``out``.
 
     pandas division: a zero in ``den`` gives ``inf``, a missing value ``NaN``. Takes columns of any dtype pandas
@@ -91,7 +91,7 @@ def add_ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
 
     Examples
     --------
-    - {step: "example:add_ratio", inputs: {frame: frame}, num: [hits], den: [total], out: [ratio]}
+    - {step: "example:ratio", inputs: {frame: frame}, num: [hits], den: [total], out: [ratio]}
     """
     return {"out": frame[num[0]] / frame[den[0]]}
 

@@ -144,14 +144,14 @@ def test_a_signature_has_the_annotations_and_defaults_one_parameter_a_line_when_
 
 
 def test_plan_steps_show_how_a_plan_gives_a_step_and_other_examples_stay_in_its_docstring():
-    assert code(frames.add_ratio, "yaml") == [
-        "- step: example:add_ratio",
+    assert code(frames.ratio, "yaml") == [
+        "- step: example:ratio",
         "  inputs: {frame: frame}",
         "  num: [hits]",
         "  den: [total]",
         "  out: [ratio]",
     ]
-    assert not any("Examples" in line for line in step_rst(frames.add_ratio))
+    assert not any("Examples" in line for line in step_rst(frames.ratio))
     assert any(">>> documented(" in line for line in step_rst(documented))
 
 

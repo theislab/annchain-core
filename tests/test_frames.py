@@ -26,7 +26,7 @@ def read_step(source="counts", fields=(("hits",), ("total",))):
 
 
 def ratio(out="ratio"):
-    return {"step": "example:add_ratio", "inputs": {"frame": "frame"}, "num": ["hits"], "den": ["total"], "out": [out]}
+    return {"step": "example:ratio", "inputs": {"frame": "frame"}, "num": ["hits"], "den": ["total"], "out": [out]}
 
 
 def write_step(target, fields):
