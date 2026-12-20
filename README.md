@@ -49,17 +49,19 @@ class Columns:
 register_type(pd.DataFrame, name="example:frame", handler=Columns())
 
 
-@step("example:add_ratio", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
-def add_ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
+@step("example:ratio", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
+def ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
     """``num / den``, as column ``out``."""
     return {"out": frame[num[0]] / frame[den[0]]}
 
 
 counts = pd.DataFrame({"hits": [1, 3], "total": [4, 4]})
-ratio = {"step": add_ratio, "inputs": {"frame": "counts"}, "num": ["hits"], "den": ["total"], "out": ["ratio"]}
-Plan({"counts": counts}, [ratio], returns={"counts": None}).run()["counts"]["ratio"]  # 0.25, 0.75; counts unchanged
-Plan({"counts": counts}, [ratio | {"den": ["totl"]}]).check()
-# PlanError: step 1 (example:add_ratio): reads ['[totl]'] of 'counts', which no input or earlier step provides
+ratio_step = {"step": ratio, "inputs": {"frame": "counts"}, "num": ["hits"], "den": ["total"], "out": ["ratio"]}
+Plan({"counts": counts}, [ratio_step], returns={"counts": None}).run()["counts"][
+    "ratio"
+]  # 0.25, 0.75; counts unchanged
+Plan({"counts": counts}, [ratio_step | {"den": ["totl"]}]).check()
+# PlanError: step 1 (example:ratio): reads ['[totl]'] of 'counts', which no input or earlier step provides
 ```
 
 The [worked example][new type] adds a load and a write that keep frames in zarr stores. See the [quickstart][] and
