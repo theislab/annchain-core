@@ -37,6 +37,18 @@ def run_bag(s, bag, **params):
     ).run()
 
 
+def test_whole_read_still_requires_explicit_fields(bag):
+    @step("tests:mixed_reads", reads={"bag": ["use", "extra", ["required"]]})
+    def mixed(bag: Bag, *, use: tuple, extra: list[tuple] | None = None):
+        assert set(bag) == {("a",), ("m", "x"), ("required",)}
+
+    with pytest.raises(annchain_core.PlanError, match="reads .*missing.*required"):
+        run_bag(mixed, Bag(), use=["missing"])
+    bag["required",] = np.ones(3)
+    assert mixed.bind({"use": ["a"]})["reads"] == {"bag": None}
+    run_bag(mixed, bag, use=["a"])
+
+
 def test_an_edited_selection_can_be_a_new_output(bag):
     @step("tests:rename_field", reads={"bag": [["a"]]}, outputs={"renamed": (Bag, [["b"]])})
     def rename(bag: Bag):
