@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-20
+
+### Changed
+
+- The specification no longer prescribes `add_*` names for steps that only add fields. The examples drop the prefix
+  (`example:ratio`) and the documentation uses annchain 0.11's step names, such as `scanpy:pca`
+  ([#73](https://github.com/theislab/annchain-core/pull/73)).
+- The README describes the engine, with an example that uses it alone
+  ([#72](https://github.com/theislab/annchain-core/pull/72)).
+
 ## [0.9.1] - 2026-12-19
 
 ### Changed
