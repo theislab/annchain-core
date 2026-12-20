@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning][].
 - Plans and chains accept an optional `preflight` callback on `check` and `run`. It receives a plan and
   its bound steps before execution.
 
+### Fixed
+
+- A list parameter selecting every field now preserves checks for explicit reads on the same input.
+
 ## [0.10.0] - 2026-12-20
 
 ### Changed

@@ -954,7 +954,24 @@ def test_chain_preflights_selected_plans_once_before_writing(bag, tmp_path, oper
     assert path.exists() == (operation == "run")
 
 
-def test_preflight_does_not_serialize_python_parameters():
+@pytest.mark.parametrize("operation", ["check", "run"])
+def test_invalid_later_plan_skips_preflight_for_the_entire_chain(bag, operation):
+    @step(f"tests:mixed_reads_{operation}", reads={"bag": ["use", "extra", ["required"]]})
+    def mixed(bag: Bag, *, use: tuple, extra: list[tuple] | None = None):
+        assert set(bag) == {("a",), ("m", "x"), ("required",)}
+
+    later = Plan({"bag": bag}, [{"step": mixed, "inputs": {"bag": "bag"}, "use": ["missing"]}])
+    chain = Chain({"first": Plan({}, []), "later": later})
+    with pytest.raises(PlanError, match="plan 'later'.*reads .*missing.*required"):
+        getattr(chain, operation)(preflight=lambda *_: pytest.fail("preflight ran before all plans passed"))
+
+    bag["required",] = np.ones(3)
+    valid = Plan({"bag": bag}, [{"step": mixed, "inputs": {"bag": "bag"}, "use": ["a"]}])
+    assert valid.check()[0]["reads"] == {"bag": None}
+    valid.run()
+
+
+def test_run_passes_python_parameters_to_preflight_without_serializing():
     token = object()
 
     @step("tests:python_parameter")
@@ -965,4 +982,7 @@ def test_preflight_does_not_serialize_python_parameters():
         assert steps[0].params["value"] is token
 
     plan = Plan({}, [{"step": take, "value": token}])
-    Chain({"one": plan}).run(preflight=inspect)
+    for subject in (plan, Chain({"one": plan})):
+        subject.run(preflight=inspect)
+        with pytest.raises(ValueError, match="cannot be written to a plan file"):
+            subject.check(preflight=inspect)

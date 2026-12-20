@@ -405,25 +405,28 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
         every = any(q.kind is q.VAR_KEYWORD for q in wanted)
         s.validate_params(**(params if every else {q.name: params[q.name] for q in wanted}))
 
-    def resolve(entries: Any, fs: Any) -> tuple[tuple, ...] | None:
-        """The fields ``entries`` name; ``None`` if one is a list parameter that is ``None``: every field."""
+    reads_whole: set[str] = set()
+
+    def resolve(entries: Any, fs: Any, *, read_of: str | None = None) -> tuple[tuple, ...] | None:
+        """A whole read still requires the other fields explicitly named on that input."""
         out: list[tuple] = []
         formatted = params | field_paths  # a template formats a field parameter's path: "{out[1]}"
         for e in entries:
             if not isinstance(e, str):
                 out.append(parse_path(fs, [k.format(**formatted) if isinstance(k, str) else k for k in e]))
             elif (named := by_param[e]) is None:
-                return None
+                if read_of is None:
+                    return None
+                reads_whole.add(read_of)
             else:
                 out += named
         return tuple(dict.fromkeys(out))
 
     reads: dict[str, tuple[tuple, ...]] = {}
-    reads_whole = set()
     for n, a in s.inputs.items():
         handler = type_of(a).handler
-        read = resolve(s.reads.get(n, []), handler) if handler is not None else ()
-        if read is None or handler is None or n in s.reads_all or n not in s.reads:
+        read = resolve(s.reads.get(n, []), handler, read_of=n) if handler is not None else ()
+        if handler is None or n in s.reads_all or n not in s.reads:
             reads_whole.add(n)
         reads[n] = read or ()
     writes: dict[str, tuple[tuple, ...]] = {}

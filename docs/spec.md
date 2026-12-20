@@ -102,7 +102,10 @@ at the first parameter error per step. It skips steps it cannot bind, which can 
 
 `check` and `run` accept a `preflight(plan, steps)` callback. After all planning checks pass, the engine
 calls it once per selected plan, in order, before executing any step. It receives the plan and its bound
-steps and MUST leave both and their inputs unchanged. Raising `PlanError` rejects the run.
+steps and MUST leave both and their inputs unchanged. Raising `PlanError` rejects the plan.
+
+The callback receives Python values. After preflight, `check()` serializes its result and can fail on
+parameters that have no plan-file representation. `run()` passes them through without serialization.
 
 ## Runtime checks
 
