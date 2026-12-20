@@ -11,7 +11,7 @@ from typing import Any
 import yaml
 
 from annchain_core._planner import Keep, PlanError, Returns, _exists, checked, checked_chain, keep_after
-from annchain_core._run import call
+from annchain_core._run import call, fields_of
 from annchain_core._step import BoundStepJSON, Step, _path, _plain, bind
 from annchain_core._types import InputPaths, OutputPath, type_of
 from annchain_core.fields.utils import fields_not_provided, format_field
@@ -205,13 +205,14 @@ def _retain(state: dict[str, Any], keep: Keep, returns: Returns, borrowed: set[i
             continue
         reads, writes = future
         value = state[name]
-        handler = type_of(type(value)).handler
+        t = type_of(type(value))
+        handler = t.handler
         if handler is None or isinstance(value, InputPaths):
             continue
         caller_input = id(value) in borrowed
         wanted = returns.get(name)
         # Check the return as soon as it is final, even before a later whole-object read.
-        have = handler.fields(value) if wanted and not writes else None
+        have = fields_of(t, value) if wanted and not writes else None
         if have is not None and wanted and (missing := fields_not_provided(wanted, have)):
             raise ValueError(f"returns {list(map(format_field, missing))} of {name!r}, which it does not hold")
         if caller_input and not writes:
@@ -222,7 +223,7 @@ def _retain(state: dict[str, Any], keep: Keep, returns: Returns, borrowed: set[i
                 state[name] = project(value, None)
             continue
         if have is None:
-            have = handler.fields(value)
+            have = fields_of(t, value)
         # Preserve both sides of a possible overwrite until the writer checks it.
         prefixes = reads | writes
         parents = {w[:i] for w in writes for i in range(1, len(w))}

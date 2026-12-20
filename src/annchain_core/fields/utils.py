@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from typing import Any
+from collections.abc import Iterable
 
 __all__ = ["field_is_under", "field_is_under_any", "fields_under_none", "format_field"]
 
@@ -16,12 +15,6 @@ def field_is_under(f: tuple, prefix: tuple) -> bool:
 def field_is_under_any(f: tuple, prefixes: Iterable[tuple]) -> bool:
     """Whether field ``f`` is under one of ``prefixes``."""
     return any(field_is_under(f, p) for p in prefixes)
-
-
-def fields_under(have: Mapping[tuple, Any], prefixes: Iterable[tuple]) -> dict[tuple, Any]:
-    """The items of ``have`` whose field is under one of ``prefixes``."""
-    prefixes = list(prefixes)
-    return {f: v for f, v in have.items() if field_is_under_any(f, prefixes)}
 
 
 def fields_not_provided(wanted: Iterable[tuple], have: Iterable[tuple]) -> list[tuple]:

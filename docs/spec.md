@@ -346,7 +346,7 @@ See §6.2 for the checks the engine can enforce.
   several read as one. The step opens it, so how it is opened is a step parameter.
 - The load's parameters decide how each field is read: into memory, lazily, or backed. The engine chooses nothing.
 - The planner does not know how a load holds what it makes; a reader that cannot take it raises when it runs (§4.9).
-- A load step MAY read the elements its path type's handler lists to refuse a read the storage does not allow.
+- A load step MAY inspect storage metadata to refuse an unsupported read.
 - A lazy reader MAY read its source more than once.
 
 **Writing**
@@ -391,11 +391,23 @@ For anyone who adds a type, usually in a plugin.
 
 - `parse(f)`: a field object from the type's notation, such as a JSON list, or from a Python value that names a field.
   It raises on anything else.
-- `fields(value)`: every field of `value` and its element, without loading data.
+- `fields(value)` lists field paths without fetching elements. The engine uses those paths for planning,
+  output checks and field release.
+- `get(value, field)` returns one element without copying or computing it. In-memory handlers MUST provide
+  it, including read-only handlers. The engine uses it only on a step’s selected inputs to check for
+  replacements before and after the call.
 - `select(value, fields)`: select fields, including prefixes (`None` means every field). For a writable type,
   adding fields to the selection MUST leave the original object's fields unchanged. A selection MUST preserve
   the meaning of the selected data or fail. Handlers SHOULD guard against accidental changes to shared data.
 - `put(value, field, element)`: add `element` to `value` as `field`.
+
+A handler MAY supply any of these methods independently.
+
+- `same_element(old, new)` decides whether two different Python objects represent the same element. By default
+  only object identity counts. For example, a DataFrame handler can compare columns that pandas wraps afresh.
+- `check_selection(value, fields)` can refuse an unsupported selection on an in-memory plan input during
+  planning, without constructing it. It sees the original input, so it MUST allow fields that earlier steps
+  will add. The engine checks field availability separately. `select` MUST enforce the restriction at runtime.
 
 By default the engine also uses `select` to build private containers and results. A handler MAY provide
 `project(value, fields)` for this purpose under the same requirements. This lets a type preserve data in
@@ -409,16 +421,17 @@ tuple paths also has:
 
 `select` and `put` MAY convert an element; a type SHOULD document what they convert.
 
-A `ReadOnlyFieldHandler` has all but `put`. A step MUST NOT write to a type registered with one, such as a path type.
+A read-only handler omits `put`. A step MUST NOT write to a type registered with one.
 
-The protocol does no I/O: loading and writing are steps.
+Handlers MAY inspect metadata. Steps load and write data.
 
 ### 5.3 Path types
 
 - A path type is a subclass of `InputPaths` registered with a read-only handler. The engine converts plain
   `InputPaths` to the path type declared by the step.
-- `fields(paths)` lists fields and their storage information from metadata alone. It raises if the paths
-  cannot be read as one value. In §1 the handler for `FramePaths` lists the columns of `counts.zarr`.
+- `fields(paths)` lists field paths from metadata alone and raises if the paths cannot be read as one value.
+  Path handlers need neither `get` nor `put`. Storage details stay with the plugin. In §1 the handler for
+  `FramePaths` lists the columns of `counts.zarr`.
 - `select(paths, fields)` returns the paths and raises if the requested read is unsupported.
 
 ### 5.4 Representations
@@ -444,7 +457,8 @@ The planner MUST refuse a plan in which, at least:
 
 1. an input path does not exist and no earlier plan writes it; a path inside an earlier target counts as not
    existing;
-2. a parameter is unknown or missing, or fails the step's `validate_params`, or a path type's handler raises;
+2. a parameter is unknown, missing or rejected by `validate_params`, a path handler raises, or a handler
+   refuses a selection during planning;
 3. a step input is unbound, names no object or has the wrong type (for example, passing the path `counts`
    directly to `ratio` instead of the loaded `frame`).
 4. one object is bound to two inputs of a step, or one in-memory value of a fielded type is given as two plan inputs;

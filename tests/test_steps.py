@@ -2,7 +2,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from toy import Bag, BagPaths, double, load
+from toy import Bag, BagFieldHandler, BagPaths, BagPathsFieldHandler, double, load
 
 import annchain_core
 from annchain_core import InputPaths, register_type, step
@@ -35,6 +35,31 @@ def run_bag(s, bag, **params):
         [{"step": s, "inputs": {"bag": "bag"}, **params}],
         returns={"bag": None, **dict.fromkeys(s.outputs)},
     ).run()
+
+
+def test_an_in_memory_handler_needs_get():
+    class MissingGet(dict):
+        pass
+
+    with pytest.raises(TypeError, match=r"in-memory field handler needs get"):
+        register_type(MissingGet, name="tests:missing-get", handler=BagPathsFieldHandler())
+
+
+def test_only_the_handler_can_accept_a_fresh_element(monkeypatch):
+    class Array(np.ndarray):
+        def equals(self, other):
+            return True
+
+    @step("tests:replace_equal", reads={"bag": [["a"]]})
+    def replace(bag: Bag):
+        bag["a",] = bag["a",].copy()
+
+    bag = Bag({("a",): np.arange(3).view(Array)})
+    with pytest.raises(ValueError, match="replaced"):
+        run_bag(replace, bag)
+
+    monkeypatch.setattr(BagFieldHandler, "same_element", staticmethod(np.array_equal), raising=False)
+    run_bag(replace, bag)
 
 
 def test_writes_are_local_to_the_run(bag):
@@ -306,7 +331,10 @@ class SealedFieldHandler:
         return tuple(f)
 
     def fields(self, value):
-        return dict(value)
+        return value.keys()
+
+    def get(self, value, field):
+        return value[field]
 
     def select(self, value, fields):
         return value

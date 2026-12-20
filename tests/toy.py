@@ -20,7 +20,10 @@ class BagFieldHandler:
         return tuple(f)
 
     def fields(self, value):
-        return dict(value)
+        return value.keys()
+
+    def get(self, value, field):
+        return value[field]
 
     def select(self, value, fields):
         out = Bag()
@@ -59,7 +62,7 @@ class BagPathsFieldHandler:
         return BagFieldHandler().parse(f)
 
     def fields(self, paths):
-        return {tuple(k.split("/")): v for p in paths.paths for k, v in json.loads(p.read_text()).items()}
+        return {tuple(k.split("/")) for p in paths.paths for k in json.loads(p.read_text())}
 
     def select(self, paths, fields):
         return paths
@@ -75,7 +78,7 @@ register_type(BagPaths, name="tests:bag-paths", handler=BagPathsFieldHandler())
 )
 def load(source: BagPaths, *, fields: list[tuple] | None = None):
     """A bag from JSON files, ``fields`` of them (``None``: every field)."""
-    d = BagPathsFieldHandler().fields(source)
+    d = {tuple(k.split("/")): v for p in source.paths for k, v in json.loads(p.read_text()).items()}
     return Bag({k: np.asarray(v) for k, v in d.items() if fields is None or field_is_under_any(k, fields)})
 
 

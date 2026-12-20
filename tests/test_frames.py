@@ -1,5 +1,5 @@
 import anndata as ad
-import frames  # noqa: F401
+import frames
 import pandas as pd
 import pytest
 import zarr
@@ -31,6 +31,22 @@ def ratio(out="ratio"):
 
 def write_step(target, fields):
     return {"step": "example:write_frame", "inputs": {"frame": "frame"}, "target": str(target), "fields": fields}
+
+
+def test_only_selected_step_inputs_need_elements(counts, monkeypatch):
+    seen = []
+    get = frames.FrameFieldHandler.get
+
+    def record(self, frame, field):
+        seen.append(field)
+        return get(self, frame, field)
+
+    monkeypatch.setattr(frames.FrameFieldHandler, "get", record)
+    plan = Plan({"counts": InputPaths(counts)}, [read_step(), ratio()], returns={"frame": [["ratio"]]})
+    plan.check()
+    assert seen == []
+    assert plan.run()["frame"]["ratio"].tolist() == [0.5, 0.8]
+    assert seen == [("hits",), ("total",)] * 2
 
 
 def test_a_step_adds_only_its_column_in_python():

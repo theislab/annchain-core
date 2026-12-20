@@ -109,7 +109,7 @@ def simulate(
             t = type_of(type(src))
             if t.handler is not None and (same := [n for n, o in objs.items() if o.value is src]):
                 errors.append(f"inputs {same[0]!r} and {name!r} are one value; give it once")
-            objs[name] = _PlanObject(t, ExpectedFields(frozenset(fields_of(t, src))), value=src)
+            objs[name] = _PlanObject(t, ExpectedFields(fields_of(t, src)), value=src)
     new_targets: dict[Path, ExpectedFields] = {}
     bound_steps = []
     for i, s in enumerate(plan.steps, 1):
@@ -274,6 +274,11 @@ def _input_object(
         )
         errors.append(f"input {inp!r}: {name!r} is of type {obj.type.name}; the step takes {want.name}{hint}")
         return None
+    if obj.value is not None and (check := getattr(want.handler, "check_selection", None)):
+        try:
+            check(obj.value, bound.selected(inp))
+        except Exception as e:  # noqa: BLE001  # collect handler errors with other plan problems
+            errors.append(f"input {inp!r}: {name!r}: {e}")
     errors += input_problems(bound, inp, name, obj.expected)
     return obj
 
@@ -295,7 +300,7 @@ def _fields_of_files(
     out = ExpectedFields()
     if existing:
         t.handler.select(files := t.cls(existing), reads)
-        out = ExpectedFields(frozenset(t.handler.fields(files)))
+        out = ExpectedFields(fields_of(t, files))
     for k in (
         earlier_targets.get(p, ExpectedFields(all_unknown=True)) for p in paths.paths if p not in existing
     ):  # a missing path is reported already

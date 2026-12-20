@@ -40,7 +40,7 @@ def documented(bag: Bag, *, src: tuple, flavor: Literal["a", "b"] = "a", sep: st
     """
 
 
-class Box:
+class Box(dict):
     """A type whose fields are objects that print as ``B.slot['key']``, as AnnData's print as ``A.varm['key']``."""
 
 
@@ -62,7 +62,10 @@ class BoxHandler:
         return f.p
 
     def fields(self, value):
-        return {}
+        return value.keys()
+
+    def get(self, value, field):
+        return value[field]
 
     def select(self, value, fields):
         return value

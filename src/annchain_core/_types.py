@@ -62,6 +62,8 @@ def register_type(cls: Any, *, name: str, handler: ReadOnlyFieldHandler | None =
         raise ValueError(f"{cls!r} is already registered as {TYPES[cls].name!r}")
     if other := [c for c, t in TYPES.items() if t.name == name]:
         raise ValueError(f"{name!r} already names {other[0]!r}")
+    if handler is not None and not is_paths(cls) and not callable(getattr(handler, "get", None)):
+        raise TypeError(f"{name}: an in-memory field handler needs get(value, field)")
     TYPES[cls] = RegisteredType(cls, name, handler)
     return cls
 

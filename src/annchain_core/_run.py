@@ -8,12 +8,11 @@ from typing import Any
 
 from annchain_core._step import BoundStep
 from annchain_core._types import OutputPath, RegisteredType, coerce_paths, is_paths, parse_path, type_of
-from annchain_core.fields import SameFieldsAs
+from annchain_core.fields import ReadOnlyFieldHandler, SameFieldsAs
 from annchain_core.fields.utils import (
     field_is_under,
     field_is_under_any,
     fields_not_provided,
-    fields_under,
     fields_under_none,
     format_field,
 )
@@ -87,9 +86,15 @@ def input_problems(bound: BoundStep, inp: str, name: str, expected: ExpectedFiel
     return out
 
 
-def fields_of(t: RegisteredType, value: Any) -> dict[tuple, Any]:
-    """``value``'s fields by its type ``t``; an opaque value has none."""
-    return t.handler.fields(value) if t.handler is not None else {}
+def fields_of(t: RegisteredType, value: Any) -> frozenset[tuple]:
+    """Field paths only. Opaque values have none."""
+    return frozenset(t.handler.fields(value)) if t.handler is not None else frozenset()
+
+
+def _snapshot(handler: ReadOnlyFieldHandler, value: Any) -> dict[tuple, Any]:
+    """Keep element references for a selected in-memory input only."""
+    assert hasattr(handler, "get")  # checked at registration
+    return {f: handler.get(value, f) for f in handler.fields(value)}
 
 
 def _label(name: str, member: str | None) -> str:
@@ -170,12 +175,17 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
         for n, a in s.inputs.items()
     }
     problems: list[str] = []
+    sources = {fields.name for _, fields in bound.outputs.values() if isinstance(fields, SameFieldsAs)}
+    selected: dict[str, frozenset[tuple]] = {}
     for n, members in each.items():
         t = type_of(s.inputs[n])
         for k, value in members.items():
             if not t.holds(value):
                 raise TypeError(f"{bound.name}: input {_label(n, k)!r} takes {t.name}, got {type(value).__name__}")
-            problems += input_problems(bound, n, _label(n, k), ExpectedFields(frozenset(fields_of(t, value))))
+            expected = ExpectedFields(fields_of(t, value))
+            problems += input_problems(bound, n, _label(n, k), expected)
+            if n in sources:
+                selected[n] = expected.select(bound.selected(n)).present
     if problems:
         raise ValueError(f"{bound.name}: {'; '.join(problems)}")
     given: dict[str, dict[Any, Any]] = {}
@@ -183,16 +193,16 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
     for n, members in each.items():
         handler = type_of(s.inputs[n]).handler
         given[n] = {k: v if handler is None else handler.select(v, bound.selected(n)) for k, v in members.items()}
-        for k, g in given[n].items() if handler is not None else ():  # of files, their fields: select keeps every path
-            have = handler.fields(g)  # type: ignore[union-attr]
-            before[n, k] = have if n in bound.reads_whole else fields_under(have, bound.reads[n])
+        if handler is not None and not is_paths(s.inputs[n]):
+            for k, g in given[n].items():
+                before[n, k] = _snapshot(handler, g)
 
     result = s.fn(*(g if n in s.collections else g[None] for n, g in given.items()), **(bound.params | dict(targets)))
 
     for (n, k), old in before.items():
-        if is_paths(s.inputs[n]):  # files are not changed in place
-            continue
-        now = type_of(s.inputs[n]).handler.fields(given[n][k])  # type: ignore[union-attr]
+        handler = type_of(s.inputs[n]).handler
+        assert handler is not None
+        now = _snapshot(handler, given[n][k])
         if removed := sorted(map(format_field, old.keys() - now.keys())):
             raise ValueError(
                 f"{bound.name} removed {removed} of {_label(n, k)!r}, which it read; a step only adds fields"
@@ -202,13 +212,9 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
                 f"{bound.name} added {in_place} to {_label(n, k)!r} in place; a step returns the fields it writes, "
                 "and the engine adds them"
             )
+        same = getattr(handler, "same_element", None)
         replaced = [
-            format_field(f)
-            for f, was in old.items()
-            if not (  # the same element, or an equal frame or series in its place
-                (new := now[f]) is was
-                or (type(new) is type(was) and callable(getattr(new, "equals", None)) and bool(new.equals(was)))
-            )
+            format_field(f) for f, was in old.items() if now[f] is not was and (same is None or not same(was, now[f]))
         ]
         if replaced := sorted(replaced):
             raise ValueError(
@@ -233,14 +239,12 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
         value, t = new[o], type_of(cls)
         if not t.holds(value):
             raise TypeError(f"{bound.name}: output {o!r} is declared {t.name}, got {type(value).__name__}")
-        have = fields_of(t, value)
-        if t.handler is not None:
+        if t.handler is not None and fields is not None:
+            have = fields_of(t, value)
             if isinstance(fields, SameFieldsAs):
                 drop = bound.dropped(fields)
-                want = {f for f in before[fields.name, None] if not field_is_under_any(f, drop)}
-                undeclared, missing = have.keys() - want, want - have.keys()
-            elif fields is None:  # known once the step runs
-                undeclared, missing = set(), set()
+                want = {f for f in selected[fields.name] if not field_is_under_any(f, drop)}
+                undeclared, missing = set(have) - want, want - have
             else:
                 undeclared, missing = set(fields_under_none(have, fields)), set(fields_not_provided(fields, have))
             if undeclared or missing:

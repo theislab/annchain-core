@@ -21,8 +21,14 @@ class FrameFieldHandler:
             raise ValueError(f"a column is a list of one name, such as [ratio]; got {field!r}")
         return tuple(field)
 
-    def fields(self, frame: pd.DataFrame) -> dict[tuple, Any]:
-        return {(c,): frame[c] for c in frame.columns}
+    def fields(self, frame: pd.DataFrame) -> Iterable[tuple]:
+        return ((c,) for c in frame.columns)
+
+    def same_element(self, old: pd.Series, new: pd.Series) -> bool:
+        return old.equals(new)
+
+    def get(self, frame: pd.DataFrame, field: tuple) -> pd.Series:
+        return frame[field[0]]
 
     def select(self, frame: pd.DataFrame, fields: Iterable[tuple] | None) -> Any:
         fields = None if fields is None else list(fields)
@@ -49,9 +55,9 @@ class FramePathsFieldHandler:
     def parse(self, field):
         return FrameFieldHandler().parse(field)
 
-    def fields(self, paths: FramePaths) -> dict[tuple, Any]:
+    def fields(self, paths: FramePaths) -> Iterable[tuple]:
         g = zarr.open_group(paths.path, mode="r")
-        return {(c,): g[c] for c in _columns(g)}
+        return ((c,) for c in _columns(g))
 
     def select(self, paths: FramePaths, fields: Iterable[tuple] | None) -> FramePaths:
         return paths

@@ -40,7 +40,10 @@ class BoxFieldHandler:
         return field.names
 
     def fields(self, value):
-        return dict(value)
+        return value.keys()
+
+    def get(self, value, field):
+        return value[field]
 
     def select(self, value, fields):
         return Box(
