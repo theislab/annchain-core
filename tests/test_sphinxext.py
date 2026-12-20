@@ -64,14 +64,11 @@ class BoxHandler:
     def fields(self, value):
         return value.keys()
 
-    def get(self, value, field):
-        return value[field]
-
     def select(self, value, fields):
-        return value
+        return Box({k: v for k, v in value.items() if fields is None or any(k[: len(f)] == f for f in fields)})
 
     def put(self, value, field, element):
-        pass
+        value[field] = element
 
 
 register_type(Box, name="tests:sphinx-box", handler=BoxHandler())

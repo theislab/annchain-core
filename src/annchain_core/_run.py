@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from annchain_core._step import BoundStep
-from annchain_core._types import OutputPath, RegisteredType, coerce_paths, is_paths, parse_path, type_of
-from annchain_core.fields import ReadOnlyFieldHandler, SameFieldsAs
+from annchain_core._types import OutputPath, RegisteredType, coerce_paths, parse_path, type_of
+from annchain_core.fields import SameFieldsAs
 from annchain_core.fields.utils import (
     field_is_under,
     field_is_under_any,
@@ -89,12 +89,6 @@ def input_problems(bound: BoundStep, inp: str, name: str, expected: ExpectedFiel
     if clash := [format_field(w) for w in writes if any(field_is_under(h, w) or field_is_under(w, h) for h in have)]:
         out.append(f"would overwrite {clash} of {name!r}")
     return out
-
-
-def _snapshot(handler: ReadOnlyFieldHandler, value: Any) -> dict[tuple, Any]:
-    """Keep element references for a selected in-memory input only."""
-    assert hasattr(handler, "get")  # checked at registration
-    return {f: handler.get(value, f) for f in handler.fields(value)}
 
 
 def _label(name: str, member: str | None) -> str:
@@ -188,38 +182,16 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
                 selected[n] = expected.select(bound.selected(n)).present
     if problems:
         raise ValueError(f"{bound.name}: {'; '.join(problems)}")
-    given: dict[str, dict[Any, Any]] = {}
-    before: dict[tuple[str, Any], dict[tuple, Any]] = {}
+
+    args = []
     for n, members in each.items():
-        handler = type_of(s.inputs[n]).handler
-        given[n] = {k: v if handler is None else handler.select(v, bound.selected(n)) for k, v in members.items()}
-        if handler is not None and not is_paths(s.inputs[n]):
-            for k, g in given[n].items():
-                before[n, k] = _snapshot(handler, g)
-
-    result = s.fn(*(g if n in s.collections else g[None] for n, g in given.items()), **(bound.params | dict(targets)))
-
-    for (n, k), old in before.items():
-        handler = type_of(s.inputs[n]).handler
-        assert handler is not None
-        now = _snapshot(handler, given[n][k])
-        if removed := sorted(map(format_field, old.keys() - now.keys())):
-            raise ValueError(
-                f"{bound.name} removed {removed} of {_label(n, k)!r}, which it read; a step only adds fields"
-            )
-        if in_place := sorted(map(format_field, now.keys() - old.keys())):
-            raise ValueError(
-                f"{bound.name} added {in_place} to {_label(n, k)!r} in place; a step returns the fields it writes, "
-                "and the engine adds them"
-            )
-        same = getattr(handler, "same_element", None)
-        replaced = [
-            format_field(f) for f, was in old.items() if now[f] is not was and (same is None or not same(was, now[f]))
-        ]
-        if replaced := sorted(replaced):
-            raise ValueError(
-                f"{bound.name} replaced {replaced} of {_label(n, k)!r}, which it read; a step only adds fields"
-            )
+        t = type_of(s.inputs[n])
+        reads = bound.selected(n)
+        if n in s.collections:
+            args.append({k: t.select(v, reads) for k, v in members.items()})
+        else:
+            args.append(t.select(members[None], reads))
+    result = s.fn(*args, **(bound.params | dict(targets)))
 
     names = list(s.outputs)
     if s.writes and names:

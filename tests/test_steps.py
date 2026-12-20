@@ -2,7 +2,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from toy import Bag, BagFieldHandler, BagPaths, BagPathsFieldHandler, double, load
+from toy import Bag, BagPaths, double, load
 
 import annchain_core
 from annchain_core import InputPaths, register_type, step
@@ -37,29 +37,27 @@ def run_bag(s, bag, **params):
     ).run()
 
 
-def test_an_in_memory_handler_needs_get():
-    class MissingGet(dict):
-        pass
+def test_an_edited_selection_can_be_a_new_output(bag):
+    @step("tests:rename_field", reads={"bag": [["a"]]}, outputs={"renamed": (Bag, [["b"]])})
+    def rename(bag: Bag):
+        bag["b",] = bag.pop(("a",))
+        return bag
 
-    with pytest.raises(TypeError, match=r"in-memory field handler needs get"):
-        register_type(MissingGet, name="tests:missing-get", handler=BagPathsFieldHandler())
+    result = run_bag(rename, bag)
+    assert set(result["renamed"]) == {("b",)}
+    assert set(result["bag"]) == set(bag) == {("a",), ("m", "x")}
+    assert np.shares_memory(result["renamed"]["b",], bag["a",])
 
 
-def test_only_the_handler_can_accept_a_fresh_element(monkeypatch):
-    class Array(np.ndarray):
-        def equals(self, other):
-            return True
+def test_same_fields_as_uses_the_reads_before_the_step(bag):
+    @step("tests:clear_selection", reads={"bag": [["a"]]}, outputs={"copy": SameFieldsAs("bag")})
+    def clear(bag: Bag):
+        bag.clear()
+        return bag
 
-    @step("tests:replace_equal", reads={"bag": [["a"]]})
-    def replace(bag: Bag):
-        bag["a",] = bag["a",].copy()
-
-    bag = Bag({("a",): np.arange(3).view(Array)})
-    with pytest.raises(ValueError, match="replaced"):
-        run_bag(replace, bag)
-
-    monkeypatch.setattr(BagFieldHandler, "same_element", staticmethod(np.array_equal), raising=False)
-    run_bag(replace, bag)
+    with pytest.raises(ValueError, match=r"lacks .*a"):
+        run_bag(clear, bag)
+    assert ("a",) in bag
 
 
 def test_writes_are_local_to_the_run(bag):
@@ -195,24 +193,14 @@ def test_a_prefix_reads_every_field_under_it(bag):
     [
         (
             {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: (bag.pop(("a",)), bag.__setitem__(("out",), 1)),
-            "removed",
-        ),
-        (
-            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: bag.update({("a",): np.zeros(3)}),
-            "replaced",
-        ),
-        (
-            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
             lambda bag: {("c",): 0},
             r"returned \['\[c\]'\] for 'bag', which it does not declare it writes",
         ),
         ({"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}, lambda bag: {}, r"did not return \['\[out\]'\]"),
         (
             {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: bag.__setitem__(("out",), np.ones(3)),
-            r"added \['\[out\]'\] to 'bag' in place; a step returns the fields it writes",
+            lambda bag: bag.__setitem__(("out",), np.ones(3)) or {},
+            r"did not return .*out",
         ),
         (
             {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
@@ -229,8 +217,6 @@ def test_a_prefix_reads_every_field_under_it(bag):
         ({"outputs": {"n": int}}, lambda bag: "3", r"output 'n' is declared int, got str"),
     ],
     ids=[
-        "removes a field",
-        "replaces a field",
         "writes another field",
         "writes nothing",
         "writes in place",
@@ -333,14 +319,26 @@ class SealedFieldHandler:
     def fields(self, value):
         return value.keys()
 
-    def get(self, value, field):
-        return value[field]
-
     def select(self, value, fields):
-        return value
+        return Sealed({k: v for k, v in value.items() if fields is None or k in fields})
 
 
 register_type(Sealed, name="tests:sealed", handler=SealedFieldHandler())
+
+
+def test_read_only_handlers_must_also_isolate_whole_inputs(monkeypatch):
+    @step("tests:edit_sealed", reads_all=("sealed",))
+    def edit(sealed: Sealed):
+        sealed.clear()
+
+    original = Sealed({("a",): 1})
+    plan = annchain_core.Plan({"s": original}, [{"step": edit, "inputs": {"sealed": "s"}}], returns={"s": None})
+    result = plan.run()["s"]
+    assert result is not original and result == original == {("a",): 1}
+    monkeypatch.setattr(SealedFieldHandler, "select", lambda self, value, fields: value)
+    with pytest.raises(ValueError, match="private container"):
+        plan.run()
+    assert original == {("a",): 1}
 
 
 def _takes_sealed(sealed: Sealed): ...

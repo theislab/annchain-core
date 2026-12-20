@@ -33,6 +33,18 @@ class RegisteredType:
     name: str
     handler: ReadOnlyFieldHandler | None = None
 
+    def select(self, value: Any, fields: Iterable[tuple] | None, *, project: bool = False) -> Any:
+        """Build a step input or a private plan container. Opaque values pass through."""
+        if self.handler is None:
+            return value
+        select = self.handler.select
+        if project:
+            select = getattr(self.handler, "project", select)
+        result = select(value, fields)
+        if result is value and not is_paths(self.cls):
+            raise ValueError(f"{self.name}: the handler must return a private container")
+        return result
+
     def holds(self, value: Any) -> bool:
         """Whether ``value`` is of this type, by ``isinstance``."""
         try:
@@ -51,7 +63,7 @@ def load_entry_points(group: str) -> None:
         ep.load()
 
 
-def register_type(cls: Any, *, name: str, handler: ReadOnlyFieldHandler | None = None) -> Any:
+def register_type[T](cls: type[T], *, name: str, handler: ReadOnlyFieldHandler[T, object] | None = None) -> type[T]:
     """Register class ``cls``, or a generic such as ``list[pd.DataFrame]``, as type ``name``.
 
     ``handler`` for a type made of fields.
@@ -62,8 +74,6 @@ def register_type(cls: Any, *, name: str, handler: ReadOnlyFieldHandler | None =
         raise ValueError(f"{cls!r} is already registered as {TYPES[cls].name!r}")
     if other := [c for c, t in TYPES.items() if t.name == name]:
         raise ValueError(f"{name!r} already names {other[0]!r}")
-    if handler is not None and not is_paths(cls) and not callable(getattr(handler, "get", None)):
-        raise TypeError(f"{name}: an in-memory field handler needs get(value, field)")
     TYPES[cls] = RegisteredType(cls, name, handler)
     return cls
 

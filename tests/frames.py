@@ -3,20 +3,20 @@
 The docs show this file."""
 
 from collections.abc import Iterable
-from typing import Any, cast
+from typing import cast
 
 import anndata as ad
 import pandas as pd
 import zarr
 
 from annchain_core import InputPaths, OutputPath, register_type, step
-from annchain_core.fields import SameFieldsAs
+from annchain_core.fields import FieldHandler, SameFieldsAs
 
 
 class FrameFieldHandler:
     """A field is one column, ``["ratio"]``."""
 
-    def parse(self, field) -> tuple:
+    def parse(self, field: object) -> tuple:
         if not isinstance(field, list | tuple) or len(field) != 1 or not isinstance(field[0], str):
             raise ValueError(f"a column is a list of one name, such as [ratio]; got {field!r}")
         return tuple(field)
@@ -24,21 +24,16 @@ class FrameFieldHandler:
     def fields(self, frame: pd.DataFrame) -> Iterable[tuple]:
         return ((c,) for c in frame.columns)
 
-    def same_element(self, old: pd.Series, new: pd.Series) -> bool:
-        return old.equals(new)
-
-    def get(self, frame: pd.DataFrame, field: tuple) -> pd.Series:
-        return frame[field[0]]
-
-    def select(self, frame: pd.DataFrame, fields: Iterable[tuple] | None) -> Any:
+    def select(self, frame: pd.DataFrame, fields: Iterable[tuple] | None) -> pd.DataFrame:
         fields = None if fields is None else list(fields)
         return frame[[c for c in frame.columns if fields is None or (c,) in fields]].copy()
 
-    def put(self, frame: pd.DataFrame, field: tuple, column) -> None:
+    def put(self, frame: pd.DataFrame, field: tuple, column: pd.Series) -> None:
         frame[field[0]] = column
 
 
-register_type(pd.DataFrame, name="example:frame", handler=FrameFieldHandler())
+columns: FieldHandler[pd.DataFrame, tuple, pd.Series] = FrameFieldHandler()
+register_type(pd.DataFrame, name="example:frame", handler=columns)
 
 
 def _columns(g: zarr.Group) -> list[str]:

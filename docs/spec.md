@@ -32,7 +32,7 @@ before the first plan creates the file (§3.8).
 What annchain guarantees, in short:
 
 1. A plan, or a chain, is checked as a whole before anything runs, from declarations and file metadata (§6).
-2. A step borrows the fields it declares it reads (§4.8) and leaves them unchanged (§4.10).
+2. A step borrows the data in its selected fields (§4.8) and leaves that data unchanged (§4.10).
 3. A step returns its declared writes. The engine checks and applies them (§6.2).
 4. Files enter through loads and leave through writes (§3.3). In memory, a plan leaves its inputs unchanged and
    exposes results through `returns` (§3.5–3.6).
@@ -126,7 +126,7 @@ returned by the load can differ from the one written (§4.9).
   after renaming. For example, `returns: {frame: [[ratio]]}` keeps only the ratio column.
 - `null` (`None` in Python) keeps the whole final value. Paths and opaque values take only `null`. A list keeps
   just the selected fields, including fields under a prefix (§5.2). Both forms return a separate container for
-  a caller's writable fielded input, even when every field is selected. Storage can be shared. Copy shared data
+  a caller's in-memory fielded input, even when every field is selected. Storage can be shared. Copy shared data
   before modifying it.
 - A chain checks each plan's `returns` and discards its in-memory results.
 
@@ -137,8 +137,9 @@ returned by the load can differ from the one written (§4.9).
   Files already written are not rolled back.
 - After each step, drop finished objects from the run. Keep fields needed by later steps, overwrite checks or
   `returns`. A prefix keeps its descendants. A whole-object read or return keeps every field.
-- Rebuild a private container only when dropping fields. Inputs that receive no writes can be left intact until
-  a result is requested. Other references and lazy computations may keep the underlying data alive.
+- Rebuild the run’s private container only when dropping fields. Step selections are separate (§4.8).
+  Inputs that receive no writes can be left intact until a result is requested. Other references and lazy
+  computations may keep the underlying data alive.
 
 ### 3.7 Plan files
 
@@ -307,8 +308,10 @@ The declaration fixes the return shape for every call. In §1, `read_frame` retu
   parses the key as a field, such as `("ratio",)`. For a list parameter, return each field by path.
   A field under a declared prefix counts. Return each path only once.
 
-The step borrows every selected field, even on a whole-object read. A handler MAY share or copy data (§5.2).
-Neither choice gives the step permission to modify it.
+The step MAY add, remove or replace fields in its private selection. For example, assigning
+`frame["ratio"] = column` affects only that frame. To add the column to the plan’s frame, return
+`{"out": column}` as a declared write. A step MAY also return its edited frame as a declared new output.
+`SameFieldsAs` refers to the fields selected before the call.
 
 ### 4.9 Representations and conversions
 
@@ -326,9 +329,10 @@ Neither choice gives the step permission to modify it.
 ### 4.10 What a step guarantees
 
 1. A step MUST return exactly its declared writes and new outputs. Each new output MUST have its declared type
-   and fields. The step MUST NOT add fields to an input itself.
-2. A step MUST NOT remove or replace an input element or change the input’s structure or metadata.
-3. A step MUST NOT modify borrowed data in place, including nested objects. It MAY modify private working data.
+   and fields.
+2. The step author MUST treat all selected data as borrowed, including nested values and metadata.
+   A step MUST NOT mutate this data in place or modify an opaque input.
+3. A step MAY modify private working data. Copy any borrowed data before modifying it.
 4. A step MUST read only its inputs and parameters and write only its targets. It MUST NOT retain input references
    outside its returned results. Results MAY share storage or deferred computations with inputs. The same rules
    apply to inputs received by deferred computations.
@@ -388,27 +392,19 @@ For anyone who adds a type, usually in a plugin.
 
 ### 5.2 Field handlers
 
-`handler` is an object with the `FieldHandler` protocol, from `annchain_core.fields`:
+The protocols in `annchain_core.fields` are `ReadOnlyFieldHandler[Value, Field]` and
+`FieldHandler[Value, Field, Element]`. `Value` is the container type, `Field` the parsed field reference
+and `Element` the value supplied to `put`.
 
 - `parse(f)`: a field object from the type's notation, such as a JSON list, or from a Python value that names a field.
   It raises on anything else.
 - `fields(value)` lists field paths without fetching elements. The engine uses those paths for planning,
   output checks and field release.
-- `get(value, field)` returns one element without copying or computing it. In-memory handlers MUST provide
-  it, including read-only handlers. The engine uses it only on a step’s selected inputs to check for
-  replacements before and after the call.
-- `select(value, fields)`: select fields, including prefixes (`None` means every field). For a writable type,
-  adding fields to the selection MUST leave the original object's fields unchanged. A selection MUST preserve
-  the meaning of the selected data or fail. Handlers SHOULD guard against accidental changes to shared data.
-- `put(value, field, element)`: add `element` to `value` as `field`.
-
-A handler MAY supply any of these methods independently.
-
-- `same_element(old, new)` decides whether two different Python objects represent the same element. By default
-  only object identity counts. For example, a DataFrame handler can compare columns that pandas wraps afresh.
-- `check_selection(value, fields)` can refuse an unsupported selection on an in-memory plan input during
-  planning, without constructing it. It sees the original input, so it MUST allow fields that earlier steps
-  will add. The engine checks field availability separately. `select` MUST enforce the restriction at runtime.
+- `select(value, fields)` MUST return a fresh in-memory container with the requested fields, including
+  descendants of prefixes (`None` selects all). Adding, removing or replacing fields MUST leave the source
+  and other selections unchanged, even for read-only handlers. Selected elements MAY share storage.
+  The handler MUST preserve their meaning or raise. Path types follow §5.3.
+- `put(value, field, element)` adds `element` to `value` as `field`. Only writable handlers provide it.
 
 By default the engine also uses `select` to build private containers and results. A handler MAY provide
 `project(value, fields)` for this purpose under the same requirements. This lets a type preserve data in
@@ -422,7 +418,7 @@ tuple paths also has:
 
 `select` and `put` MAY convert an element; a type SHOULD document what they convert.
 
-A read-only handler omits `put`. A step MUST NOT write to a type registered with one.
+A step MUST NOT declare writes to a type with a read-only handler.
 
 Handlers MAY inspect metadata. Steps load and write data.
 
@@ -431,8 +427,7 @@ Handlers MAY inspect metadata. Steps load and write data.
 - A path type is a subclass of `InputPaths` registered with a read-only handler. The engine converts plain
   `InputPaths` to the path type declared by the step.
 - `fields(paths)` lists field paths from metadata alone and raises if the paths cannot be read as one value.
-  Path handlers need neither `get` nor `put`. Storage details stay with the plugin. In §1 the handler for
-  `FramePaths` lists the columns of `counts.zarr`.
+  Storage details stay with the plugin. In §1 the handler for `FramePaths` lists the columns of `counts.zarr`.
 - `select(paths, fields)` returns the paths and raises if the requested read is unsupported.
 
 ### 5.4 Representations
@@ -458,8 +453,7 @@ The planner MUST refuse a plan in which, at least:
 
 1. an input path does not exist and no earlier plan writes it; a path inside an earlier target counts as not
    existing;
-2. a parameter is unknown, missing or rejected by `validate_params`, a path handler raises, or a handler
-   refuses a selection during planning;
+2. a parameter is unknown, missing or rejected by `validate_params`, or a path handler raises;
 3. a step input is unbound, names no object or has the wrong type (for example, passing the path `counts`
    directly to `ratio` instead of the loaded `frame`).
 4. one object is bound to two inputs of a step, or one in-memory value of a fielded type is given as two plan inputs;
@@ -486,11 +480,13 @@ that no declared write exists yet.
 
 Just before a write step runs, the engine checks each of its targets again, and removes an `overwrite` target there.
 
-After each call, the engine MUST check guarantees 1 and 2 of §4.10 (for 2, removed or replaced elements) on every input
-and output, and refuse a violation with an error naming the step, before adding anything to the plan’s objects. A
-field added in place, a duplicate or undeclared returned field, and a missing write are violations of 1.
-The engine then adds the returned fields to the plan’s objects with the type’s `put`.
+The engine rejects an in-memory field handler that returns the source container itself. The handler
+is responsible for isolating the field bindings (§5.2).
 
-These guarantees assume conforming steps. The engine checks field changes. It cannot detect arbitrary mutations of
-shared storage. A handler may block a write or isolate it in a copy. An unchecked mutation can affect later steps, the
-caller or persistent data, even if the step fails. The engine cannot check retained references or deferred work.
+After the call, the engine MUST check the returned writes and outputs (§4.10) before applying any writes
+with `put`. Missing, duplicate or undeclared writes and outputs of the wrong type or with the wrong fields
+are errors. The engine does not compare the step’s selection before and after the call.
+
+The step author is responsible for preventing mutation of borrowed data, including in deferred work.
+A handler may block a write or isolate it in a copy. An unchecked mutation can affect later steps, the
+caller or persistent data, even if the step fails.

@@ -12,10 +12,10 @@ and this project adheres to [Semantic Versioning][].
 
 ### Changed
 
-- **Breaking:** `fields(value)` now lists field paths. In-memory handlers must implement `get(value, field)`
-  to retrieve a single element. Path handlers only list names and select paths.
-- The engine checks element identity by default. Handlers can supply `same_element` for fresh wrappers
-  of the same element and `check_selection` for restrictions on in-memory plan inputs.
+- **Breaking:** `fields(value)` now lists field paths. Both generic handler protocols require private
+  in-memory selections. Paths still pass through.
+- A step may add, remove or replace fields locally. The engine checks its returned writes and outputs.
+  Step authors must leave borrowed data unchanged.
 
 ## [0.9.2] - 2026-12-20
 

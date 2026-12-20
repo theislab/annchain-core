@@ -467,20 +467,12 @@ def test_one_value_under_two_names_is_refused(bag):
     Plan({"n": 1, "m": 1}, []).check()
 
 
-def test_check_selection_sees_caller_inputs_without_building_a_selection(bag, monkeypatch):
-    def check_selection(self, value, fields):
-        assert value is bag
-        if fields is None:
-            raise ValueError("whole bag unsupported")
-
+def test_check_does_not_build_in_memory_selections(bag, monkeypatch):
     def unexpected(*args):
         pytest.fail("checking a plan must not build an in-memory selection")
 
-    monkeypatch.setattr(toy.BagFieldHandler, "check_selection", check_selection, raising=False)
     monkeypatch.setattr(toy.BagFieldHandler, "select", unexpected)
     Plan({"bag": bag}, [double_step(["a"], ["b"]), double_step(["b"], ["c"])]).check()
-    with pytest.raises(PlanError, match="whole bag unsupported"):
-        Plan({"bag": bag}, [save_step("unused.json", None)]).check()
 
 
 def test_a_hook_failing_with_any_error_is_reported_with_every_other_problem(bag, stored):

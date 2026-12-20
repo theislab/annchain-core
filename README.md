@@ -37,7 +37,7 @@ class Columns:
         return tuple(field)
 
     def fields(self, frame):
-        return {(c,): frame[c] for c in frame.columns}
+        return ((c,) for c in frame.columns)
 
     def select(self, frame, fields):
         return frame[[c for c in frame.columns if fields is None or (c,) in fields]].copy()

@@ -63,6 +63,7 @@ checks it when it runs. The [checks guide](checks.md) shows how to handle severa
 
 ## Can I change a field in place on its last use?
 
-A step borrows every input. An intermediate layer can share storage with the caller’s X even after the
-plan drops X. Copy the data you will change, or copy one block at a time inside a Dask task. Return the
-result under a new field name. See the [step guarantees](spec.md#410-what-a-step-guarantees).
+No. A step can replace a column in its private frame, but the original column’s data stays borrowed.
+Even an intermediate column can still share storage with the caller. Copy the data you will change,
+or copy one block at a time inside a Dask task. Return the result as a declared write or new output.
+See the [step guarantees](spec.md#410-what-a-step-guarantees).

@@ -1,10 +1,10 @@
 import anndata as ad
-import frames
+import frames  # noqa: F401
 import pandas as pd
 import pytest
 import zarr
 
-from annchain_core import Chain, InputPaths, Plan, PlanError
+from annchain_core import Chain, InputPaths, Plan, PlanError, step
 
 
 def write(frame, path):
@@ -33,20 +33,18 @@ def write_step(target, fields):
     return {"step": "example:write_frame", "inputs": {"frame": "frame"}, "target": str(target), "fields": fields}
 
 
-def test_only_selected_step_inputs_need_elements(counts, monkeypatch):
-    seen = []
-    get = frames.FrameFieldHandler.get
+def test_local_column_edits_do_not_reach_the_next_step_or_caller():
+    @step("tests:edit_frame", reads={"frame": [["hits"], ["total"]]})
+    def edit(frame: pd.DataFrame):
+        frame["hits"] = 0
+        del frame["total"]
+        frame["scratch"] = 1
 
-    def record(self, frame, field):
-        seen.append(field)
-        return get(self, frame, field)
-
-    monkeypatch.setattr(frames.FrameFieldHandler, "get", record)
-    plan = Plan({"counts": InputPaths(counts)}, [read_step(), ratio()], returns={"frame": [["ratio"]]})
-    plan.check()
-    assert seen == []
-    assert plan.run()["frame"]["ratio"].tolist() == [0.5, 0.8]
-    assert seen == [("hits",), ("total",)] * 2
+    frame = pd.DataFrame({"hits": [3, 8], "total": [6, 10]})
+    steps = [{"step": edit, "inputs": {"frame": "frame"}}, ratio()]
+    result = Plan({"frame": frame}, steps, returns={"frame": None}).run()["frame"]
+    assert result.to_dict("list") == {"hits": [3, 8], "total": [6, 10], "ratio": [0.5, 0.8]}
+    assert frame.to_dict("list") == {"hits": [3, 8], "total": [6, 10]}
 
 
 def test_a_step_adds_only_its_column_in_python():

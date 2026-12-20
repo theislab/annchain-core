@@ -276,11 +276,6 @@ def _input_object(
         )
         errors.append(f"input {inp!r}: {name!r} is of type {obj.type.name}; the step takes {want.name}{hint}")
         return None
-    if obj.value is not None and (check := getattr(want.handler, "check_selection", None)):
-        try:
-            check(obj.value, bound.selected(inp))
-        except Exception as e:  # noqa: BLE001  # collect handler errors with other plan problems
-            errors.append(f"input {inp!r}: {name!r}: {e}")
     errors += input_problems(bound, inp, name, obj.expected)
     return obj
 
