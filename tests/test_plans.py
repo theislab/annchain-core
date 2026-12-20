@@ -973,16 +973,20 @@ def test_invalid_later_plan_skips_preflight_for_the_entire_chain(bag, operation)
 
 def test_run_passes_python_parameters_to_preflight_without_serializing():
     token = object()
+    seen = []
 
     @step("tests:python_parameter")
     def take(*, value):
         assert value is token
 
     def inspect(plan, steps):
-        assert steps[0].params["value"] is token
+        seen.append(steps[0].params["value"])
 
     plan = Plan({}, [{"step": take, "value": token}])
     for subject in (plan, Chain({"one": plan})):
+        seen.clear()
         subject.run(preflight=inspect)
+        assert seen == [token]
         with pytest.raises(ValueError, match="cannot be written to a plan file"):
             subject.check(preflight=inspect)
+        assert seen == [token, token]
