@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -12,9 +12,11 @@ import yaml
 
 from annchain_core._planner import Keep, PlanError, Returns, _exists, checked, checked_chain, keep_after
 from annchain_core._run import call
-from annchain_core._step import BoundStepJSON, Step, _path, _plain, bind
+from annchain_core._step import BoundStep, BoundStepJSON, Step, _path, _plain, bind
 from annchain_core._types import InputPaths, OutputPath, type_of
 from annchain_core.fields.utils import fields_not_provided, format_field
+
+type Preflight = Callable[[Plan, Sequence[BoundStep]], None]
 
 
 class PlanStep:
@@ -149,21 +151,28 @@ class Plan:
         """Write the plan to ``path``, its paths relative to the file."""
         _write_yaml(path, self.to_dict(relative_to=Path(path).parent))
 
-    def check(self) -> list[BoundStepJSON]:
+    def check(self, *, preflight: Preflight | None = None) -> list[BoundStepJSON]:
         """Check the whole plan from metadata and declarations, reading no data; :class:`PlanError` lists every problem.
+
+        After these checks, an optional ``preflight(plan, steps)`` receives the plan and its
+        :class:`BoundStep` objects in order. Treat both as read-only. Raise :class:`PlanError` to reject the plan.
 
         Returns what each step does, as :meth:`Step.bind` gives it.
         """
-        return [b.to_json() for b in checked(self)[0]]
+        return [b.to_json() for b in checked(self, preflight)[0]]
 
-    def run(self) -> dict[str, Any]:
+    def run(self, *, preflight: Preflight | None = None) -> dict[str, Any]:
         """Check, then run every step in memory, each write step writing its target.
+
+        The optional ``preflight`` runs as in :meth:`check`, before any step or target changes.
 
         Return a dict of the requested objects in order, or ``{}`` without ``returns``. Use ``None`` to keep
         all fields. Writes stay local to this run. Selections are private containers.
         Their elements are borrowed. Results can share storage.
         """
-        bound_steps, returns = checked(self)
+        return self._run(*checked(self, preflight))
+
+    def _run(self, bound_steps: list[BoundStep], returns: Returns) -> dict[str, Any]:
         initial, keep = keep_after(self, bound_steps, returns)
         state = dict(self.inputs)
         borrowed = {id(value) for value in self.inputs.values()}
@@ -267,22 +276,26 @@ class Chain:
     def to_yaml(self, path: str | Path) -> None:
         _write_yaml(path, {"plans": {k: p.to_dict(relative_to=Path(path).parent) for k, p in self.plans.items()}})
 
-    def check(self, only: str | None = None) -> dict[str, list[BoundStepJSON]]:
+    def _checked(self, only: str | None, preflight: Preflight | None) -> dict[str, list[BoundStep]]:
+        if only is not None and only not in self.plans:
+            raise PlanError(f"no plan {only!r}; the plans are {list(self.plans)}")
+        plans = self.plans if only is None else {only: self.plans[only]}
+        return checked_chain(plans, preflight)
+
+    def check(self, only: str | None = None, *, preflight: Preflight | None = None) -> dict[str, list[BoundStepJSON]]:
         """Check every plan before anything runs; :class:`PlanError` lists every problem.
 
         A plan's inputs are checked against what earlier plans write. With ``only``, that plan alone, whose inputs
-        must exist. Returns, for each plan checked, what each step does, as :meth:`Step.bind` gives it.
+        must exist. After the chain passes, call ``preflight`` as in :meth:`Plan.check` once per selected plan.
+        Returns, for each plan checked, what each step does, as :meth:`Step.bind` gives it.
         """
-        if only is not None:
-            if only not in self.plans:
-                raise PlanError(f"no plan {only!r}; the plans are {list(self.plans)}")
-            return {only: self.plans[only].check()}
-        return {name: [b.to_json() for b in bs] for name, bs in checked_chain(self.plans).items()}
+        return {name: [b.to_json() for b in bs] for name, bs in self._checked(only, preflight).items()}
 
-    def run(self, only: str | None = None) -> list[str]:
-        """Check the chain (or only plan ``only``), then run each plan in order; returns the plans that ran."""
-        self.check(only)
-        ran = [name for name in self.plans if only in (None, name)]
-        for name in ran:
-            self.plans[name].run()
-        return ran
+    def run(self, only: str | None = None, *, preflight: Preflight | None = None) -> list[str]:
+        """Check the selected plans, including any preflight, before running the first. Return the names run."""
+        plans = self._checked(only, preflight)
+        for name, steps in plans.items():
+            # Recheck the files earlier plans wrote without resolving targets or binding parameters again.
+            plan = self.plans[name]
+            plan._run(*checked(plan, bindings=steps))
+        return list(plans)

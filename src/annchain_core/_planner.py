@@ -17,7 +17,7 @@ from annchain_core.fields import SameFieldsAs
 from annchain_core.fields.utils import format_field
 
 if TYPE_CHECKING:
-    from annchain_core._plan import Plan, PlanStep
+    from annchain_core._plan import Plan, PlanStep, Preflight
 
 
 class PlanError(ValueError):
@@ -40,11 +40,15 @@ def _exists(path: Path) -> bool:
 Returns = dict[str, tuple[tuple, ...] | None]
 
 
-def checked(plan: Plan) -> tuple[list[BoundStep], Returns]:
+def checked(
+    plan: Plan, preflight: Preflight | None = None, *, bindings: Sequence[BoundStep] | None = None
+) -> tuple[list[BoundStep], Returns]:
     """Bound steps and parsed returns. :class:`PlanError` lists every problem."""
-    bound_steps, errors, _, returns = simulate(plan, {})
+    bound_steps, errors, _, returns = simulate(plan, {}, bindings)
     if errors:
         raise PlanError("\n".join(errors))
+    if preflight is not None:
+        preflight(plan, bound_steps)
     return bound_steps, returns
 
 
@@ -75,7 +79,7 @@ def keep_after(plan: Plan, steps: list[BoundStep], returns: Returns) -> tuple[Ke
     return {name: needed.get(name) for name in plan.inputs}, keep
 
 
-def checked_chain(plans: Mapping[str, Plan]) -> dict[str, list[BoundStep]]:
+def checked_chain(plans: Mapping[str, Plan], preflight: Preflight | None) -> dict[str, list[BoundStep]]:
     """The steps of each plan bound, checked against what earlier plans write; :class:`PlanError` lists every problem."""
     errors: list[str] = []
     out: dict[str, list[BoundStep]] = {}
@@ -85,13 +89,19 @@ def checked_chain(plans: Mapping[str, Plan]) -> dict[str, list[BoundStep]]:
         errors += [f"plan {name!r}: {e}" for e in problems]
         earlier_targets |= new_targets
         out[name] = bound_steps
+    if not errors and preflight is not None:
+        for name, steps in out.items():
+            try:
+                preflight(plans[name], steps)
+            except PlanError as e:
+                errors.extend(f"plan {name!r}: {line}" for line in str(e).split("\n"))
     if errors:
         raise PlanError("\n".join(errors))
     return out
 
 
 def simulate(
-    plan: Plan, earlier_targets: Mapping[Path, ExpectedFields]
+    plan: Plan, earlier_targets: Mapping[Path, ExpectedFields], bindings: Sequence[BoundStep] | None = None
 ) -> tuple[list[BoundStep], list[str], dict[Path, ExpectedFields], Returns]:
     """Walk ``plan`` on what is known of its inputs.
 
@@ -114,7 +124,7 @@ def simulate(
     bound_steps = []
     for i, s in enumerate(plan.steps, 1):
         try:
-            bound = bind(s.step, s.params, folder=plan.folder)
+            bound = bindings[i - 1] if bindings is not None else bind(s.step, s.params, folder=plan.folder)
         except Exception as e:  # noqa: BLE001  # validate_params may raise anything: report it with the rest
             errors.append(f"step {i} ({s.name}): {e.args[0] if isinstance(e, KeyError) else e}")
             continue

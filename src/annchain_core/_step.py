@@ -422,10 +422,12 @@ def bind(step: str | Step, params: Mapping[str, Any], *, folder: str | Path | No
     reads_whole = set()
     for n, a in s.inputs.items():
         handler = type_of(a).handler
-        read = resolve(s.reads.get(n, []), handler) if handler is not None else ()
-        if read is None or handler is None or n in s.reads_all or n not in s.reads:
+        # A whole read still requires the other fields explicitly named on that input.
+        entries = s.reads.get(n, ())
+        required = [e for e in entries if not isinstance(e, str) or by_param[e] is not None]
+        if handler is None or n in s.reads_all or n not in s.reads or len(required) < len(entries):
             reads_whole.add(n)
-        reads[n] = read or ()
+        reads[n] = resolve(required, handler) or ()
     writes: dict[str, tuple[tuple, ...]] = {}
     for n, e in s.writes.items():
         if (written := resolve(e, type_of(s.inputs[n]).handler)) is None:

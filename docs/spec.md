@@ -72,7 +72,9 @@ When checking a chain, the planner infers what each pending target will contain.
 - If fields under a prefix are unknown until runtime, the planner defers checks under that prefix.
   This can happen with plain `InputPaths` or a new output declared by class alone.
 - For several targets or fielded inputs, the planner assumes each target contains every field the step reads.
-  Each plan checks the actual files before its first step, so a missing field can still fail at that point.
+
+A chain MUST use the same bound steps and resolved targets throughout a run. Each plan checks the
+actual input files before its first step, so a missing field can still fail at that point.
 
 `Chain.check(only=name)` and `Chain.run(only=name)` check the named plan alone. Its input paths MUST exist.
 
@@ -97,6 +99,15 @@ The planner MUST reject the following cases.
 
 Checking raises `PlanError`, a `ValueError`. The planner SHOULD report all problems together. It MAY stop
 at the first parameter error per step. It skips steps it cannot bind, which can cause further errors.
+
+## Optional preflight
+
+`check` and `run` accept a synchronous `preflight(plan, steps)` callback. After all planning checks pass, the engine
+calls it once per selected plan, in order, before executing any step. It receives the plan and its bound
+steps and MUST leave both and their inputs unchanged. Raising `PlanError` rejects the plan.
+
+The callback receives Python values. After preflight, `check()` serializes its result and can fail on
+parameters that have no plan-file representation. `run()` passes them through without serialization.
 
 ## Runtime checks
 

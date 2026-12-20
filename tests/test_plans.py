@@ -139,6 +139,18 @@ def test_an_overwrite_folder_is_replaced_whole(tmp_path):
     assert [p.name for p in target.iterdir()] == ["new"]
 
 
+def test_chain_keeps_resolved_targets_when_an_earlier_plan_replaces_a_symlink(tmp_path):
+    old, dest = tmp_path / "old", tmp_path / "dest"
+    old.mkdir()
+    dest.mkdir()
+    (old / "link").symlink_to(dest, target_is_directory=True)
+    first = Plan({}, [{"step": write_dirs, "target": OutputPath(old, overwrite=True)}])
+    later = Plan({}, [{"step": write_dirs, "target": old / "link" / "child"}])
+    Chain({"first": first, "later": later}).run()
+    assert (dest / "child" / "new").exists()
+    assert not (old / "link").exists()
+
+
 def test_an_overwrite_target_stays_when_another_target_of_its_step_is_taken(tmp_path):
     (a := tmp_path / "a").mkdir()
     b = tmp_path / "b"
@@ -232,11 +244,12 @@ def test_a_chain_links_plans_by_paths(stored, tmp_path):
     assert read(tmp_path / "c.json") == {"c": [4.0, 8.0, 12.0]}
 
 
-def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path):
+@pytest.mark.parametrize("operation", ["check", "run"])
+def test_a_later_plan_reads_only_what_an_earlier_one_writes(stored, tmp_path, operation):
     c = chain(stored, tmp_path)
     c.plans["use"].steps[1].params["src"] = ["zz"]
     with pytest.raises(PlanError, match=r"plan 'use': step 2 .*reads \['\[zz\]'\]"):
-        c.check()
+        getattr(c, operation)(preflight=lambda *_: pytest.fail("preflight ran before all plans passed"))
 
 
 def test_a_step_taking_the_whole_value_keeps_what_earlier_steps_added(bag):
@@ -916,3 +929,54 @@ def test_projection_cannot_hide_a_runtime_overwrite(stored, src, out):
     plan.check()
     with pytest.raises(ValueError, match="would overwrite"):
         plan.run()
+
+
+@pytest.mark.parametrize("operation", ["check", "run"])
+def test_preflight_sees_bound_steps_only_after_a_valid_plan(bag, operation):
+    def inspect(plan, steps):
+        (bound,) = steps
+        assert plan.inputs["bag"] is bag
+        assert bound.field_paths == {"src": ("a",), "out": ("b",)}
+        raise PlanError("rejected by preflight")
+
+    for src, error in [("a", "rejected by preflight"), ("missing", "reads .*missing")]:
+        plan = Plan({"bag": bag}, [double_step([src], ["b"])])
+        with pytest.raises(PlanError, match=error):
+            getattr(plan, operation)(preflight=inspect)
+
+
+@pytest.mark.parametrize("operation", ["check", "run"])
+def test_chain_preflights_selected_plans_once_before_writing(stored, tmp_path, operation):
+    c = chain(stored, tmp_path)
+    seen = []
+
+    def inspect(plan, steps):
+        seen.append(plan)
+        if plan is c.plans["use"]:
+            raise PlanError("refused")
+        assert steps[-1].targets["target"] == tmp_path / "b.json"
+
+    with pytest.raises(PlanError, match="plan 'use': refused"):
+        getattr(c, operation)(preflight=inspect)
+    assert seen == list(c.plans.values()) and not (tmp_path / "b.json").exists()
+    seen.clear()
+    getattr(c, operation)(only="prep", preflight=inspect)
+    assert seen == [c.plans["prep"]]
+    assert (tmp_path / "b.json").exists() == (operation == "run")
+
+
+@pytest.mark.parametrize("as_chain", [False, True])
+def test_run_passes_python_parameters_to_preflight_without_serializing(bag, as_chain):
+    token = object()
+    seen = []
+
+    def inspect(plan, steps):
+        seen.append(steps[0].params["how"])
+
+    plan = Plan({"bag": bag}, [{"step": odd_default, "inputs": {"bag": "bag"}, "how": token}])
+    subject = Chain({"one": plan}) if as_chain else plan
+    subject.run(preflight=inspect)
+    assert seen == [token]
+    with pytest.raises(ValueError, match="cannot be written to a plan file"):
+        subject.check(preflight=inspect)
+    assert seen == [token, token]
