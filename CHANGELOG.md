@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Added
+
+- Plans and chains accept an optional `preflight` callback on `check` and `run`. It receives a plan and
+  its bound steps before execution.
+
 ## [0.10.0] - 2026-12-20
 
 ### Changed

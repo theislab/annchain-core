@@ -13,6 +13,7 @@
     Step
     get_step
     installed_steps
+    BoundStep
     BoundStepJSON
     BoundOutputJSON
 ```

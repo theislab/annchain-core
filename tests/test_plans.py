@@ -916,3 +916,53 @@ def test_projection_cannot_hide_a_runtime_overwrite(stored, src, out):
     plan.check()
     with pytest.raises(ValueError, match="would overwrite"):
         plan.run()
+
+
+@pytest.mark.parametrize("operation", ["check", "run"])
+def test_preflight_sees_bound_steps_only_after_a_valid_plan(bag, operation):
+    def inspect(plan, steps):
+        (bound,) = steps
+        assert plan.inputs["bag"] is bag
+        assert bound.field_paths == {"src": ("a",), "out": ("b",)}
+        raise PlanError("rejected by preflight")
+
+    for src, error in [("a", "rejected by preflight"), ("missing", "reads .*missing")]:
+        plan = Plan({"bag": bag}, [double_step([src], ["b"])])
+        with pytest.raises(PlanError, match=error):
+            getattr(plan, operation)(preflight=inspect)
+
+
+@pytest.mark.parametrize("operation", ["check", "run"])
+def test_chain_preflights_selected_plans_once_before_writing(bag, tmp_path, operation):
+    path = tmp_path / "out.json"
+    first = Plan({"bag": bag}, [save_step(path, [["a"]])])
+    later = Plan({"raw": InputPaths(path)}, [load_step()])
+    chain = Chain({"first": first, "later": later})
+    seen = []
+
+    def inspect(plan, steps):
+        seen.append(plan)
+        if plan is later:
+            raise PlanError("refused")
+
+    with pytest.raises(PlanError, match="plan 'later': refused"):
+        getattr(chain, operation)(preflight=inspect)
+    assert seen == [first, later] and not path.exists()
+    seen.clear()
+    getattr(chain, operation)(only="first", preflight=inspect)
+    assert seen == [first]
+    assert path.exists() == (operation == "run")
+
+
+def test_preflight_does_not_serialize_python_parameters():
+    token = object()
+
+    @step("tests:python_parameter")
+    def take(*, value):
+        assert value is token
+
+    def inspect(plan, steps):
+        assert steps[0].params["value"] is token
+
+    plan = Plan({}, [{"step": take, "value": token}])
+    Chain({"one": plan}).run(preflight=inspect)

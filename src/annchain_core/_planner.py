@@ -17,7 +17,7 @@ from annchain_core.fields import SameFieldsAs
 from annchain_core.fields.utils import format_field
 
 if TYPE_CHECKING:
-    from annchain_core._plan import Plan, PlanStep
+    from annchain_core._plan import Plan, PlanStep, Preflight
 
 
 class PlanError(ValueError):
@@ -40,11 +40,13 @@ def _exists(path: Path) -> bool:
 Returns = dict[str, tuple[tuple, ...] | None]
 
 
-def checked(plan: Plan) -> tuple[list[BoundStep], Returns]:
+def checked(plan: Plan, preflight: Preflight | None) -> tuple[list[BoundStep], Returns]:
     """Bound steps and parsed returns. :class:`PlanError` lists every problem."""
     bound_steps, errors, _, returns = simulate(plan, {})
     if errors:
         raise PlanError("\n".join(errors))
+    if preflight is not None:
+        preflight(plan, bound_steps)
     return bound_steps, returns
 
 
@@ -75,7 +77,7 @@ def keep_after(plan: Plan, steps: list[BoundStep], returns: Returns) -> tuple[Ke
     return {name: needed.get(name) for name in plan.inputs}, keep
 
 
-def checked_chain(plans: Mapping[str, Plan]) -> dict[str, list[BoundStep]]:
+def checked_chain(plans: Mapping[str, Plan], preflight: Preflight | None) -> dict[str, list[BoundStep]]:
     """The steps of each plan bound, checked against what earlier plans write; :class:`PlanError` lists every problem."""
     errors: list[str] = []
     out: dict[str, list[BoundStep]] = {}
@@ -85,6 +87,12 @@ def checked_chain(plans: Mapping[str, Plan]) -> dict[str, list[BoundStep]]:
         errors += [f"plan {name!r}: {e}" for e in problems]
         earlier_targets |= new_targets
         out[name] = bound_steps
+    if not errors and preflight is not None:
+        for name, steps in out.items():
+            try:
+                preflight(plans[name], steps)
+            except PlanError as e:
+                errors.extend(f"plan {name!r}: {line}" for line in str(e).split("\n"))
     if errors:
         raise PlanError("\n".join(errors))
     return out

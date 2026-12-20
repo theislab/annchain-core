@@ -98,6 +98,12 @@ The planner MUST reject the following cases.
 Checking raises `PlanError`, a `ValueError`. The planner SHOULD report all problems together. It MAY stop
 at the first parameter error per step. It skips steps it cannot bind, which can cause further errors.
 
+## Optional preflight
+
+`check` and `run` accept a `preflight(plan, steps)` callback. After all planning checks pass, the engine
+calls it once per selected plan, in order, before executing any step. It receives the plan and its bound
+steps and MUST leave both and their inputs unchanged. Raising `PlanError` rejects the run.
+
 ## Runtime checks
 
 - Before each call, the engine MUST check input types, the presence of declared reads and the absence
