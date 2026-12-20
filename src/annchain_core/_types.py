@@ -20,7 +20,7 @@ def path_of(handler: ReadOnlyFieldHandler, field: Any) -> tuple:
     return tuple(path(field)) if path is not None else field
 
 
-def parse_path(handler: ReadOnlyFieldHandler, field: Any) -> tuple:
+def parse_path(handler: ReadOnlyFieldHandler, field: object) -> tuple:
     """``field``, in the type's notation, parsed by ``handler``, as a tuple path."""
     return path_of(handler, handler.parse(field))
 
@@ -45,7 +45,7 @@ class RegisteredType:
             raise ValueError(f"{self.name}: the handler must return a private container")
         return result
 
-    def holds(self, value: Any) -> bool:
+    def holds(self, value: object) -> bool:
         """Whether ``value`` is of this type, by ``isinstance``."""
         try:
             return isinstance(value, self.cls)
@@ -118,7 +118,7 @@ class InputPaths:
         return self.paths[0]
 
 
-def is_paths(cls: Any) -> bool:
+def is_paths(cls: object) -> bool:
     """Whether ``cls`` is :class:`InputPaths` or a path type."""
     return isinstance(cls, type) and issubclass(cls, InputPaths)
 

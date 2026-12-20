@@ -32,7 +32,7 @@ class ExpectedFields:
     all_unknown: bool = False
 
     @classmethod
-    def from_value(cls, t: RegisteredType, value: Any) -> ExpectedFields:
+    def from_value(cls, t: RegisteredType, value: object) -> ExpectedFields:
         """All field paths of an existing value. Opaque values have none."""
         return cls(frozenset(t.handler.fields(value))) if t.handler is not None else cls()
 
@@ -96,8 +96,8 @@ def _label(name: str, member: str | None) -> str:
 
 
 def returned_writes(
-    bound: BoundStep, returned: Any, each: Mapping[str, Mapping[Any, Any]]
-) -> dict[tuple[str, Any], dict[tuple, Any]]:
+    bound: BoundStep, returned: object, each: Mapping[str, Mapping[str | None, object]]
+) -> dict[tuple[str, str | None], dict[tuple, object]]:
     """The fields ``bound`` returned to write, per input and member, as exactly its declared writes.
 
     A step that writes to one input returns ``{key: value}``; one that writes to several, ``{input: {key: value}}``;
@@ -113,7 +113,7 @@ def returned_writes(
     per_input = {writing[0]: returned} if len(writing) == 1 else returned
     if set(per_input) != set(writing):
         raise ValueError(f"{bound.name} returned fields for {sorted(map(str, per_input))}; it writes to {writing}")
-    out: dict[tuple[str, Any], dict[tuple, Any]] = {}
+    out: dict[tuple[str, str | None], dict[tuple, object]] = {}
     for n in writing:
         handler = type_of(s.inputs[n]).handler
         assert handler is not None  # only fielded inputs can have writes
@@ -125,7 +125,7 @@ def returned_writes(
                 raise TypeError(
                     f"{bound.name} returns the fields of {_label(n, k)!r} as a dict, got {type(fields).__name__}"
                 )
-            paths: dict[tuple, Any] = {}
+            paths: dict[tuple, object] = {}
             for key, value in fields.items():
                 if isinstance(key, str) and key in s.writes[n]:
                     if key in s.lists:
