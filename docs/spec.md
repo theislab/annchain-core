@@ -329,7 +329,7 @@ The step MAY add, remove or replace fields in its private selection. For example
 ### 4.10 What a step guarantees
 
 1. A step MUST return exactly its declared writes and new outputs. Each new output MUST have its declared type
-   and fields.
+   and fields. In-memory fielded outputs MUST have separate containers. Their elements MAY share storage.
 2. The step author MUST treat all selected data as borrowed, including nested values and metadata.
    A step MUST NOT mutate this data in place or modify an opaque input.
 3. A step MAY modify private working data. Copy any borrowed data before modifying it.
@@ -483,9 +483,9 @@ Just before a write step runs, the engine checks each of its targets again, and 
 The engine rejects an in-memory field handler that returns the source container itself. The handler
 is responsible for isolating the field bindings (§5.2).
 
-After the call, the engine MUST check the returned writes and outputs (§4.10) before applying any writes
-with `put`. Missing, duplicate or undeclared writes and outputs of the wrong type or with the wrong fields
-are errors. The engine does not compare the step’s selection before and after the call.
+Before applying writes with `put`, the engine MUST check that the step returned exactly its declared
+writes and outputs with the expected types and fields (§4.10). It MUST reject the same in-memory fielded
+container under two output names. It does not compare selections before and after the call.
 
 The step author is responsible for preventing mutation of borrowed data, including in deferred work.
 A handler may block a write or isolate it in a copy. An unchecked mutation can affect later steps, the

@@ -49,6 +49,27 @@ def test_an_edited_selection_can_be_a_new_output(bag):
     assert np.shares_memory(result["renamed"]["b",], bag["a",])
 
 
+def test_outputs_can_share_elements_but_need_separate_containers(bag):
+    @step("tests:separate_outputs", reads={"bag": [["a"]]}, outputs={"first": Bag, "second": SameFieldsAs("bag")})
+    def pair(bag: Bag, *, separate: bool):
+        return {"first": bag, "second": Bag(bag) if separate else bag}
+
+    with pytest.raises(ValueError, match="outputs 'first' and 'second' use the same container"):
+        run_bag(pair, bag, separate=False)
+    result = run_bag(pair, bag, separate=True)
+    assert result["first"] is not result["second"]
+    assert result["first"]["a",] is result["second"]["a",]
+
+
+def test_opaque_outputs_can_be_the_same_value(bag):
+    @step("tests:two_zeros", outputs={"x": int, "y": int})
+    def zeros(bag: Bag):
+        return {"x": 0, "y": 0}
+
+    result = run_bag(zeros, bag)
+    assert result["x"] == result["y"] == 0
+
+
 def test_same_fields_as_uses_the_reads_before_the_step(bag):
     @step("tests:clear_selection", reads={"bag": [["a"]]}, outputs={"copy": SameFieldsAs("bag")})
     def clear(bag: Bag):

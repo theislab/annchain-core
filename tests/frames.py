@@ -22,11 +22,14 @@ class FrameFieldHandler:
         return tuple(field)
 
     def fields(self, frame: pd.DataFrame) -> Iterable[tuple]:
+        if not frame.columns.is_unique:
+            raise ValueError("column names must be unique")
         return ((c,) for c in frame.columns)
 
     def select(self, frame: pd.DataFrame, fields: Iterable[tuple] | None) -> pd.DataFrame:
-        fields = None if fields is None else list(fields)
-        return frame[[c for c in frame.columns if fields is None or (c,) in fields]].copy()
+        if fields is None:
+            return frame.copy()
+        return frame.loc[:, frame.columns.isin([name for (name,) in fields])].copy()
 
     def put(self, frame: pd.DataFrame, field: tuple, column: pd.Series) -> None:
         frame[field[0]] = column

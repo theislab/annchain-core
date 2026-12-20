@@ -6,8 +6,8 @@ write steps that bring a frame in and out of a plan, stored in zarr as anndata w
 
 - `register_type` names the class and gives its field handler: `parse` reads a field from a plan (`[ratio]`),
   `fields` lists a value's fields, `select` gives a step only the fields it reads, and `put` adds one.
-- `fields` lists column names directly from `frame.columns`. `select` supplies a private frame. Changes to
-  its columns stay local unless returned. The step must leave borrowed column data unchanged.
+- This handler requires unique column names. `select` supplies a private frame. Changes to its columns stay
+  local unless returned. The step must leave borrowed column data unchanged.
 - The load reads a `FramePaths`, a path type: an `InputPaths` subclass registered with a read-only handler, one
   without `put`, whose `fields` lists a store's columns from its metadata. The planner refuses a plan reading a column that is not there before anything
   runs, and the load's output is `SameFieldsAs(input)`: the columns it reads.

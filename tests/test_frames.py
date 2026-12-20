@@ -33,6 +33,12 @@ def write_step(target, fields):
     return {"step": "example:write_frame", "inputs": {"frame": "frame"}, "target": str(target), "fields": fields}
 
 
+def test_a_column_name_must_identify_one_field():
+    frame = pd.DataFrame([[3, 5, 6]], columns=["hits", "hits", "total"])
+    with pytest.raises(ValueError, match="column names must be unique"):
+        Plan({"frame": frame}, [ratio()]).check()
+
+
 def test_local_column_edits_do_not_reach_the_next_step_or_caller():
     @step("tests:edit_frame", reads={"frame": [["hits"], ["total"]]})
     def edit(frame: pd.DataFrame):

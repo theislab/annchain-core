@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from annchain_core._step import BoundStep
-from annchain_core._types import OutputPath, RegisteredType, coerce_paths, parse_path, type_of
+from annchain_core._types import InputPaths, OutputPath, RegisteredType, coerce_paths, parse_path, type_of
 from annchain_core.fields import SameFieldsAs
 from annchain_core.fields.utils import (
     field_is_under,
@@ -170,7 +170,7 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
     }
     problems: list[str] = []
     sources = {fields.name for _, fields in bound.outputs.values() if isinstance(fields, SameFieldsAs)}
-    selected: dict[str, frozenset[tuple]] = {}
+    selected: dict[str, ExpectedFields] = {}
     for n, members in each.items():
         t = type_of(s.inputs[n])
         for k, value in members.items():
@@ -179,7 +179,7 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
             expected = ExpectedFields.from_value(t, value)
             problems += input_problems(bound, n, _label(n, k), expected)
             if n in sources:
-                selected[n] = expected.select(bound.selected(n)).present
+                selected[n] = expected.select(bound.selected(n))
     if problems:
         raise ValueError(f"{bound.name}: {'; '.join(problems)}")
 
@@ -207,18 +207,21 @@ def call(bound: BoundStep, values: Mapping[str, Any], targets: Mapping[str, Outp
     new = {} if not names else {names[0]: result} if len(names) == 1 else dict(result or {})
     if set(new) != set(names):
         raise ValueError(f"{bound.name} returned the outputs {sorted(new)}; it declares {names}")
+    containers: dict[int, str] = {}
     for o, (cls, fields) in bound.outputs.items():
         value, t = new[o], type_of(cls)
         if not t.holds(value):
             raise TypeError(f"{bound.name}: output {o!r} is declared {t.name}, got {type(value).__name__}")
+        previous = containers.setdefault(id(value), o)
+        if previous != o and not isinstance(value, InputPaths) and type_of(type(value)).handler is not None:
+            raise ValueError(f"{bound.name}: outputs {previous!r} and {o!r} use the same container")
         if t.handler is not None and fields is not None:
             have = set(t.handler.fields(value))
             if isinstance(fields, SameFieldsAs):
-                drop = bound.dropped(fields)
-                want = {f for f in selected[fields.name] if not field_is_under_any(f, drop)}
-                undeclared, missing = have - want, want - have
+                want = selected[fields.name].drop(bound.dropped(fields)).present
+                undeclared, missing = list(have - want), list(want - have)
             else:
-                undeclared, missing = set(fields_under_none(have, fields)), set(fields_not_provided(fields, have))
+                undeclared, missing = fields_under_none(have, fields), fields_not_provided(fields, have)
             if undeclared or missing:
                 raise ValueError(
                     f"{bound.name}: output {o!r} has {sorted(map(format_field, undeclared))} undeclared, "

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning][].
   in-memory selections. Paths still pass through.
 - A step may add, remove or replace fields locally. The engine checks its returned writes and outputs.
   Step authors must leave borrowed data unchanged.
+- Two outputs of the same step may share data, but each in-memory fielded output needs its own container.
 
 ## [0.9.2] - 2026-12-20
 
