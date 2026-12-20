@@ -81,11 +81,12 @@ def test_same_fields_as_uses_the_reads_before_the_step(bag):
     assert ("a",) in bag
 
 
-def test_writes_are_local_to_the_run(bag):
-    for original in (bag, SubBag(bag)):
-        result = run_bag(double, original, src=["a"], out=["b"])
-        np.testing.assert_array_equal(result["bag"]["b",], [0, 2, 4])
-        assert ("b",) not in original
+@pytest.mark.parametrize("cls", [Bag, SubBag])
+def test_writes_are_local_to_the_run(bag, cls):
+    original = cls(bag)
+    result = run_bag(double, original, src=["a"], out=["b"])
+    np.testing.assert_array_equal(result["bag"]["b",], [0, 2, 4])
+    assert ("b",) not in original
 
 
 def test_a_step_that_writes_and_makes_outputs_returns_both(bag):
@@ -96,13 +97,6 @@ def test_a_step_that_writes_and_makes_outputs_returns_both(bag):
     result = run_bag(fit_and_keep, bag)
     assert result["model"] == 7
     np.testing.assert_array_equal(result["bag"]["fit",], [1, 2, 3])
-
-    @step("tests:fit_only", reads={"bag": [["a"]]}, writes={"bag": [["fit2"]]}, outputs={"model": int})
-    def fit_only(bag: Bag):
-        return {("fit2",): bag["a",]}
-
-    with pytest.raises(TypeError, match=r"writes fields and makes new outputs; it returns \(writes, outputs\)"):
-        run_bag(fit_only, bag)
 
 
 def test_an_optional_write_keeps_the_same_return_shape(bag):
@@ -209,54 +203,42 @@ def test_a_prefix_reads_every_field_under_it(bag):
     assert seen == [{("m", "x"), ("m", "y")}]
 
 
+WRITES_OUT = {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}
+
+
 @pytest.mark.parametrize(
-    ("declared", "body", "message"),
+    ("case", "declared", "body", "error", "message"),
     [
+        ("other_field", WRITES_OUT, lambda bag: {("c",): 0}, ValueError, r"returned \['\[c\]'\] for 'bag'"),
+        ("missing_field", WRITES_OUT, lambda bag: {}, ValueError, r"did not return \['\[out\]'\]"),
+        ("local_edit", WRITES_OUT, lambda bag: bag.update({("out",): 1}) or {}, ValueError, "did not return .*out"),
+        ("no_dict", WRITES_OUT, lambda bag: None, TypeError, "returns them as a dict, got NoneType"),
+        ("undeclared", {}, lambda bag: 3, ValueError, "it declares no new outputs"),
+        ("missing_output", {"outputs": {"x": int, "y": int}}, lambda bag: {"x": 1}, ValueError, "returned the outputs"),
+        ("wrong_type", {"outputs": {"n": int}}, lambda bag: "3", TypeError, "output 'n' is declared int, got str"),
         (
-            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: {("c",): 0},
-            r"returned \['\[c\]'\] for 'bag', which it does not declare it writes",
-        ),
-        ({"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}}, lambda bag: {}, r"did not return \['\[out\]'\]"),
-        (
-            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: bag.__setitem__(("out",), np.ones(3)) or {},
-            r"did not return .*out",
-        ),
-        (
-            {"reads": {"bag": [["a"]]}, "writes": {"bag": [["out"]]}},
-            lambda bag: None,
-            r"writes fields; it returns them as a dict, got NoneType",
-        ),
-        (
+            "wrong_fields",
             {"outputs": {"out": (Bag, [["k"]])}},
             lambda bag: Bag({("j",): np.ones(1)}),
+            ValueError,
             r"has \['\[j\]'\] undeclared, lacks \['\[k\]'\]",
         ),
-        ({}, lambda bag: 3, r"returned a int; it declares no new outputs"),
-        ({"outputs": {"x": int, "y": int}}, lambda bag: {"x": 1}, r"returned the outputs \['x'\]; it declares"),
-        ({"outputs": {"n": int}}, lambda bag: "3", r"output 'n' is declared int, got str"),
-    ],
-    ids=[
-        "writes another field",
-        "writes nothing",
-        "writes in place",
-        "returns no dict",
-        "makes other fields",
-        "returns a value it does not declare",
-        "returns fewer outputs",
-        "returns another class",
+        (
+            "writes_only",
+            {**WRITES_OUT, "outputs": {"model": int}},
+            lambda bag: {("out",): bag["a",]},
+            TypeError,
+            r"it returns \(writes, outputs\)",
+        ),
     ],
 )
-def test_what_a_step_does_is_checked(bag, declared, body, message, request):
-    name = f"tests:{request.node.callspec.id.replace(' ', '_')}"
-
-    @step(name, **declared)
-    def misbehave(bag: Bag):
+def test_invalid_step_returns(bag, case, declared, body, error, message):
+    @step(f"tests:invalid_{case}", **declared)
+    def invalid(bag: Bag):
         return body(bag)
 
-    with pytest.raises((ValueError, TypeError), match=message):
-        run_bag(misbehave, bag)
+    with pytest.raises(error, match=message):
+        run_bag(invalid, bag)
 
 
 def test_declaration_resolves_parameters_and_templates():

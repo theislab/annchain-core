@@ -46,20 +46,12 @@ def test_local_column_edits_do_not_reach_the_next_step_or_caller():
         del frame["total"]
         frame["scratch"] = 1
 
-    frame = pd.DataFrame({"hits": [3, 8], "total": [6, 10]})
+    columns = {"hits": [3, 8], "total": [6, 10], "other": [0, 0]}
+    frame = pd.DataFrame(columns)
     steps = [{"step": edit, "inputs": {"frame": "frame"}}, ratio()]
     result = Plan({"frame": frame}, steps, returns={"frame": None}).run()["frame"]
-    assert result.to_dict("list") == {"hits": [3, 8], "total": [6, 10], "ratio": [0.5, 0.8]}
-    assert frame.to_dict("list") == {"hits": [3, 8], "total": [6, 10]}
-
-
-def test_a_step_adds_only_its_column_in_python():
-    frame = pd.DataFrame({"hits": [3, 8], "total": [6, 10], "other": [0, 0]})
-    result = Plan({"frame": frame}, [ratio()], returns={"frame": None}).run()
-    assert "ratio" not in frame
-    frame = result["frame"]
-    assert frame["ratio"].tolist() == [0.5, 0.8]
-    assert list(frame.columns) == ["hits", "total", "other", "ratio"]
+    pd.testing.assert_frame_equal(result, pd.DataFrame({**columns, "ratio": [0.5, 0.8]}))
+    pd.testing.assert_frame_equal(frame, pd.DataFrame(columns))
 
 
 def test_a_plan_reads_adds_and_writes(counts, tmp_path):

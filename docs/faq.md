@@ -55,6 +55,12 @@ annchain chain -f plans.yml --plan scaled --target out/scaled.zarr=out/retry.zar
 Use `overwrite: true` only if you intend to discard the existing target. The engine removes it just
 before the writing step runs. If that step fails, the previous target is already gone.
 
+## Why must a write step check the target again?
+
+Another process can create the target between the engine’s check and the write. Create the target
+with an operation that fails if it already exists, such as `open(path, "x")` for a file or `os.mkdir(path)`
+for a directory. This also applies to `overwrite`. The engine removes the old target before calling the step.
+
 ## Why can a step fail after the plan passes its checks?
 
 The planner can check field names from declarations and file metadata. It cannot tell whether a later step
@@ -63,7 +69,17 @@ checks it when it runs. The [checks guide](checks.md) shows how to handle severa
 
 ## Can I change a field in place on its last use?
 
-No. A step can replace a column in its private frame, but the original column’s data stays borrowed.
-Even an intermediate column can still share storage with the caller. Copy the data you will change,
-or copy one block at a time inside a Dask task. Return the result as a declared write or new output.
-See the [step guarantees](spec/steps.md#what-a-step-guarantees).
+No. A step can return a column under a new name without copying it. Even after the plan drops the
+original field, that column can still share storage with the caller. Copy the data you will change,
+or copy each block inside a Dask task.
+
+Assigning `frame["ratio"] = column` replaces a column in the step’s private frame. To add it to the
+plan’s frame, return `{"out": column}` as a declared write. A handler may block attempts to change
+borrowed data or isolate them in a copy. If a write reaches shared storage, it can affect the caller
+even when the step fails. See the [step guarantees](spec/steps.md#what-a-step-guarantees).
+
+## Why didn’t memory usage fall after the last read?
+
+The engine [releases fields](spec.md#execution-state-and-memory) by dropping its references to them.
+A caller, a returned value or a deferred computation can still hold the data. For example, a lazy
+result can depend on the input array until it is computed.
