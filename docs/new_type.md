@@ -21,7 +21,7 @@ A plan reads two columns, adds their ratio and writes it:
 inputs: {counts: counts.zarr}
 steps:
   - {step: "example:read_frame", inputs: {source: counts}, fields: [[hits], [total]]}
-  - {step: "example:add_ratio", inputs: {frame: frame}, num: [hits], den: [total], out: [ratio]}
+  - {step: "example:ratio", inputs: {frame: frame}, num: [hits], den: [total], out: [ratio]}
   - {step: "example:write_frame", inputs: {frame: frame}, target: ratio.zarr, fields: [[ratio]]}
 ```
 

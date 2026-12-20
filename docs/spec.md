@@ -17,12 +17,12 @@ computes their ratio and writes just the result.
 inputs: {counts: counts.zarr}
 steps:
   - {step: "example:read_frame", inputs: {source: counts}, fields: [[hits], [total]]}
-  - {step: "example:add_ratio", inputs: {frame: frame}, num: [hits], den: [total], out: [ratio]}
+  - {step: "example:ratio", inputs: {frame: frame}, num: [hits], den: [total], out: [ratio]}
   - {step: "example:write_frame", inputs: {frame: frame}, target: ratio.zarr, fields: [[ratio]]}
 ```
 
 - `example:read_frame` loads `hits` and `total` from `counts.zarr` into a DataFrame named `frame`.
-- `example:add_ratio` returns the new column. The engine adds it to `frame` as `ratio`.
+- `example:ratio` returns the new column. The engine adds it to `frame` as `ratio`.
 - `example:write_frame` writes `ratio` to the target `ratio.zarr`.
 
 Before running, the planner checks that the source has both columns, that the steps can read the fields
@@ -185,8 +185,8 @@ import pandas as pd
 from annchain_core import step
 
 
-@step("example:add_ratio", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
-def add_ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
+@step("example:ratio", reads={"frame": ["num", "den"]}, writes={"frame": ["out"]})
+def ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
     return {"out": frame[num[0]] / frame[den[0]]}
 ```
 
@@ -198,9 +198,7 @@ def add_ratio(frame: pd.DataFrame, *, num: tuple, den: tuple, out: tuple):
   **target**, a path the step writes. A step MAY have several; `None` writes nothing.
 - `step`, `inputs` and `outputs` are reserved, since a plan step uses them: a step with a parameter or data
   input of these names MUST be refused.
-- Step names MUST be namespaced (`example:add_ratio`).
-- A step's name SHOULD say what kind of step it is: `add_*` only adds fields; a plain verb (`select`, `concat`, `load`,
-  `write`) makes a new object or moves data in or out.
+- Step names MUST be namespaced (`example:ratio`).
 
 ### 4.2 Fields
 
@@ -289,7 +287,7 @@ as an `OutputPath`.
 - An opaque input is the value itself.
 
 The declaration fixes the return shape for every call. In §1, `read_frame` returns a DataFrame,
-`add_ratio` returns a dict of writes and `write_frame` returns `None`.
+`ratio` returns a dict of writes and `write_frame` returns `None`.
 
   | Declared on the step | Implementation returns                                  |
   | -------------------- | ------------------------------------------------------- |
@@ -448,7 +446,7 @@ The planner MUST refuse a plan in which, at least:
    existing;
 2. a parameter is unknown or missing, or fails the step's `validate_params`, or a path type's handler raises;
 3. a step input is unbound, names no object or has the wrong type (for example, passing the path `counts`
-   directly to `add_ratio` instead of the loaded `frame`).
+   directly to `ratio` instead of the loaded `frame`).
 4. one object is bound to two inputs of a step, or one in-memory value of a fielded type is given as two plan inputs;
 5. a step reads a field no input or earlier step provides (a load reading a field the files lack included);
 6. a step writes a field that exists;

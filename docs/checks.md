@@ -7,7 +7,7 @@ before it computes anything.
 
 ## One step, two kinds of X
 
-`example:add_filtered` sets counts below `min_count` to zero and adds the result as `layers["filtered"]`. It filters a
+`example:filtered` sets counts below `min_count` to zero and adds the result as `layers["filtered"]`. It filters a
 CSR matrix in memory, or each CSR block of a dask array with [`map_blocks`][map-blocks], and refuses anything else:
 
 ```python
@@ -25,8 +25,8 @@ def _filter(block, min_count):
     return block
 
 
-@step("example:add_filtered", reads={"adata": [["layers", None]]}, writes={"adata": [["layers", "filtered"]]})
-def add_filtered(adata: ad.AnnData, *, min_count: float = 2):
+@step("example:filtered", reads={"adata": [["layers", None]]}, writes={"adata": [["layers", "filtered"]]})
+def filtered(adata: ad.AnnData, *, min_count: float = 2):
     """X with counts below ``min_count`` set to zero, as ``layers["filtered"]``."""
     x = adata.X
     if isinstance(x, da.Array) and isinstance(x._meta, csr_matrix):
@@ -34,7 +34,7 @@ def add_filtered(adata: ad.AnnData, *, min_count: float = 2):
     elif isinstance(x, csr_matrix):
         return {("layers", "filtered"): _filter(x, min_count)}
     else:
-        raise TypeError(f"X is a {type(x).__name__}; add_filtered takes CSR, in memory or in dask blocks")
+        raise TypeError(f"X is a {type(x).__name__}; filtered takes CSR, in memory or in dask blocks")
 ```
 
 `meta` tells dask that each block of the result is a CSR matrix. On a dask array the step adds a dask graph; anndata
@@ -42,21 +42,21 @@ computes it when a write step writes the field.
 
 ## What the planner sees
 
-The planner tracks which fields exist, not how they are held. A plan that runs `add_filtered` on a dense X passes the
-plan check and stops when `add_filtered` runs, before it computes anything; the steps before it have run:
+The planner tracks which fields exist, not how they are held. A plan that runs `filtered` on a dense X passes the
+plan check and stops when `filtered` runs, before it computes anything; the steps before it have run:
 
 ```yaml
 inputs: {cells: cells.zarr}
 steps:
   - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null]], lazy: [[layers, null]]}
-  - {step: "example:add_filtered", inputs: {adata: adata}}
+  - {step: "example:filtered", inputs: {adata: adata}}
   - {step: "anndata:write", inputs: {adata: adata}, target: filtered.zarr, fields: [[layers, filtered]]}
 ```
 
 With `backed: [[layers, null]]` instead of `lazy`, X stays on disk, and the plan stops at step 2 with the step’s
 message.
 
-`example:add_filtered` is defined in a Python module, so this plan runs from Python once the module is imported
+`example:filtered` is defined in a Python module, so this plan runs from Python once the module is imported
 (`Plan.load("chain.yml").run()`). For `annchain chain` to find it, its package registers it; see
 [Your own step on the command line](#your-own-step-on-the-command-line).
 
@@ -128,8 +128,8 @@ def _check(out: tuple) -> None:
         raise ValueError(f"out is an obs column, got {list(out)}")
 
 
-@step("mysteps:add_detected", reads={"adata": [["layers", None]]}, writes={"adata": ["out"]}, validate_params=_check)
-def add_detected(adata: ad.AnnData, *, out: tuple, min_count: float = 1):
+@step("mysteps:detected", reads={"adata": [["layers", None]]}, writes={"adata": ["out"]}, validate_params=_check)
+def detected(adata: ad.AnnData, *, out: tuple, min_count: float = 1):
     """The number of genes with at least ``min_count`` counts in X, per cell, as the obs column ``out``."""
     return {"out": np.asarray((adata.X >= min_count).sum(axis=1)).ravel()}
 ```
@@ -140,13 +140,13 @@ In Python, put the registered step in a plan. Only the requested column comes ba
 from annchain_core import InputPaths, Plan
 
 from annchain import load
-from mysteps import add_detected
+from mysteps import detected
 
 result = Plan(
     {"cells": InputPaths("data/cells.zarr")},
     [
         {"step": load, "inputs": {"source": "cells"}, "fields": [["layers", None]]},
-        {"step": add_detected, "inputs": {"adata": "adata"}, "out": ["obs", "n_detected"], "min_count": 2},
+        {"step": detected, "inputs": {"adata": "adata"}, "out": ["obs", "n_detected"], "min_count": 2},
     ],
     returns={"adata": [["obs", "n_detected"]]},
 ).run()
@@ -177,13 +177,13 @@ installed (`pip install -e .`), the step runs from a plan file:
 inputs: {cells: data/cells.zarr}
 steps:
   - {step: "anndata:load", inputs: {source: cells}, fields: [[layers, null]]}
-  - {step: "mysteps:add_detected", inputs: {adata: adata}, out: [obs, n_detected], min_count: 2}
+  - {step: "mysteps:detected", inputs: {adata: adata}, out: [obs, n_detected], min_count: 2}
   - {step: "anndata:write", inputs: {adata: adata}, target: prep/detected.zarr, fields: [[obs, n_detected]]}
 ```
 
 ```bash
 annchain list
-annchain bind mysteps:add_detected --set out='[obs, n_detected]'
+annchain bind mysteps:detected --set out='[obs, n_detected]'
 annchain chain -f detected.yml
 ```
 
