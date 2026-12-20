@@ -1,6 +1,6 @@
 # annchain specification
 
-Version 0.9, draft, December 2026.
+Version 0.10, draft, December 2026.
 
 This page defines plans, chains and execution. See also the [step contract](spec/steps.md),
 [types and field handlers](spec/types.md) and [shared terms](#terms).

@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-20
+
 ### Changed
 
 - **Breaking:** `fields(value)` now lists field paths. Both generic handler protocols require private
@@ -17,6 +19,11 @@ and this project adheres to [Semantic Versioning][].
 - A step may add, remove or replace fields locally. The engine checks its returned writes and outputs.
   Step authors must leave borrowed data unchanged.
 - Two outputs of the same step may share data, but each in-memory fielded output needs its own container.
+
+### Fixed
+
+- When a step writes a target and returns new fields, chain checks now use the fields read by the
+  step to infer the target’s contents ([#76](https://github.com/theislab/annchain-core/pull/76)).
 
 ## [0.9.2] - 2026-12-20
 

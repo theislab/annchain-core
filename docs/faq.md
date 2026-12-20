@@ -77,9 +77,3 @@ Assigning `frame["ratio"] = column` replaces a column in the step’s private fr
 plan’s frame, return `{"out": column}` as a declared write. A handler may block attempts to change
 borrowed data or isolate them in a copy. If a write reaches shared storage, it can affect the caller
 even when the step fails. See the [step guarantees](spec/steps.md#what-a-step-guarantees).
-
-## Why didn’t memory usage fall after the last read?
-
-The engine [releases fields](spec.md#execution-state-and-memory) by dropping its references to them.
-A caller, a returned value or a deferred computation can still hold the data. For example, a lazy
-result can depend on the input array until it is computed.
